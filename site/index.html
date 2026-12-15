@@ -8,7 +8,7 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="blobgres | Postgres for every customer">
 <meta property="og:description" content="Give each customer a separate Postgres database. Back up changes to S3 or R2 and test new code on a copy.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%2366edbb%22%2F%3E%3Crect%20x%3D%2213%22%20y%3D%222%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%2366edbb%22%2F%3E%3Crect%20x%3D%222%22%20y%3D%2213%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%2366edbb%22%2F%3E%3Crect%20x%3D%2213%22%20y%3D%2213%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%2366edbb%22%2F%3E%3C%2Fsvg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%236af3bd%22%2F%3E%3Crect%20x%3D%2213%22%20y%3D%222%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%236af3bd%22%2F%3E%3Crect%20x%3D%222%22%20y%3D%2213%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%236af3bd%22%2F%3E%3Crect%20x%3D%2213%22%20y%3D%2213%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%236af3bd%22%2F%3E%3C%2Fsvg%3E">
 <style>
 /* DM Sans Latin, via Fontsource
 Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)
@@ -110,16 +110,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   color-scheme: light;
   --paper: #fff; --surface: #f7f8fa; --raised: #fff; --ink: #16191e; --body: #484e58;
   --muted: #616874; --rule: #e1e4e9; --outline: #d3d7de;
-  --accent: #2155db; --on-accent: #fff; --selected: #edf3ff;
-  --mark-detail: var(--ink);
+  --accent: #00684b; --on-accent: #fff; --selected: #e7f8f1; --mark-detail: #40c692;
   --mono: "SFMono-Regular", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   scrollbar-color: var(--outline) var(--paper);
 }
 :root[data-theme=dark] {
   color-scheme: dark;
-  --paper: #0a0c0f; --surface: #101318; --raised: #15191f; --ink: #f6f8fb; --body: #b5bdc9;
-  --muted: #98a1af; --rule: #262a31; --outline: #383d46;
-  --accent: #92b1ff; --on-accent: #101830; --selected: #182543;
+  --paper: #090b0d; --surface: #101416; --raised: #15191f; --ink: #f3f6f6; --body: #adb6b9;
+  --muted: #98a1af; --rule: #23292a; --outline: #383d46;
+  --accent: #6af3bd; --on-accent: #031b13; --selected: #101d1a; --mark-detail: #38866b;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -235,15 +234,10 @@ footer .icon { width: 16px; }
 }
 
 :root {
-  --accent: #00684b; --on-accent: white; --selected: #e7f8f1; --wire: #078b67;
-  --trace: #a6c9bd; --slab: #f1fbf7; --mark-detail: #40c692;
   --inset: clamp(24px, 4vw, 54px);
+  --wire: #078b67; --trace: #a6c9bd; --slab: #f1fbf7;
 }
-:root[data-theme=dark] {
-  --paper: #090b0d; --surface: #101416; --accent: #6af3bd; --on-accent: #031b13;
-  --selected: #101d1a; --wire: #44d5a3; --trace: #284039; --slab: #0d241e; --mark-detail: #38866b;
-  --ink: #f3f6f6; --rule: #23292a; --body: #adb6b9;
-}
+:root[data-theme=dark] { --wire: #44d5a3; --trace: #284039; --slab: #0d241e; }
 header .wrap, footer .wrap { padding-inline: var(--inset); }
 header .github { padding-left: 25px; border-left: 1px solid var(--outline); }
 main { border-inline: 1px solid var(--rule); }
@@ -260,11 +254,56 @@ main { border-inline: 1px solid var(--rule); }
 h1 { font-size: clamp(42px, 4.9vw, 65px); font-weight: 570; }
 h1 span { color: var(--accent); }
 .pitch p { font-size: clamp(16px, 1.35vw, 18px); margin-top: 19px; max-width: 25em; line-height: 1.5; }
-.topology { display: block; width: 106%; margin-left: -2%; }
-.topology text { font: 13px var(--mono); }
-.layer { stroke-width: 1; }
-.layer:not(.active) { --wire: #278166; }
-.layer.active { stroke-width: 1.3; }
+.topology { width: 106%; margin: 0 0 0 -2%; container-type: inline-size; }
+.topology svg { display: block; width: 100%; stroke-linejoin: round; text-anchor: middle; }
+.topology text {
+  font: 590 16px "DM Sans", sans-serif; fill: var(--ink);
+  stroke: var(--paper); stroke-width: 6px; paint-order: stroke;
+}
+.topology .detail { font-size: 14px; font-weight: 450; fill: var(--body); }
+.topology .heading { fill: var(--accent); }
+.topology .customer { font: 14px var(--mono); }
+.topology .active text { fill: var(--accent); }
+.topology .active use, .topology use[href="#chip"] { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--wire) 23%, transparent)); }
+.topology .idle use { opacity: .67; }
+.topology .idle text { fill: var(--body); }
+.topology .host { fill: var(--slab); fill-opacity: .16; stroke: var(--mark-detail); stroke-dasharray: 3 5; }
+.route, .idle-route, .lookup { fill: none; stroke: var(--accent); stroke-width: 1.5; marker-end: url(#arrow); }
+.idle-route, .lookup { opacity: .5; }
+.idle-route.backup { opacity: .34; }
+.lookup { marker-start: url(#arrow); }
+.backup { stroke-dasharray: 5 4; }
+.deployment[aria-hidden=true] { display: none; }
+.platforms {
+  display: flex; width: fit-content; margin: 8px auto 0; padding: 3px; gap: 2px;
+  background: var(--surface); border: 1px solid var(--rule); border-radius: 8px;
+}
+.platforms label { position: relative; }
+.platforms input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.platforms span {
+  display: block; font-size: 13px; font-weight: 540; padding: 5px clamp(7px, 2.4cqw, 16px);
+  border: 1px solid transparent; border-radius: 5px;
+}
+.platforms label:hover span { color: var(--ink); }
+.platforms input:checked + span {
+  color: var(--accent); background: var(--selected); border-color: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+@container (max-width: 500px) {
+  .topology text { font-size: 20px; }
+  .topology .detail { font-size: 18px; transform: translateY(3px); }
+  .topology .extra { transform: translateY(6px); }
+  .topology .customer { font-size: 18px; }
+  .platforms span { font-size: 12px; padding: 6px 1.8cqw; }
+}
+@container (max-width: 390px) {
+  .topology text { font-size: 22px; }
+  .topology .detail { font-size: 19px; transform: translateY(4px); }
+  .topology .extra { transform: translateY(8px); }
+  .topology .customer { font-size: 20px; }
+}
+@container (max-width: 330px) {
+  .platforms span { font-size: 11px; padding-inline: 4px; }
+}
 .spec {
   border-block: 1px solid var(--rule); display: flex; align-items: center;
   justify-content: space-between; padding-block: 19px; gap: 16px; background: var(--surface);
@@ -316,8 +355,7 @@ h1 span { color: var(--accent); }
   .hero { grid-template-columns: minmax(0,1fr); padding-block: 18px 10px; }
   .pitch { padding-bottom: 10px; }
   h1 { font-size: clamp(32px, 9vw, 48px); }
-  .topology { width: min(110%, 450px); margin: 0 auto; justify-self: center; }
-  .topology text { font-size: 17px; }
+  .topology { width: min(106%, 540px); margin: 10px auto; justify-self: center; }
   .spec svg { display: none; }
   .spec div { display: block; }
   .spec dd { font-size: 13px; }
@@ -325,7 +363,7 @@ h1 span { color: var(--accent); }
 }
 @media (max-width: 460px) {
   :root { --inset: 15px; }
-  .topology { margin-left: -5%; }
+  .topology { width: 110%; margin-left: -5%; }
   .actions { gap: 7px; }
   .primary, .secondary { font-size: 13px; }
   .spec { grid-template-columns: 38% 1fr; }
@@ -338,7 +376,7 @@ h1 span { color: var(--accent); }
 </style>
 <script>(() => {
   const root = document.documentElement;
-  const key = "blobgres-theme-" + root.dataset.layout;
+  const key = root.dataset.layout === "workbench" ? "blobgres-theme-workbench" : "blobgres-theme-index";
   try {
     const saved = localStorage.getItem(key);
     if (saved === "dark" || saved === "light") root.dataset.theme = saved;
@@ -381,11 +419,12 @@ h1 span { color: var(--accent); }
       };
     }
 
-    const choices = document.querySelector(".choices");
-    if (choices) {
+    for (const choices of document.querySelectorAll('[role="radiogroup"]')) {
       const show = () => {
-        for (const panel of document.querySelectorAll(".sample")) {
-          panel.hidden = panel.id !== choices.querySelector(":checked").value;
+        for (const option of choices.querySelectorAll("input[aria-controls]")) {
+          const panel = document.getElementById(option.getAttribute("aria-controls"));
+          if (panel instanceof SVGElement) panel.setAttribute("aria-hidden", String(!option.checked));
+          else panel.hidden = !option.checked;
         }
       };
       choices.onchange = show;
@@ -417,7 +456,7 @@ h1 span { color: var(--accent); }
 <header><nav class="wrap" aria-label="Main"><a class="brand" href="#top"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="2" y="2" width="9" height="9" rx="1.5" fill="var(--accent)"/><rect x="13" y="2" width="9" height="9" rx="1.5" fill="var(--accent)"/><rect x="2" y="13" width="9" height="9" rx="1.5" fill="var(--accent)"/><rect x="13" y="13" width="9" height="9" rx="1.5" fill="var(--mark-detail)"/></svg>blobgres</a><span class="version">v0.1.0</span>
     <a class="local" href="#how-it-works">How it works</a>
     <a class="local" href="#examples">Quickstart</a>
-    <a href="./guide.html">Docs</a><a class="github" href="https://github.com/TimMikeladze/blobgres"><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2 0 1.9 1.2 1.9 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.4 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8 0 3.2.9.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1 .9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"/></svg>GitHub<svg viewBox="0 0 24 24" class="icon external" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a><button type="button" id="theme" aria-label="Switch theme"><svg viewBox="0 0 24 24" class="icon sun" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><svg viewBox="0 0 24 24" class="icon moon" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></svg></button>
+    <a href="./guide.html">Docs</a><a class="github" href="https://github.com/TimMikeladze/blobgres" title="Private repository"><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2 0 1.9 1.2 1.9 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.4 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8 0 3.2.9.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1 .9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"/></svg>GitHub<svg viewBox="0 0 24 24" class="icon external" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a><button type="button" id="theme" aria-label="Switch theme"><svg viewBox="0 0 24 24" class="icon sun" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><svg viewBox="0 0 24 24" class="icon moon" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></svg></button>
   </nav></header>
   <main class="wrap">
     <section class="hero frame">
@@ -426,96 +465,232 @@ h1 span { color: var(--accent); }
         <p>Give each customer their own database. Back up changes to S3 or R2 and test new code on a copy.</p>
         <div class="actions"><a class="primary" href="#examples">Get started<svg viewBox="0 0 24 24" class="icon arrow" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a><a class="secondary" href="./guide.html"><svg viewBox="0 0 24 24" class="icon book" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14"/></svg>Read docs</a></div>
       </div>
-      <svg class="topology" role="img" aria-label="Three example customers, acme, orbit and northwind, each have their own Postgres database." viewBox="0 0 580 370">
-  <defs>
-    <pattern id="layout" width="48" height="23.03" patternUnits="userSpaceOnUse">
-      <path fill="none" stroke="var(--trace)" stroke-width=".65" d="M0 0 48 23.03M0 23.03 48 0"/>
-    </pattern>
-    <pattern id="cells" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="matrix(1 .48 -1 .48 0 0)">
-      <path d="M0 .4h14M.4 0v14" fill="none" stroke="var(--wire)" stroke-width=".5"/>
-      <circle cx="1" cy="1" r="1.3" fill="var(--wire)"/>
-    </pattern>
-    <radialGradient id="vignette"><stop offset=".38" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
-    <mask id="fade"><rect width="580" height="370" fill="url(#vignette)"/></mask>
-    <linearGradient id="edge"><stop stop-color="var(--wire)" stop-opacity=".7"/><stop offset=".5" stop-color="var(--wire)" stop-opacity=".12"/><stop offset="1" stop-color="var(--wire)" stop-opacity=".45"/></linearGradient>
-    <linearGradient id="rim"><stop stop-color="var(--wire)" stop-opacity=".5"/><stop offset=".65" stop-color="var(--wire)" stop-opacity=".08"/><stop offset="1" stop-color="var(--wire)" stop-opacity=".38"/></linearGradient>
-    <linearGradient id="surface" x1="0" y1="0" x2=".75" y2="1"><stop stop-color="var(--wire)" stop-opacity=".48"/><stop offset=".55" stop-color="var(--wire)" stop-opacity=".03"/><stop offset="1" stop-color="var(--wire)" stop-opacity=".23"/></linearGradient>
-  </defs>
-  <g mask="url(#fade)">
-    <rect width="580" height="370" fill="url(#layout)"/>
-    <g stroke="var(--wire)" stroke-width=".9" fill="none" opacity=".7">
-      <path d="M-10 122l103 49v29l60 29 M6 56l114 55v17l65 31 M3 92l75 36v15l69 33 M-5 331l83-40v-20l86-41 M69 380l110-53h26l50-24 M295 362l87-42v-14l55-26h36l83-40 M327 340l75-36v-5l60-29h43l89-43 M254 94l110-53h45l69-33 M328 96l78-37h21l66-32 M352 102l67-32h43l118-57"/>
-    </g>
-    <g stroke="var(--accent)" stroke-width="1.1" fill="none">
-      <path id="path-in" d="M-5 248l91-44v-58l68-33 M-5 232l74-36v-34l-69-33"/>
-      <path id="path-out" d="M321 250l90 43h23l156 75 M347 226l103 49h29l65 31"/>
-      <path d="M260 111l172-83h41l66-32"/>
-      <g fill="var(--accent)">
-        <circle cx="86" cy="204" r="2.8"/><circle cx="69" cy="162" r="2"/><circle cx="434" cy="293" r="2.6"/><circle cx="432" cy="28" r="2.4"/>
-      </g>
+      <figure class="topology">
+  <svg viewBox="0 0 600 360" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+  <pattern id="layout" width="44" height="22" patternUnits="userSpaceOnUse">
+    <path fill="none" stroke="var(--trace)" stroke-width=".75" d="M0 0 44 22M0 22 44 0"/>
+  </pattern>
+  <pattern id="cells" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="matrix(1 .5 -1 .5 0 0)">
+    <path d="M0 .4h9M.4 0v9" fill="none" stroke="var(--wire)" stroke-width=".65"/>
+    <circle cx="1" cy="1" r=".86" fill="var(--wire)"/>
+  </pattern>
+  <radialGradient id="vignette"><stop offset=".33" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+  <mask id="fade"><rect width="600" height="360" fill="url(#vignette)"/></mask>
+  <linearGradient id="edge">
+    <stop stop-color="var(--wire)" stop-opacity=".52"/><stop offset=".26" stop-color="var(--wire)" stop-opacity=".12"/>
+    <stop offset=".65" stop-color="var(--wire)" stop-opacity=".04"/><stop offset=".86" stop-color="var(--wire)" stop-opacity=".35"/>
+    <stop offset="1" stop-color="var(--wire)" stop-opacity=".14"/>
+  </linearGradient>
+  <linearGradient id="surface" x1="0" y1="0" x2=".75" y2="1">
+    <stop stop-color="var(--wire)" stop-opacity=".44"/><stop offset=".55" stop-color="var(--wire)" stop-opacity=".04"/><stop offset="1" stop-color="var(--wire)" stop-opacity=".3"/>
+  </linearGradient>
+  <marker id="arrow" orient="auto-start-reverse" markerWidth="9" markerHeight="10" refX="7" refY="5" markerUnits="userSpaceOnUse">
+    <path d="M0 0 8 5 0 10 2 5Z" fill="var(--accent)"/>
+  </marker>
+  <g id="plate" stroke="var(--wire)" fill="var(--slab)">
+    <path d="M-50 0 0-25 50 0v10L0 35 -50 10Z"/>
+    <path d="M-50 0 0 25 50 0v10L0 35 -50 10Z" fill="url(#edge)"/>
+    <path d="M0 25v10M-46 9l12 6m4 2 3 1.5m4 2 2 1M30 15l15-7.5" stroke-width="2"/>
+    <path d="M-50 0 0-25 50 0 0 25Z" fill="url(#surface)"/>
+    <path d="M-50 0 0-25 50 0 0 25Z" fill="url(#cells)" opacity=".6"/>
+  </g>
+  <g id="app" stroke="var(--wire)" fill="var(--slab)">
+    <use href="#plate"/>
+    <g transform="matrix(1 .5 0 1 -28 -59)">
+      <path d="M0 0 6-6H62V39L56 45H0Z"/>
+      <path d="M0 0 6-6H62V39L56 45V0Z" fill="url(#edge)"/>
+      <rect width="56" height="45" fill="url(#surface)"/>
+      <path d="M0 10H56M5 5h2m3 0h2m3 0h2" stroke-width="1.6"/>
+      <path d="M15 19l9 8-9 8m13 0h12" stroke="var(--accent)" stroke-width="2.7" fill="none"/>
     </g>
   </g>
-  <g stroke="var(--wire)" stroke-linejoin="round">
-    <g transform="translate(262 240)" class="layer">
-    <path d="M-148 0 0 71 148 0v16L0 87 -148 16Z" fill="var(--slab)"/>
-    <path d="M0 71 148 0v16L0 87Z" fill="url(#edge)"/>
-    <path d="M-148 0 0 71v16L-148 16Z" fill="url(#rim)"/>
-    <g opacity=".46" stroke-width=".8">
-      <path d="M3 69.6v16M5.9 68.2v16M8.8 66.8v16M11.7 65.4v16M14.6 64.0v16M17.5 62.6v16M20.4 61.2v16M23.3 59.8v16M26.2 58.4v16M29.099999999999998 57.0v16M32 55.6v16M34.9 54.3v16M37.8 52.9v16M40.699999999999996 51.5v16M43.6 50.1v16M46.5 48.7v16M49.4 47.3v16M52.3 45.9v16M55.199999999999996 44.5v16M58.1 43.1v16M61 41.7v16M63.9 40.3v16M66.8 39.0v16M69.7 37.6v16M72.6 36.2v16M75.5 34.8v16M78.39999999999999 33.4v16M81.3 32.0v16M84.2 30.6v16M87.1 29.2v16M90 27.8v16M92.89999999999999 26.4v16M95.8 25.0v16M98.7 23.7v16M101.6 22.3v16M104.5 20.9v16M107.39999999999999 19.5v16M110.3 18.1v16M113.2 16.7v16M116.1 15.3v16M119 13.9v16M121.89999999999999 12.5v16M124.8 11.1v16M127.7 9.7v16M130.6 8.3v16M133.5 7.0v16M136.4 5.6v16M139.29999999999998 4.2v16M142.2 2.8v16M145.1 1.4v16"/><path d="M3 69.6v16M5.9 68.2v16M8.8 66.8v16M11.7 65.4v16M14.6 64.0v16M17.5 62.6v16M20.4 61.2v16M23.3 59.8v16M26.2 58.4v16M29.099999999999998 57.0v16M32 55.6v16M34.9 54.3v16M37.8 52.9v16M40.699999999999996 51.5v16M43.6 50.1v16M46.5 48.7v16M49.4 47.3v16M52.3 45.9v16M55.199999999999996 44.5v16M58.1 43.1v16M61 41.7v16M63.9 40.3v16M66.8 39.0v16M69.7 37.6v16M72.6 36.2v16M75.5 34.8v16M78.39999999999999 33.4v16M81.3 32.0v16M84.2 30.6v16M87.1 29.2v16M90 27.8v16M92.89999999999999 26.4v16M95.8 25.0v16M98.7 23.7v16M101.6 22.3v16M104.5 20.9v16M107.39999999999999 19.5v16M110.3 18.1v16M113.2 16.7v16M116.1 15.3v16M119 13.9v16M121.89999999999999 12.5v16M124.8 11.1v16M127.7 9.7v16M130.6 8.3v16M133.5 7.0v16M136.4 5.6v16M139.29999999999998 4.2v16M142.2 2.8v16M145.1 1.4v16" transform="scale(-1 1)"/>
-    </g>
-    <path d="M0 -71 148 0 0 71 -148 0Z" fill="var(--slab)"/>
-    <path d="M0 -71 148 0 0 71 -148 0Z" fill="url(#surface)"/>
-    <path d="M0 -71 148 0 0 71 -148 0Z" fill="url(#cells)" opacity=".62"/>
-    <path d="M0 -71 148 0 0 71 -148 0Z" transform="scale(.94)" opacity=".5" fill="none"/>
-    <path d="M-134 12l46 22m5 2 4 2m5 2 4 2" stroke-width="2.5" stroke="var(--accent)"/>
-    <path d="M73 37v18l36-17V20Z" stroke="none" fill="var(--slab)"/>
-    <path d="M78 44l25-12" stroke="var(--accent)" stroke-width="3"/>
-    <path d="M111 19l63-30h28" fill="none" stroke="var(--muted)"/>
-    <circle cx="111" cy="19" r="2.7" fill="var(--accent)" stroke="none"/>
-    <text x="212" y="-7" stroke="none" fill="var(--ink)">northwind</text>
-  </g>
-    <g transform="translate(262 166)" class="layer">
-    <path d="M-148 0 0 71 148 0v16L0 87 -148 16Z" fill="var(--slab)"/>
-    <path d="M0 71 148 0v16L0 87Z" fill="url(#edge)"/>
-    <path d="M-148 0 0 71v16L-148 16Z" fill="url(#rim)"/>
-    <g opacity=".46" stroke-width=".8">
-      <path d="M3 69.6v16M5.9 68.2v16M8.8 66.8v16M11.7 65.4v16M14.6 64.0v16M17.5 62.6v16M20.4 61.2v16M23.3 59.8v16M26.2 58.4v16M29.099999999999998 57.0v16M32 55.6v16M34.9 54.3v16M37.8 52.9v16M40.699999999999996 51.5v16M43.6 50.1v16M46.5 48.7v16M49.4 47.3v16M52.3 45.9v16M55.199999999999996 44.5v16M58.1 43.1v16M61 41.7v16M63.9 40.3v16M66.8 39.0v16M69.7 37.6v16M72.6 36.2v16M75.5 34.8v16M78.39999999999999 33.4v16M81.3 32.0v16M84.2 30.6v16M87.1 29.2v16M90 27.8v16M92.89999999999999 26.4v16M95.8 25.0v16M98.7 23.7v16M101.6 22.3v16M104.5 20.9v16M107.39999999999999 19.5v16M110.3 18.1v16M113.2 16.7v16M116.1 15.3v16M119 13.9v16M121.89999999999999 12.5v16M124.8 11.1v16M127.7 9.7v16M130.6 8.3v16M133.5 7.0v16M136.4 5.6v16M139.29999999999998 4.2v16M142.2 2.8v16M145.1 1.4v16"/><path d="M3 69.6v16M5.9 68.2v16M8.8 66.8v16M11.7 65.4v16M14.6 64.0v16M17.5 62.6v16M20.4 61.2v16M23.3 59.8v16M26.2 58.4v16M29.099999999999998 57.0v16M32 55.6v16M34.9 54.3v16M37.8 52.9v16M40.699999999999996 51.5v16M43.6 50.1v16M46.5 48.7v16M49.4 47.3v16M52.3 45.9v16M55.199999999999996 44.5v16M58.1 43.1v16M61 41.7v16M63.9 40.3v16M66.8 39.0v16M69.7 37.6v16M72.6 36.2v16M75.5 34.8v16M78.39999999999999 33.4v16M81.3 32.0v16M84.2 30.6v16M87.1 29.2v16M90 27.8v16M92.89999999999999 26.4v16M95.8 25.0v16M98.7 23.7v16M101.6 22.3v16M104.5 20.9v16M107.39999999999999 19.5v16M110.3 18.1v16M113.2 16.7v16M116.1 15.3v16M119 13.9v16M121.89999999999999 12.5v16M124.8 11.1v16M127.7 9.7v16M130.6 8.3v16M133.5 7.0v16M136.4 5.6v16M139.29999999999998 4.2v16M142.2 2.8v16M145.1 1.4v16" transform="scale(-1 1)"/>
-    </g>
-    <path d="M0 -71 148 0 0 71 -148 0Z" fill="var(--slab)"/>
-    <path d="M0 -71 148 0 0 71 -148 0Z" fill="url(#surface)"/>
-    <path d="M0 -71 148 0 0 71 -148 0Z" fill="url(#cells)" opacity=".62"/>
-    <path d="M0 -71 148 0 0 71 -148 0Z" transform="scale(.94)" opacity=".5" fill="none"/>
-    <path d="M-134 12l46 22m5 2 4 2m5 2 4 2" stroke-width="2.5" stroke="var(--accent)"/>
-    <path d="M73 37v18l36-17V20Z" stroke="none" fill="var(--slab)"/>
-    <path d="M78 44l25-12" stroke="var(--accent)" stroke-width="3"/>
-    <path d="M111 19l63-30h28" fill="none" stroke="var(--muted)"/>
-    <circle cx="111" cy="19" r="2.7" fill="var(--accent)" stroke="none"/>
-    <text x="212" y="-7" stroke="none" fill="var(--ink)">orbit</text>
-  </g>
-    <g transform="translate(262 92)" class="layer active">
-    <path d="M-148 0 0 71 148 0v16L0 87 -148 16Z" fill="var(--slab)"/>
-    <path d="M0 71 148 0v16L0 87Z" fill="url(#edge)"/>
-    <path d="M-148 0 0 71v16L-148 16Z" fill="url(#rim)"/>
-    <g opacity=".46" stroke-width=".8">
-      <path d="M3 69.6v16M5.9 68.2v16M8.8 66.8v16M11.7 65.4v16M14.6 64.0v16M17.5 62.6v16M20.4 61.2v16M23.3 59.8v16M26.2 58.4v16M29.099999999999998 57.0v16M32 55.6v16M34.9 54.3v16M37.8 52.9v16M40.699999999999996 51.5v16M43.6 50.1v16M46.5 48.7v16M49.4 47.3v16M52.3 45.9v16M55.199999999999996 44.5v16M58.1 43.1v16M61 41.7v16M63.9 40.3v16M66.8 39.0v16M69.7 37.6v16M72.6 36.2v16M75.5 34.8v16M78.39999999999999 33.4v16M81.3 32.0v16M84.2 30.6v16M87.1 29.2v16M90 27.8v16M92.89999999999999 26.4v16M95.8 25.0v16M98.7 23.7v16M101.6 22.3v16M104.5 20.9v16M107.39999999999999 19.5v16M110.3 18.1v16M113.2 16.7v16M116.1 15.3v16M119 13.9v16M121.89999999999999 12.5v16M124.8 11.1v16M127.7 9.7v16M130.6 8.3v16M133.5 7.0v16M136.4 5.6v16M139.29999999999998 4.2v16M142.2 2.8v16M145.1 1.4v16"/><path d="M3 69.6v16M5.9 68.2v16M8.8 66.8v16M11.7 65.4v16M14.6 64.0v16M17.5 62.6v16M20.4 61.2v16M23.3 59.8v16M26.2 58.4v16M29.099999999999998 57.0v16M32 55.6v16M34.9 54.3v16M37.8 52.9v16M40.699999999999996 51.5v16M43.6 50.1v16M46.5 48.7v16M49.4 47.3v16M52.3 45.9v16M55.199999999999996 44.5v16M58.1 43.1v16M61 41.7v16M63.9 40.3v16M66.8 39.0v16M69.7 37.6v16M72.6 36.2v16M75.5 34.8v16M78.39999999999999 33.4v16M81.3 32.0v16M84.2 30.6v16M87.1 29.2v16M90 27.8v16M92.89999999999999 26.4v16M95.8 25.0v16M98.7 23.7v16M101.6 22.3v16M104.5 20.9v16M107.39999999999999 19.5v16M110.3 18.1v16M113.2 16.7v16M116.1 15.3v16M119 13.9v16M121.89999999999999 12.5v16M124.8 11.1v16M127.7 9.7v16M130.6 8.3v16M133.5 7.0v16M136.4 5.6v16M139.29999999999998 4.2v16M142.2 2.8v16M145.1 1.4v16" transform="scale(-1 1)"/>
-    </g>
-    <path d="M0 -71 148 0 0 71 -148 0Z" fill="var(--slab)"/>
-    <path d="M0 -71 148 0 0 71 -148 0Z" fill="url(#surface)"/>
-    <path d="M0 -71 148 0 0 71 -148 0Z" fill="url(#cells)" opacity=".62"/>
-    <path d="M0 -71 148 0 0 71 -148 0Z" transform="scale(.94)" opacity=".5" fill="none"/>
-    <path d="M-134 12l46 22m5 2 4 2m5 2 4 2" stroke-width="2.5" stroke="var(--accent)"/>
-    <path d="M73 37v18l36-17V20Z" stroke="none" fill="var(--slab)"/>
-    <path d="M78 44l25-12" stroke="var(--accent)" stroke-width="3"/>
-    <path d="M111 19l63-30h28" fill="none" stroke="var(--muted)"/>
-    <circle cx="111" cy="19" r="2.7" fill="var(--accent)" stroke="none"/>
-    <text x="212" y="-7" stroke="none" fill="var(--ink)">acme</text>
-  </g>
-    <g transform="translate(262 92) matrix(1 .48 -1 .48 0 0)" fill="var(--accent)" stroke="none">
-      <path d="M-28-28h25v25h-25ZM3-28h25v25H3ZM-28 3h25v25h-25Z"/>
-      <path d="M3 3h25v25H3Z" opacity=".48"/>
+  <g id="chip">
+    <use href="#plate" y="1" transform="scale(1.1)"/>
+    <use href="#plate" y="-11" transform="scale(1.1)"/>
+    <g transform="translate(0 -12) matrix(1 .5 -1 .5 0 0)" fill="var(--accent)">
+      <path d="M-14-14h12v12h-12ZM2-14h12v12H2ZM-14 2h12v12h-12Z"/>
+      <path d="M2 2h12v12H2Z" opacity=".45"/>
     </g>
   </g>
-</svg>
+  <g id="disk">
+    <path d="M-23 0v11a23 9 0 0 0 46 0V0Z"/>
+    <path d="M-23 0v11a23 9 0 0 0 46 0V0Z" fill="url(#edge)"/>
+    <ellipse rx="23" ry="9"/>
+    <ellipse rx="23" ry="9" fill="url(#surface)"/>
+    <circle cx="15" cy="12.5" r="1.25" fill="var(--accent)" stroke="none"/>
+  </g>
+  <g id="db" stroke="var(--wire)" fill="var(--slab)">
+    <use href="#plate" transform="scale(.83)"/>
+    <use href="#disk" y="-12"/>
+    <use href="#disk" y="-24"/>
+    <use href="#disk" y="-36"/>
+    <ellipse cy="-36" rx="17" ry="6" fill="url(#cells)" stroke-width=".7"/>
+  </g>
+  <g id="bucket" stroke="var(--wire)" fill="var(--slab)">
+    <use href="#plate"/>
+    <path d="M-29-45l6 44a23 10 0 0 0 46 0l6-44Z"/>
+    <path d="M-29-45l6 44a23 10 0 0 0 46 0l6-44Z" fill="url(#edge)"/>
+    <ellipse cy="-45" rx="29" ry="11" fill="url(#surface)"/>
+    <ellipse cy="-45" rx="23" ry="8"/>
+    <path d="M-28-36a28 11 0 0 0 56 0M-24-8a24 10 0 0 0 48 0" fill="none"/>
+    <path d="M-8-15v6m5-8v9m5-9v9m5-7v6" stroke-width="2"/>
+  </g>
+</defs>
+    <rect mask="url(#fade)" width="600" height="360" fill="url(#layout)"/>
+    <g id="view-cloudflare" class="deployment" role="img" aria-label="Your app sends an HTTP request for Acme. A Cloudflare Worker checks access and routes it to Acme’s Durable Object. Each object runs Postgres and saves writes locally before replying. Backups go to R2 or S3 in the background." aria-hidden="false">
+    <text x="370" y="22" class="heading">Durable Objects</text>
+    <text x="370" y="41" class="detail">Postgres + local storage</text>
+    <path class="route" d="M108 190H142"/>
+    <path class="idle-route" d="M264 190q12 0 12-12v-75q0-11 11-11h44"/>
+    <path class="idle-route" d="M264 190q12 0 12 12v79q0 11 11 11h44"/>
+    <path class="route" d="M259 190H322"/>
+    <g transform="translate(58 190)">
+    <use href="#app"/>
+    <text y="58">Your app</text>
+    <text y="78" class="detail">HTTP</text>
+  </g>
+    <g transform="translate(203 190)">
+    <use href="#chip"/>
+    <text y="58">Worker</text>
+    <text y="78" class="detail">Routes by ID</text>
+  </g>
+    <g class="idle" transform="translate(370 92)">
+      <use href="#db" transform="scale(.78)"/><text y="40" class="customer">orbit</text>
+    </g>
+    <g class="active" transform="translate(370 190)">
+      <use href="#db"/><text y="48" class="customer">acme</text>
+    </g>
+    <g class="idle" transform="translate(370 292)">
+      <use href="#db" transform="scale(.78)"/><text y="40" class="customer">northwind</text>
+    </g>
+    <path class="idle-route backup" d="M406 92H454q9 0 9 9v59q0 8 8 8h39"/>
+    <path class="idle-route backup" d="M406 292H454q9 0 9-9v-60q0-8 8-8h42"/>
+      <path class="route backup" d="M414 190H483"/>
+      <g transform="translate(540 190)">
+    <use href="#bucket"/>
+    <text y="58">R2 or S3</text>
+    <text y="78" class="detail">Backups</text>
+  </g>
+  </g><g id="view-aws" class="deployment" role="img" aria-label="Your app connects over HTTP to one Bun host on EC2 or Fargate. The host runs a separate Postgres database for each customer. It logs writes to S3 before replying and saves snapshots in the background." aria-hidden="true"><rect class="host" x="123" width="320" y="17" height="335" rx="12"/>
+    <text x="285" y="22" class="heading">One EC2 instance or Fargate task</text>
+    <text x="285" y="41" class="detail">Separate Postgres databases</text>
+    <path class="route" d="M108 190H142"/>
+    <path class="idle-route" d="M264 190q12 0 12-12v-75q0-11 11-11h44"/>
+    <path class="idle-route" d="M264 190q12 0 12 12v79q0 11 11 11h44"/>
+    <path class="route" d="M259 190H322"/>
+    <g transform="translate(58 190)">
+    <use href="#app"/>
+    <text y="58">Your app</text>
+    <text y="78" class="detail">HTTP</text>
+  </g>
+    <g transform="translate(203 190)">
+    <use href="#chip"/>
+    <text y="58">Bun host</text>
+    <text y="78" class="detail">Routes by ID</text>
+  </g>
+    <g class="idle" transform="translate(370 92)">
+      <use href="#db" transform="scale(.78)"/><text y="40" class="customer">orbit</text>
+    </g>
+    <g class="active" transform="translate(370 190)">
+      <use href="#db"/><text y="48" class="customer">acme</text>
+    </g>
+    <g class="idle" transform="translate(370 292)">
+      <use href="#db" transform="scale(.78)"/><text y="40" class="customer">northwind</text>
+    </g>
+    <path class="idle-route backup" d="M406 92H454q9 0 9 9v59q0 8 8 8h39"/>
+    <path class="idle-route backup" d="M406 292H454q9 0 9-9v-60q0-8 8-8h42"/>
+    <path class="route" d="M410 184H489"/>
+    <path class="route backup" d="M413 196H484"/>
+    <g transform="translate(540 190)">
+    <use href="#bucket"/>
+    <text y="58">S3</text>
+    <text y="78" class="detail">Write log</text>
+  </g>
+    <text x="540" y="286" class="detail extra">+ snapshots</text>
+  </g><g id="view-microvm" class="deployment" role="img" aria-label="A router looks up Acme’s host in the S3 registry and starts a Lambda MicroVM if needed. Each customer has their own Postgres VM. It logs writes to S3 Express before replying and saves snapshots to S3 in the background." aria-hidden="true">
+    <text x="370" y="22" class="heading">Lambda MicroVMs</text>
+    <text x="370" y="41" class="detail">Postgres per VM</text>
+    <path class="route" d="M108 190H142"/>
+    <path class="idle-route" d="M264 190q12 0 12-12v-75q0-11 11-11h44"/>
+    <path class="idle-route" d="M264 190q12 0 12 12v79q0 11 11 11h44"/>
+    <path class="route" d="M259 190H322"/>
+    <g transform="translate(58 190)">
+    <use href="#app"/>
+    <text y="58">Your app</text>
+    <text y="78" class="detail">HTTP</text>
+  </g>
+    <g transform="translate(203 190)">
+    <use href="#chip"/>
+    <text y="58">Router</text>
+    <text y="78" class="detail">Routes by ID</text>
+  </g>
+    <g class="idle" transform="translate(370 92)">
+      <use href="#db" transform="scale(.78)"/><text y="40" class="customer">orbit</text>
+    </g>
+    <g class="active" transform="translate(370 190)">
+      <use href="#db"/><text y="48" class="customer">acme</text>
+    </g>
+    <g class="idle" transform="translate(370 292)">
+      <use href="#db" transform="scale(.78)"/><text y="40" class="customer">northwind</text>
+    </g>
+    <path class="route" d="M414 190h26q8 0 8-8V99q0-8 8-8h27"/>
+      <path class="route backup" d="M440 190q8 0 8 8v57q0 8 8 8h27"/>
+      <g transform="translate(540 91)">
+    <use href="#bucket"/>
+    <text y="58">S3 Express</text>
+    <text y="78" class="detail">Write log</text>
+  </g>
+      <g transform="translate(540 263)">
+    <use href="#bucket"/>
+    <text y="58">S3</text>
+    <text y="78" class="detail">Snapshots</text>
+  </g>
+      <path d="M203 144V99" class="lookup"/>
+      <use href="#bucket" transform="translate(203 73) scale(.57)"/>
+      <text x="203" y="24">S3 registry</text>
+  </g><g id="view-fly" class="deployment" role="img" aria-label="Your app connects over HTTP to one Fly Machine. Its Bun host keeps a separate Postgres database per customer on the volume. It logs writes to Tigris before replying and saves snapshots there in the background." aria-hidden="true"><rect class="host" x="123" width="320" y="17" height="335" rx="12"/>
+    <text x="285" y="22" class="heading">One Fly Machine + volume</text>
+    <text x="285" y="41" class="detail">Separate Postgres databases</text>
+    <path class="route" d="M108 190H142"/>
+    <path class="idle-route" d="M264 190q12 0 12-12v-75q0-11 11-11h44"/>
+    <path class="idle-route" d="M264 190q12 0 12 12v79q0 11 11 11h44"/>
+    <path class="route" d="M259 190H322"/>
+    <g transform="translate(58 190)">
+    <use href="#app"/>
+    <text y="58">Your app</text>
+    <text y="78" class="detail">HTTP</text>
+  </g>
+    <g transform="translate(203 190)">
+    <use href="#chip"/>
+    <text y="58">Bun host</text>
+    <text y="78" class="detail">Routes by ID</text>
+  </g>
+    <g class="idle" transform="translate(370 92)">
+      <use href="#db" transform="scale(.78)"/><text y="40" class="customer">orbit</text>
+    </g>
+    <g class="active" transform="translate(370 190)">
+      <use href="#db"/><text y="48" class="customer">acme</text>
+    </g>
+    <g class="idle" transform="translate(370 292)">
+      <use href="#db" transform="scale(.78)"/><text y="40" class="customer">northwind</text>
+    </g>
+    <path class="idle-route backup" d="M406 92H454q9 0 9 9v59q0 8 8 8h39"/>
+    <path class="idle-route backup" d="M406 292H454q9 0 9-9v-60q0-8 8-8h42"/>
+    <path class="route" d="M410 184H489"/>
+    <path class="route backup" d="M413 196H484"/>
+    <g transform="translate(540 190)">
+    <use href="#bucket"/>
+    <text y="58">Tigris</text>
+    <text y="78" class="detail">Write log</text>
+  </g>
+    <text x="540" y="286" class="detail extra">+ snapshots</text>
+  </g>
+  </svg>
+  <div class="platforms" role="radiogroup" aria-label="Deployment architecture">
+    <label><input type="radio" name="deployment" value="cloudflare" aria-controls="view-cloudflare" checked><span>Cloudflare</span></label><label><input type="radio" name="deployment" value="aws" aria-controls="view-aws"><span>AWS host</span></label><label><input type="radio" name="deployment" value="microvm" aria-controls="view-microvm"><span>AWS MicroVMs</span></label><label><input type="radio" name="deployment" value="fly" aria-controls="view-fly"><span>Fly.io</span></label>
+  </div>
+</figure>
     </section>
     <dl class="spec frame"><div><dt><svg viewBox="0 0 24 24" class="icon database" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5c0 4-16 4-16 0s16-4 16 0Zm0 0v14c0 4-16 4-16 0V5m0 7c0 4 16 4 16 0"/></svg>Database</dt><dd>Postgres 19</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon server" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h18v7H3ZM3 14h18v7H3ZM7 6v1m0 10v1"/></svg>Deploy</dt><dd>Cloudflare / AWS / Fly.io</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon storage" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 9-4 9 4-9 4-9-4Zm0 0v12l9 4 9-4V6m-9 4v12"/></svg>Backups</dt><dd>S3 / R2</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon code" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>Connect</dt><dd>HTTP / TypeScript / Drizzle</dd></div></dl>
     <section class="flows frame" id="how-it-works">
@@ -590,8 +765,8 @@ h1 span { color: var(--accent); }
     <div>
       <h2>Quickstart</h2>
       <p>Start with Docker, then send your first query.</p>
-      <a href="https://github.com/TimMikeladze/blobgres#setup">Setup guide<svg viewBox="0 0 24 24" class="icon external" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
-      <a href="https://github.com/TimMikeladze/blobgres#limits-and-caveats">Current limits<svg viewBox="0 0 24 24" class="icon external" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+      <a href="./guide.html#local">Setup guide<svg viewBox="0 0 24 24" class="icon arrow" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
+      <a href="./guide.html#limits">Current limits<svg viewBox="0 0 24 24" class="icon arrow" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
     </div>
     <div class="recipes">
       <details open>

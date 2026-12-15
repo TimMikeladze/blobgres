@@ -2,16 +2,15 @@
   color-scheme: light;
   --paper: #fff; --surface: #f7f8fa; --raised: #fff; --ink: #16191e; --body: #484e58;
   --muted: #616874; --rule: #e1e4e9; --outline: #d3d7de;
-  --accent: #2155db; --on-accent: #fff; --selected: #edf3ff;
-  --mark-detail: var(--ink);
+  --accent: #00684b; --on-accent: #fff; --selected: #e7f8f1; --mark-detail: #40c692;
   --mono: "SFMono-Regular", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   scrollbar-color: var(--outline) var(--paper);
 }
 :root[data-theme=dark] {
   color-scheme: dark;
-  --paper: #0a0c0f; --surface: #101318; --raised: #15191f; --ink: #f6f8fb; --body: #b5bdc9;
-  --muted: #98a1af; --rule: #262a31; --outline: #383d46;
-  --accent: #92b1ff; --on-accent: #101830; --selected: #182543;
+  --paper: #090b0d; --surface: #101416; --raised: #15191f; --ink: #f3f6f6; --body: #adb6b9;
+  --muted: #98a1af; --rule: #23292a; --outline: #383d46;
+  --accent: #6af3bd; --on-accent: #031b13; --selected: #101d1a; --mark-detail: #38866b;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }

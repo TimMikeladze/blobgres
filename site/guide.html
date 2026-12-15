@@ -1,14 +1,14 @@
 <!DOCTYPE html>
-<html lang="en" data-layout="guide" data-theme="light">
+<html lang="en" data-layout="guide" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>blobgres | Postgres for every customer</title>
+<title>Developer guide | blobgres</title>
 <meta name="description" content="Give each customer a separate Postgres database. Back up changes to S3 or R2 and test new code on a copy.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="blobgres | Postgres for every customer">
+<meta property="og:title" content="Developer guide | blobgres">
 <meta property="og:description" content="Give each customer a separate Postgres database. Back up changes to S3 or R2 and test new code on a copy.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%23c14610%22%2F%3E%3Crect%20x%3D%2213%22%20y%3D%222%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%23c14610%22%2F%3E%3Crect%20x%3D%222%22%20y%3D%2213%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%23c14610%22%2F%3E%3Crect%20x%3D%2213%22%20y%3D%2213%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%23c14610%22%2F%3E%3C%2Fsvg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%236af3bd%22%2F%3E%3Crect%20x%3D%2213%22%20y%3D%222%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%236af3bd%22%2F%3E%3Crect%20x%3D%222%22%20y%3D%2213%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%236af3bd%22%2F%3E%3Crect%20x%3D%2213%22%20y%3D%2213%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%236af3bd%22%2F%3E%3C%2Fsvg%3E">
 <style>
 /* DM Sans Latin, via Fontsource
 Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)
@@ -110,16 +110,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   color-scheme: light;
   --paper: #fff; --surface: #f7f8fa; --raised: #fff; --ink: #16191e; --body: #484e58;
   --muted: #616874; --rule: #e1e4e9; --outline: #d3d7de;
-  --accent: #2155db; --on-accent: #fff; --selected: #edf3ff;
-  --mark-detail: var(--ink);
+  --accent: #00684b; --on-accent: #fff; --selected: #e7f8f1; --mark-detail: #40c692;
   --mono: "SFMono-Regular", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   scrollbar-color: var(--outline) var(--paper);
 }
 :root[data-theme=dark] {
   color-scheme: dark;
-  --paper: #0a0c0f; --surface: #101318; --raised: #15191f; --ink: #f6f8fb; --body: #b5bdc9;
-  --muted: #98a1af; --rule: #262a31; --outline: #383d46;
-  --accent: #92b1ff; --on-accent: #101830; --selected: #182543;
+  --paper: #090b0d; --surface: #101416; --raised: #15191f; --ink: #f3f6f6; --body: #adb6b9;
+  --muted: #98a1af; --rule: #23292a; --outline: #383d46;
+  --accent: #6af3bd; --on-accent: #031b13; --selected: #101d1a; --mark-detail: #38866b;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -234,14 +233,6 @@ footer .icon { width: 16px; }
   .line::before { display: none; }
 }
 
-:root {
-  --accent: #bb430c; --ink: #25221f; --body: #564f49; --paper: #fcfbf8;
-  --surface: #f2efe9; --rule: #dfddd6; --selected: #f7e9de;
-}
-:root[data-theme=dark] {
-  --paper: #161514; --ink: #fbf8f4; --body: #c8c1b7; --rule: #3d3935;
-  --surface: #292522; --accent: #ffab76; --selected: #3d281f;
-}
 .wrap { max-width: 1330px; width: 94%; }
 .manual { display: grid; grid-template-columns: 207px minmax(0, 1fr); gap: 3.5%; }
 .manual nav {
@@ -267,12 +258,13 @@ article section {
 }
 h2 { font-size: 20px; letter-spacing: -.025em; }
 article section p { font-size: 14px; margin: 9px 0 0; }
-.editor { border-radius: 6px; font-size: 12.5px; background: #201f1e; border: 0; line-height: 1.65; }
-.bar { height: 35px; background: #2b2a28; border-bottom: 1px solid #393733; color: #ddd9d3; }
+.editor { border-radius: 6px; font-size: 12.5px; line-height: 1.65; }
+.bar { height: 35px; }
 pre { padding: 14px 17px; }
-.keyword { color: #ffab7a; }
-.string { color: #dadb9a; }
-.comment, .line::before { color: #b1aba2; }
+article section { scroll-margin-top: 20px; }
+#limits ul { margin: 0; padding-left: 18px; font-size: 14px; }
+#limits li + li { margin-top: 8px; }
+#limits li::marker { color: var(--accent); }
 @media (max-width: 1100px) {
   .manual { grid-template-columns: 185px minmax(0,1fr); }
   .manual nav { padding-right: 12px; }
@@ -297,7 +289,7 @@ pre { padding: 14px 17px; }
 </style>
 <script>(() => {
   const root = document.documentElement;
-  const key = "blobgres-theme-" + root.dataset.layout;
+  const key = root.dataset.layout === "workbench" ? "blobgres-theme-workbench" : "blobgres-theme-index";
   try {
     const saved = localStorage.getItem(key);
     if (saved === "dark" || saved === "light") root.dataset.theme = saved;
@@ -340,11 +332,12 @@ pre { padding: 14px 17px; }
       };
     }
 
-    const choices = document.querySelector(".choices");
-    if (choices) {
+    for (const choices of document.querySelectorAll('[role="radiogroup"]')) {
       const show = () => {
-        for (const panel of document.querySelectorAll(".sample")) {
-          panel.hidden = panel.id !== choices.querySelector(":checked").value;
+        for (const option of choices.querySelectorAll("input[aria-controls]")) {
+          const panel = document.getElementById(option.getAttribute("aria-controls"));
+          if (panel instanceof SVGElement) panel.setAttribute("aria-hidden", String(!option.checked));
+          else panel.hidden = !option.checked;
         }
       };
       choices.onchange = show;
@@ -375,17 +368,18 @@ pre { padding: 14px 17px; }
 <body id="top">
 <main class="manual wrap">
     <nav aria-label="Guide">
-      <div class="masthead"><a class="brand" href="#top"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="2" y="2" width="9" height="9" rx="1.5" fill="var(--accent)"/><rect x="13" y="2" width="9" height="9" rx="1.5" fill="var(--accent)"/><rect x="2" y="13" width="9" height="9" rx="1.5" fill="var(--accent)"/><rect x="13" y="13" width="9" height="9" rx="1.5" fill="var(--mark-detail)"/></svg>blobgres</a><span class="version">v0.1.0</span></div>
+      <div class="masthead"><a class="brand" href="./index.html"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="2" y="2" width="9" height="9" rx="1.5" fill="var(--accent)"/><rect x="13" y="2" width="9" height="9" rx="1.5" fill="var(--accent)"/><rect x="2" y="13" width="9" height="9" rx="1.5" fill="var(--accent)"/><rect x="13" y="13" width="9" height="9" rx="1.5" fill="var(--mark-detail)"/></svg>blobgres</a><span class="version">v0.1.0</span></div>
       <div class="toc">
         <a href="#local"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Run locally</a><a href="#request"><svg viewBox="0 0 24 24" class="icon code" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>Send a query</a><a href="#query"><svg viewBox="0 0 24 24" class="icon database" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5c0 4-16 4-16 0s16-4 16 0Zm0 0v14c0 4-16 4-16 0V5m0 7c0 4 16 4 16 0"/></svg>Select a customer</a><a href="#backup"><svg viewBox="0 0 24 24" class="icon cloud" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18a4 4 0 0 1-.6-8A6.7 6.7 0 0 1 18 9a4.5 4.5 0 0 1 0 9H6Z"/></svg>Back up changes</a><a href="#branch"><svg viewBox="0 0 24 24" class="icon branch" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12m12-7c0 7-12 2-12 8m3 2a3 3 0 1 1-6 0 3 3 0 1 1 6 0Zm12-13a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z"/></svg>Test on a copy</a><a href="#restore"><svg viewBox="0 0 24 24" class="icon restore" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5v5h5m-5 0a9 9 0 1 1 1 7m8-10v5l3 2"/></svg>Recover data</a><a href="#drizzle"><svg viewBox="0 0 24 24" class="icon file" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2h9l5 5v15H5Zm9 0v6h5M9 13h6m-6 4h4"/></svg>Use Drizzle</a><a href="#deploy"><svg viewBox="0 0 24 24" class="icon cloud" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18a4 4 0 0 1-.6-8A6.7 6.7 0 0 1 18 9a4.5 4.5 0 0 1 0 9H6Z"/></svg>Deploy to Cloudflare</a>
+        <a href="#limits"><svg viewBox="0 0 24 24" class="icon server" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h18v7H3ZM3 14h18v7H3ZM7 6v1m0 10v1"/></svg>Current limits</a>
       </div>
-      <div class="resources"><a href="https://github.com/TimMikeladze/blobgres#readme">README<svg viewBox="0 0 24 24" class="icon external" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a><a class="github" href="https://github.com/TimMikeladze/blobgres"><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2 0 1.9 1.2 1.9 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.4 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8 0 3.2.9.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1 .9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"/></svg>GitHub<svg viewBox="0 0 24 24" class="icon external" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a><button type="button" id="theme" aria-label="Switch theme"><svg viewBox="0 0 24 24" class="icon sun" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><svg viewBox="0 0 24 24" class="icon moon" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></svg></button></div>
+      <div class="resources"><a href="./index.html">Home</a><a class="github" href="https://github.com/TimMikeladze/blobgres" title="Private repository"><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2 0 1.9 1.2 1.9 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.4 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8 0 3.2.9.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1 .9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"/></svg>GitHub<svg viewBox="0 0 24 24" class="icon external" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a><button type="button" id="theme" aria-label="Switch theme"><svg viewBox="0 0 24 24" class="icon sun" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><svg viewBox="0 0 24 24" class="icon moon" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></svg></button></div>
     </nav>
     <article>
       <div class="manual-title">
         <h1>Postgres per customer</h1><p>Give each customer a separate Postgres database. Back up changes to S3 or R2 and test new code on a copy.</p>
-        <a href="https://github.com/TimMikeladze/blobgres#setup">Setup guide<svg viewBox="0 0 24 24" class="icon external" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
-        <a href="https://github.com/TimMikeladze/blobgres#limits-and-caveats">Current limits<svg viewBox="0 0 24 24" class="icon external" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+        <a href="#local">Run locally<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></a>
+        <a href="#deploy">Deploy to Cloudflare<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></a>
       </div>
       <section id="local">
         <div><h2>Run locally</h2><p>Run Docker Compose from the project folder. This starts blobgres and local backup storage.</p></div><div class="editor">
@@ -478,6 +472,16 @@ pre { padding: 14px 17px; }
     <pre tabindex="0" aria-label="Shell example"><code>bun install
 bun run deploy</code></pre>
   </div>
+      </section>
+      <section id="limits">
+        <h2>Current limits</h2>
+        <ul>
+          <li>Each customer’s database handles one write at a time.</li>
+          <li>Cloudflare backs up changes after a few seconds. The default EC2, Fargate and Fly.io setups log each write and save snapshots every five minutes.</li>
+          <li>The Lambda MicroVM deployment is experimental. It hasn’t been tested on AWS yet.</li>
+          <li>You can recover versions back to the last full backup.</li>
+          <li>The first request to an idle database can take one to two seconds.</li>
+        </ul>
       </section>
     </article>
   </main>

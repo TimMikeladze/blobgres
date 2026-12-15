@@ -1,13 +1,8 @@
 :root {
-  --accent: #00684b; --on-accent: white; --selected: #e7f8f1; --wire: #078b67;
-  --trace: #a6c9bd; --slab: #f1fbf7; --mark-detail: #40c692;
   --inset: clamp(24px, 4vw, 54px);
+  --wire: #078b67; --trace: #a6c9bd; --slab: #f1fbf7;
 }
-:root[data-theme=dark] {
-  --paper: #090b0d; --surface: #101416; --accent: #6af3bd; --on-accent: #031b13;
-  --selected: #101d1a; --wire: #44d5a3; --trace: #284039; --slab: #0d241e; --mark-detail: #38866b;
-  --ink: #f3f6f6; --rule: #23292a; --body: #adb6b9;
-}
+:root[data-theme=dark] { --wire: #44d5a3; --trace: #284039; --slab: #0d241e; }
 header .wrap, footer .wrap { padding-inline: var(--inset); }
 header .github { padding-left: 25px; border-left: 1px solid var(--outline); }
 main { border-inline: 1px solid var(--rule); }
@@ -24,11 +19,56 @@ main { border-inline: 1px solid var(--rule); }
 h1 { font-size: clamp(42px, 4.9vw, 65px); font-weight: 570; }
 h1 span { color: var(--accent); }
 .pitch p { font-size: clamp(16px, 1.35vw, 18px); margin-top: 19px; max-width: 25em; line-height: 1.5; }
-.topology { display: block; width: 106%; margin-left: -2%; }
-.topology text { font: 13px var(--mono); }
-.layer { stroke-width: 1; }
-.layer:not(.active) { --wire: #278166; }
-.layer.active { stroke-width: 1.3; }
+.topology { width: 106%; margin: 0 0 0 -2%; container-type: inline-size; }
+.topology svg { display: block; width: 100%; stroke-linejoin: round; text-anchor: middle; }
+.topology text {
+  font: 590 16px "DM Sans", sans-serif; fill: var(--ink);
+  stroke: var(--paper); stroke-width: 6px; paint-order: stroke;
+}
+.topology .detail { font-size: 14px; font-weight: 450; fill: var(--body); }
+.topology .heading { fill: var(--accent); }
+.topology .customer { font: 14px var(--mono); }
+.topology .active text { fill: var(--accent); }
+.topology .active use, .topology use[href="#chip"] { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--wire) 23%, transparent)); }
+.topology .idle use { opacity: .67; }
+.topology .idle text { fill: var(--body); }
+.topology .host { fill: var(--slab); fill-opacity: .16; stroke: var(--mark-detail); stroke-dasharray: 3 5; }
+.route, .idle-route, .lookup { fill: none; stroke: var(--accent); stroke-width: 1.5; marker-end: url(#arrow); }
+.idle-route, .lookup { opacity: .5; }
+.idle-route.backup { opacity: .34; }
+.lookup { marker-start: url(#arrow); }
+.backup { stroke-dasharray: 5 4; }
+.deployment[aria-hidden=true] { display: none; }
+.platforms {
+  display: flex; width: fit-content; margin: 8px auto 0; padding: 3px; gap: 2px;
+  background: var(--surface); border: 1px solid var(--rule); border-radius: 8px;
+}
+.platforms label { position: relative; }
+.platforms input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.platforms span {
+  display: block; font-size: 13px; font-weight: 540; padding: 5px clamp(7px, 2.4cqw, 16px);
+  border: 1px solid transparent; border-radius: 5px;
+}
+.platforms label:hover span { color: var(--ink); }
+.platforms input:checked + span {
+  color: var(--accent); background: var(--selected); border-color: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+@container (max-width: 500px) {
+  .topology text { font-size: 20px; }
+  .topology .detail { font-size: 18px; transform: translateY(3px); }
+  .topology .extra { transform: translateY(6px); }
+  .topology .customer { font-size: 18px; }
+  .platforms span { font-size: 12px; padding: 6px 1.8cqw; }
+}
+@container (max-width: 390px) {
+  .topology text { font-size: 22px; }
+  .topology .detail { font-size: 19px; transform: translateY(4px); }
+  .topology .extra { transform: translateY(8px); }
+  .topology .customer { font-size: 20px; }
+}
+@container (max-width: 330px) {
+  .platforms span { font-size: 11px; padding-inline: 4px; }
+}
 .spec {
   border-block: 1px solid var(--rule); display: flex; align-items: center;
   justify-content: space-between; padding-block: 19px; gap: 16px; background: var(--surface);
@@ -80,8 +120,7 @@ h1 span { color: var(--accent); }
   .hero { grid-template-columns: minmax(0,1fr); padding-block: 18px 10px; }
   .pitch { padding-bottom: 10px; }
   h1 { font-size: clamp(32px, 9vw, 48px); }
-  .topology { width: min(110%, 450px); margin: 0 auto; justify-self: center; }
-  .topology text { font-size: 17px; }
+  .topology { width: min(106%, 540px); margin: 10px auto; justify-self: center; }
   .spec svg { display: none; }
   .spec div { display: block; }
   .spec dd { font-size: 13px; }
@@ -89,7 +128,7 @@ h1 span { color: var(--accent); }
 }
 @media (max-width: 460px) {
   :root { --inset: 15px; }
-  .topology { margin-left: -5%; }
+  .topology { width: 110%; margin-left: -5%; }
   .actions { gap: 7px; }
   .primary, .secondary { font-size: 13px; }
   .spec { grid-template-columns: 38% 1fr; }

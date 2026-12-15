@@ -1,17 +1,24 @@
 # Landing page
 
-Run `bun site/build.ts` and serve `site/`. Open `compare.html` to compare three layouts. Each landing page works as a standalone HTML file.
+Run `bun run build:site` to generate the static site in `dist/site/`. Serve that directory to check the build. Keep the two HTML files together.
 
-## Layouts
+- `index.html` uses the selected dark Overview. Keep the isometric style, task selector and copyable examples.
+- `guide.html` uses the same theme and links back to the overview. Setup instructions and current limits should work without GitHub access.
 
-- `index.html` pairs the product description with a diagram of separate databases. Select a task to see the matching code.
-- `workbench.html` shows an example app. Switch between customers and a test copy to compare the orders each one returns.
-- `guide.html` puts local setup and examples together in a compact developer guide.
+The previous interactive example and comparison stay in `site/` for design review. Keep them out of the site build.
 
-Keep the text about choosing a customer, saving changes, testing a copy and recovering data. Use short examples from the project and keep the details in the README. Preserve the two themes and the repository links.
+## Hero diagram
+
+Show a request from the app to Acme, with the other customers on separate paths. Let readers switch deployments without leaving the page. Match the Worker, host and router implementations and their deployment settings.
+
+- Cloudflare routes through a Worker to one Durable Object per customer. Writes persist there before background backups to R2 or S3.
+- AWS on EC2 or Fargate runs separate databases on one host. S3 records commits and stores snapshots.
+- AWS with MicroVMs uses a router and one VM per customer. Show the S3 owner registry, S3 Express journal and S3 snapshots.
+- Fly.io runs separate databases on a single Machine with a volume. Tigris records commits and stores snapshots.
 
 ## Checks
 
-- [x] Check the examples against the client and README.
-- [x] Build the three pages and comparison view.
-- [x] Verify the code examples, controls, keyboard access and mobile layout.
+- [x] Confirm the selected layout and links.
+- [x] Build the overview and guide.
+- [x] Verify the request and storage paths in each diagram.
+- [x] Test navigation, example selection, copying and phone widths in the built site.

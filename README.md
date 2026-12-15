@@ -462,24 +462,24 @@ bun test test/cut-tracking.test.ts                                         # tra
 bun test test/vector.test.ts                                               # pgvector params, HNSW, replicate + restore
 moto_server -p 5055 & bun test test/aws-local.test.ts                     # router + host processes + S3: kill -9, takeover, idle
 npm run dev & bun test test/e2e-client.test.ts                            # full stack in workerd (skips if not running)
-bun test test/site.test.ts                                                 # site/index.html matches the README
+bun test test/site.test.ts                                                 # landing page, deployment diagrams and local guide
 ```
 
 ## Landing page
 
 ```bash
-bun site/build.ts
-python3 -m http.server 4321 -d site
+bun run build:site
+python3 -m http.server 4321 -d dist/site
 ```
 
-Open [the overview](http://localhost:4321/) or [compare the three layouts](http://localhost:4321/compare.html).
-The [interactive example](http://localhost:4321/workbench.html) uses sample orders in the browser.
-Reload to discard the test copies. The [developer guide](http://localhost:4321/guide.html)
-puts commands next to each step.
+Open [the landing page](http://localhost:4321/). The build writes `index.html` and `guide.html`
+to `dist/site/`. Keep both files together. Each includes its font, styles and script.
+Switch deployments below the diagram to follow Acme’s request on Cloudflare, an AWS host,
+AWS MicroVMs or Fly.io. Dashed arrows show background backups.
 
-Each page embeds its styles, script and font. Keep the HTML files together for the links and previews.
-Rebuild after editing the Docker, Cloudflare, curl, Drizzle or fork examples in this README.
-The pages use Docker’s port 8080 for the curl example.
+Run `bun site/build.ts` to refresh the checked-in previews after changing the site or the
+Docker, Cloudflare, curl, Drizzle or fork examples in this README. The pages use Docker’s
+port 8080 for the curl example.
 
 ## Costs
 

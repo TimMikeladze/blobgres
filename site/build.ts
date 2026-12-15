@@ -1,8 +1,7 @@
-// Builds standalone landing pages. See docs/landing-page.md.
-// Run: bun site/build.ts
-import { readFileSync, writeFileSync } from "node:fs";
+// bun run build:site builds the site. bun site/build.ts refreshes the design previews.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { glyph, type SymbolName } from "./icons";
+import { glyph } from "./icons";
 import { overview } from "./illustrations";
 
 const root = join(import.meta.dir, "..");
@@ -38,7 +37,8 @@ const markSvg = (amber: string, blue: string) =>
 const mark = markSvg("var(--mark-detail)", "var(--accent)").replace("<svg ", '<svg aria-hidden="true" ');
 
 
-export const layouts = ["index", "workbench", "guide"] as const;
+export const pages = ["index", "guide"] as const;
+export const layouts = [...pages, "workbench"] as const;
 type Layout = typeof layouts[number];
 
 const description = "Give each customer a separate Postgres database. Back up changes to S3 or R2 and test new code on a copy.";
@@ -110,12 +110,11 @@ const recipes = [
 
 const read = (name: string) => readFileSync(join(import.meta.dir, name), "utf8");
 const font = readFileSync(join(import.meta.dir, "fonts/dm-sans-latin.woff2")).toString("base64");
-const brand = `<a class="brand" href="#top">${mark}blobgres</a><span class="version">v${pkg.version}</span>`;
+const brand = (home = "#top") => `<a class="brand" href="${home}">${mark}blobgres</a><span class="version">v${pkg.version}</span>`;
 const logo = (path: string) => `<svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${path}</svg>`;
 const theme = `<button type="button" id="theme" aria-label="Switch theme">${glyph("sun")}${glyph("moon")}</button>`;
-const github = `<a class="github" href="${repo}">${logo(icon.github)}GitHub${glyph("external")}</a>`;
+const github = `<a class="github" href="${repo}" title="Private repository">${logo(icon.github)}GitHub${glyph("external")}</a>`;
 const copy = `<button type="button" class="copy-code" aria-label="Copy code" title="Copy code">${glyph("copy")}${glyph("check")}</button>`;
-const docs = `<a href="${repo}#readme">README${glyph("external")}</a>`;
 
 function highlight(source: string) {
   const token = /(\/\/[^\n]*|#[^\n]*|"(?:\\.|[^"\\])*"|'[^']*'|\b(?:async|await|const|from|import|export|function|return|as|new)\b|\b\w+(?=\()|\b\d+\b)/g;
@@ -137,7 +136,7 @@ function editor(file: string, code: string) {
 }
 
 function header(section: string) {
-  return `<header><nav class="wrap" aria-label="Main">${brand}
+  return `<header><nav class="wrap" aria-label="Main">${brand()}
     <a class="local" href="#how-it-works">${section}</a>
     <a class="local" href="#examples">Quickstart</a>
     <a href="./guide.html">Docs</a>${github}${theme}
@@ -227,8 +226,8 @@ function quickstart() {
     <div>
       <h2>Quickstart</h2>
       <p>Start with Docker, then send your first query.</p>
-      <a href="${repo}#setup">Setup guide${glyph("external")}</a>
-      <a href="${repo}#limits-and-caveats">Current limits${glyph("external")}</a>
+      <a href="./guide.html#local">Setup guide${glyph("arrow")}</a>
+      <a href="./guide.html#limits">Current limits${glyph("arrow")}</a>
     </div>
     <div class="recipes">
       ${recipes.map(({ label, note, code, file }, i) => `<details${!i ? " open" : ""}>
@@ -249,29 +248,39 @@ function guide() {
   ];
   return `<main class="manual wrap">
     <nav aria-label="Guide">
-      <div class="masthead">${brand}</div>
+      <div class="masthead">${brand("./index.html")}</div>
       <div class="toc">
         ${contents.map(({id, symbol, label}) => `<a href="#${id}">${glyph(symbol)}${label}</a>`).join("")}
+        <a href="#limits">${glyph("server")}Current limits</a>
       </div>
-      <div class="resources">${docs}${github}${theme}</div>
+      <div class="resources"><a href="./index.html">Home</a>${github}${theme}</div>
     </nav>
     <article>
       <div class="manual-title">
         <h1>Postgres per customer</h1><p>${description}</p>
-        <a href="${repo}#setup">Setup guide${glyph("external")}</a>
-        <a href="${repo}#limits-and-caveats">Current limits${glyph("external")}</a>
+        <a href="#local">Run locally${glyph("down")}</a>
+        <a href="#deploy">Deploy to Cloudflare${glyph("down")}</a>
       </div>
       ${contents.map(({id, label, note, file, code}) => `<section id="${id}">
         <div><h2>${label}</h2><p>${note}</p></div>${editor(file, code)}
       </section>`).join("\n")}
+      <section id="limits">
+        <h2>Current limits</h2>
+        <ul>
+          <li>Each customer’s database handles one write at a time.</li>
+          <li>Cloudflare backs up changes after a few seconds. The default EC2, Fargate and Fly.io setups log each write and save snapshots every five minutes.</li>
+          <li>The Lambda MicroVM deployment is experimental. It hasn’t been tested on AWS yet.</li>
+          <li>You can recover versions back to the last full backup.</li>
+          <li>The first request to an idle database can take one to two seconds.</li>
+        </ul>
+      </section>
     </article>
   </main>`;
 }
 
 export function render(layout: Layout = "index"): string {
-  const defaults = { index: ["dark", "#66edbb"], workbench: ["light", "#315be4"], guide: ["light", "#c14610"] };
-  const [theme, accent] = defaults[layout];
-  const title = "blobgres | Postgres for every customer";
+  const [theme, accent] = layout === "workbench" ? ["light", "#315be4"] : ["dark", "#6af3bd"];
+  const title = layout === "guide" ? "Developer guide | blobgres" : "blobgres | Postgres for every customer";
   const favicon = encodeURIComponent(markSvg(accent, accent));
   const content = { index: topology, workbench, guide };
   const css = [read("style.css"), read(layout + ".css")].join("\n");
@@ -305,9 +314,16 @@ ${content[layout]()}
 `;
 }
 
-if (import.meta.main) {
-  for (const layout of layouts) {
-    writeFileSync(join(import.meta.dir, layout + ".html"), render(layout));
-    console.log("wrote site/" + layout + ".html");
+export function buildSite(dir: string, targets: readonly Layout[] = pages) {
+  mkdirSync(dir, { recursive: true });
+  for (const layout of targets) {
+    writeFileSync(join(dir, layout + ".html"), render(layout));
   }
+}
+
+if (import.meta.main) {
+  const production = process.argv.includes("--production");
+  const output = production ? join(root, "dist/site") : import.meta.dir;
+  buildSite(output, production ? pages : layouts);
+  console.log(`Built ${output}`);
 }

@@ -1,6 +1,6 @@
 ---
 name: blobgres
-description: Postgres per customer, shown through code and example orders.
+description: The blobgres overview and developer guide.
 colors:
   accent: "#6af3bd"
   on-accent: "#031b13"
@@ -12,7 +12,6 @@ colors:
   editor: "#101318"
   code: "#e5eaf2"
   workbench: "#2155db"
-  guide: "#bb430c"
 typography:
   display: { fontFamily: "DM Sans, sans-serif", fontSize: "clamp(42px, 4.9vw, 65px)", fontWeight: 570, lineHeight: 1.06, letterSpacing: "-.04em" }
   headline: { fontFamily: "DM Sans, sans-serif", fontSize: "28px", fontWeight: 600, lineHeight: 1.2, letterSpacing: "-.035em" }
@@ -27,10 +26,10 @@ components:
   task-selected: { backgroundColor: "{colors.selected}", textColor: "{colors.accent}", rounded: "{rounded.task}", padding: "12px" }
   editor: { backgroundColor: "{colors.editor}", textColor: "{colors.code}", typography: "{typography.code}", rounded: "{rounded.editor}" }
   database-selected: { textColor: "{colors.workbench}", padding: "9px 11px" }
-  guide-link-current: { textColor: "{colors.guide}", padding: "8px" }
+  guide-link-current: { textColor: "{colors.accent}", padding: "8px" }
 ---
 
-# blobgres landing pages
+# blobgres website
 
 ## Overview
 
@@ -38,10 +37,11 @@ Keep each task beside its code or query results. Use thin dividers between examp
 
 ## Colors
 
-The overview opens in dark mode with mint accents. The other layouts open in light mode, with blue for the workbench and burnt orange for the guide. Code blocks keep a dark background in both themes.
+The overview and developer guide open in dark mode with mint accents. A theme change applies to both pages. Code blocks keep a dark background in either theme.
 
 ## Layout
 
-- **Overview** labels each layer of the isometric diagram with a customer ID. Selecting a task reveals its explanation and TypeScript example. At 800px and below, the code moves below the tasks.
-- **Workbench** shows orders for the selected database. Only test copies show Ship and Reopen. At 760px and below, the database list moves above the table.
+- **Overview** shows the selected deployment as an isometric diagram. Highlight Acme’s request in mint. Use solid arrows for requests and writes, dashed arrows for background backups and a shared outline when databases run on one host. Selecting a task reveals its explanation and TypeScript example. At 800px and below, the code moves below the tasks.
 - **Guide** pairs setup instructions with commands. At 1100px and below, commands move under the instructions. At 760px and below, the sidebar becomes a scrollable row.
+
+The workbench is a separate design preview. It uses blue accents on a light background.

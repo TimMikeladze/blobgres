@@ -1,6 +1,6 @@
 (() => {
   const root = document.documentElement;
-  const key = "blobgres-theme-" + root.dataset.layout;
+  const key = root.dataset.layout === "workbench" ? "blobgres-theme-workbench" : "blobgres-theme-index";
   try {
     const saved = localStorage.getItem(key);
     if (saved === "dark" || saved === "light") root.dataset.theme = saved;
@@ -43,11 +43,12 @@
       };
     }
 
-    const choices = document.querySelector(".choices");
-    if (choices) {
+    for (const choices of document.querySelectorAll('[role="radiogroup"]')) {
       const show = () => {
-        for (const panel of document.querySelectorAll(".sample")) {
-          panel.hidden = panel.id !== choices.querySelector(":checked").value;
+        for (const option of choices.querySelectorAll("input[aria-controls]")) {
+          const panel = document.getElementById(option.getAttribute("aria-controls"));
+          if (panel instanceof SVGElement) panel.setAttribute("aria-hidden", String(!option.checked));
+          else panel.hidden = !option.checked;
         }
       };
       choices.onchange = show;

@@ -1,9 +1,53 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { layouts, render } from "../site/build";
+import { buildSite, layouts, render } from "../site/build";
 
 const site = (file: string) => readFileSync(join(import.meta.dir, "../site", file), "utf8");
+
+test("the hero shows where each deployment routes requests and stores changes", () => {
+  const html = render();
+  const diagrams = html.split('<g id="view-').slice(1);
+  expect(diagrams).toHaveLength(4);
+  expect(html).toContain('aria-controls="view-cloudflare" checked');
+  for (const [id, ...labels] of [
+    ["cloudflare", "Worker", "Durable Objects", "Postgres + local storage", "R2 or S3", "Backups"],
+    ["aws", "One EC2 instance or Fargate task", "Bun host", "S3", "Write log", "+ snapshots"],
+    ["microvm", "Router", "S3 registry", "Lambda MicroVMs", "S3 Express", "Write log", "S3", "Snapshots"],
+    ["fly", "One Fly Machine + volume", "Bun host", "Tigris", "Write log", "+ snapshots"],
+  ]) {
+    const diagram = diagrams.find(s => s.startsWith(id + '"'))!;
+    expect(html).toContain(`aria-controls="view-${id}"`);
+    expect(diagram).toMatch(/role="img" aria-label="[^"]+"/);
+    expect(diagram).toContain(`aria-hidden="${id !== "cloudflare"}"`);
+    expect(diagram.includes('class="host"')).toBe(id === "aws" || id === "fly");
+    for (const label of ["Your app", "HTTP", "acme", "orbit", "northwind", ...labels]) {
+      expect(diagram).toContain(`>${label}</text>`);
+    }
+  }
+});
+
+test("the production build ships the dark overview and its local guide", () => {
+  const output = mkdtempSync(join(tmpdir(), "blobgres-site-"));
+  try {
+    buildSite(output);
+    const files = readdirSync(output).sort();
+    expect(files).toEqual(["guide.html", "index.html"]);
+    for (const file of files) {
+      const html = readFileSync(join(output, file), "utf8");
+      expect(html).toBe(site(file));
+      expect(html).toContain('data-theme="dark"');
+      expect(html).toContain(file === "index.html" ? 'href="./guide.html"' : 'href="./index.html"');
+      for (const [, name, id] of html.matchAll(/href="\.\/([^"#]+)(?:#([^"]+))?"/g)) {
+        expect(files).toContain(name);
+        if (id) expect(site(name)).toContain(`id="${id}"`);
+      }
+    }
+  } finally {
+    rmSync(output, { recursive: true });
+  }
+});
 
 for (const layout of layouts) {
   const html = render(layout);

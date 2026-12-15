@@ -1,4 +1,5 @@
 node_modules/
+/dist/site/
 .wrangler/
 src/wasm/generated/
 example/.dev.vars

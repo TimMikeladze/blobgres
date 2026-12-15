@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-15T17:22:58.432Z",
-  "title": "blobgres landing pages",
+  "generatedAt": "2026-12-15T17:54:33.687Z",
+  "title": "blobgres website",
   "extensions": {
     "colorMeta": {
       "accent": {"role":"primary","displayName":"Mint","tonalRamp":["#000f08","#002f1a","#005234","#007350","#009c6e","#59ba93","#a1d9bf","#e2f4eb"]},
@@ -13,8 +13,7 @@
       "rule": {"role":"neutral","displayName":"Dividers","tonalRamp":["#090c0c","#212526","#3e4445","#5b6263","#7e8586","#a0a6a7","#c7cbcc","#edefef"]},
       "editor": {"role":"neutral","displayName":"Code background","tonalRamp":["#0a0b0d","#222428","#3f4348","#5d6167","#80838a","#a1a5aa","#c8cbce","#eeeef0"]},
       "code": {"role":"neutral","displayName":"Code text","tonalRamp":["#0a0b0e","#222428","#3f4348","#5c6167","#7f838a","#a1a5ab","#c8cbce","#eeeef0"]},
-      "workbench": {"role":"secondary","displayName":"Workbench blue","tonalRamp":["#000233","#00116d","#052ea8","#1d50d6","#4379f9","#6fa0ff","#adcbff","#e3efff"]},
-      "guide": {"role":"tertiary","displayName":"Guide orange","tonalRamp":["#220000","#450d00","#791c00","#a83100","#ce5c31","#e78765","#f9baa4","#ffe9e2"]}
+      "workbench": {"role":"secondary","displayName":"Workbench blue","tonalRamp":["#000233","#00116d","#052ea8","#1d50d6","#4379f9","#6fa0ff","#adcbff","#e3efff"]}
     },
     "breakpoints": [{"name":"guide-code","value":"1100px"},{"name":"quickstart","value":"850px"},{"name":"overview-code","value":"800px"},{"name":"guide-and-workbench","value":"760px"},{"name":"overview-diagram","value":"700px"},{"name":"compact-header","value":"660px"},{"name":"compact-table","value":"530px"},{"name":"hide-line-numbers","value":"420px"}]
   },
@@ -65,7 +64,7 @@
       "refersTo": "guide-link-current",
       "description": "Highlight the section in view.",
       "html": "<div class=\"ds-toc\"><a aria-current=\"location\" href=\"#local\"><svg viewBox=\"0 0 24 24\" class=\"ds-icon ds-terminal\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m4 6 6 6-6 6m9 0h7\"/></svg>Run locally</a><a href=\"#request\"><svg viewBox=\"0 0 24 24\" class=\"ds-icon ds-code\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16\"/></svg>Send a query</a></div>",
-      "css": ".ds-toc{display:grid;gap:4px;background:var(--paper,#fcfbf8)}.ds-toc a{display:flex;align-items:center;padding:8px;gap:9px;font:480 13.5px/1.55 \"DM Sans\",sans-serif;color:var(--body,#564f49);border-radius:4px;text-decoration:none}.ds-toc svg{width:16px;height:17px}.ds-toc a[aria-current]{background:var(--selected,#f7e9de);color:var(--accent,#bb430c)}.ds-toc a:hover{color:var(--accent,#bb430c);background:var(--surface,#f2efe9)}.ds-toc a:focus-visible{outline:2px solid var(--accent,#bb430c);outline-offset:3px}"
+      "css": ".ds-toc{display:grid;gap:4px;background:var(--paper,#090b0d)}.ds-toc a{display:flex;align-items:center;padding:8px;gap:9px;font:480 13.5px/1.55 \"DM Sans\",sans-serif;color:var(--body,#adb6b9);border-radius:4px;text-decoration:none}.ds-toc svg{width:16px;height:17px}.ds-toc a[aria-current]{background:var(--selected,#101d1a);color:var(--accent,#6af3bd)}.ds-toc a:hover{color:var(--accent,#6af3bd);background:var(--surface,#101416)}.ds-toc a:focus-visible{outline:2px solid var(--accent,#6af3bd);outline-offset:3px}"
     }
   ],
   "narrative": {"overview":"Keep each task beside its code or query results. Use thin dividers between examples and monospace for customer IDs and code."}

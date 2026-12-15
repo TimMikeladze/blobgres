@@ -17,6 +17,7 @@
     }
   },
   "scripts": {
+    "build:site": "bun site/build.ts --production",
     "build:wasm": "node build/build-wasm.mjs",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
