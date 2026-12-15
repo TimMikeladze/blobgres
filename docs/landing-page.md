@@ -9,7 +9,7 @@ The previous interactive example and comparison stay in `site/` for design revie
 
 ## Copy
 
-The hero says what blobgres is: serverless Postgres on object storage. The pitch names WASM, S3, R2 and Tigris, and the idle cost on Cloudflare. Don't describe it as a database per customer. The strip under it lists the database, storage, pgvector version, deploy targets and the smallest host price from the README. Take every number from the README; don't quote `COSTS.md` redesign figures.
+The hero says what blobgres is: serverless Postgres on object storage. The pitch names WASM, S3, R2 and Tigris, and the idle cost on Cloudflare. Don't describe it as a database per customer. The strip under it lists the database, storage, pgvector version, ways to connect and the smallest host price from the README. Take every number from the README; don't quote `COSTS.md` redesign figures.
 
 How it works covers opening a database, vector search, backups, forks and recovery. Connect shows HTTP, Drizzle, Kysely and pgwire, and says pgwire is Bun host only. Each task and connection body is also the intro of its section in `guide.html`.
 

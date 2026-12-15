@@ -120,7 +120,7 @@ const recipes = [
 ] as const;
 
 const kysely = snippet('import { kyselyTenant } from "blobgres/client/kysely";');
-const psql = snippet('psql "postgres://app:dev-token@127.0.0.1:5432/acme"');
+const psql = snippet('psql "postgres://app:dev-token@127.0.0.1:55432/acme"');
 const pgPool = snippet("const pool = new pg.Pool(");
 
 const connections = [
@@ -150,7 +150,7 @@ await db.transaction([
   },
   {
     id: "pgwire", symbol: "terminal", label: "pgwire",
-    body: "On the Bun host (Docker, EC2, Fargate, Fly.io), psql and pg connect over the Postgres wire protocol, with interactive transactions. Cloudflare is HTTP only.",
+    body: "The Bun host speaks the Postgres wire protocol when BLOBGRES_PGWIRE_PORT is set, and Docker Compose sets it. psql and pg connect with interactive transactions. Cloudflare is HTTP only.",
     file: "pgwire.ts",
     code: `// ${psql}
 

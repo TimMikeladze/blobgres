@@ -20,7 +20,7 @@ interface Conn {
   phase: "startup" | "password" | "auth" | "ready" | "closed";
   params: Record<string, string>;
   database?: string;
-  wire?: { cycle(bytes: Uint8Array, replay: boolean): Promise<Uint8Array>; close(statements: string[]): Promise<void> };
+  wire?: { cycle(bytes: Uint8Array, o: { replay: boolean; named: string[] }): Promise<Uint8Array>; close(statements: string[]): Promise<void> };
   session: WireSession;
   pending: Uint8Array[];
   statements: Set<string>;
@@ -53,6 +53,10 @@ const concat = (parts: Uint8Array[]) => {
 const cstr = (s: string) => enc.encode(s + "\0");
 const parameterStatus = (k: string, v: string) => msg("S", concat([cstr(k), cstr(v)]));
 const readyForQuery = (s: string) => msg("Z", enc.encode(s));
+
+// PGlite exits when Postgres asks the client for COPY data: refuse it before it gets there.
+const COPY_FROM_STDIN = /\bcopy\b[\s\S]*?\bfrom\s+stdin\b/i;
+const sqlOf = (m: Uint8Array) => (m[0] === 0x51 ? dec.decode(m.subarray(5, m.length - 1)) : m[0] === 0x50 ? dec.decode(m.subarray(m.indexOf(0, 5) + 1, m.indexOf(0, m.indexOf(0, 5) + 1))) : "");
 
 /** ErrorResponse; FATAL closes the connection. */
 function errorResponse(message: string, code: string, severity = "FATAL") {
@@ -150,16 +154,24 @@ export function listenPgWire(host: TenantHost, o: PgWireOptions): TCPSocketListe
   function cycle(s: Socket<Conn>, messages: Uint8Array[], replay: boolean) {
     const c = s.data;
     const bytes = concat(messages);
+    if (messages.some((m) => COPY_FROM_STDIN.test(sqlOf(m)))) {
+      c.queue = c.queue.then(() => {
+        if (c.phase !== "closed") send(s, concat([errorResponse("COPY FROM STDIN is not supported over pgwire; use INSERT", "0A000", "ERROR"), readyForQuery(c.session.status)]));
+      });
+      return;
+    }
+    const named = messages.filter((m) => m[0] === 0x50).map((m) => dec.decode(m.subarray(5, m.indexOf(0, 5)))).filter(Boolean);
     if (c.idleTimer) clearTimeout(c.idleTimer);
     c.idleTimer = null;
     c.queue = c.queue.then(async () => {
       if (c.phase === "closed") return;
       try {
-        const out = await c.wire!.cycle(bytes, replay);
+        const out = await c.wire!.cycle(bytes, { replay, named });
         // The socket may have closed while the cycle ran.
         if ((c.phase as Conn["phase"]) === "closed") return;
         send(s, out);
-        if (c.session.status !== "I" && idleTx > 0) {
+        // Holding the session: inside a transaction, or between a Flush and its Sync.
+        if (c.session.release && idleTx > 0) {
           c.idleTimer = setTimeout(() => fatal(s, "terminating connection due to idle-in-transaction timeout", "25P03"), idleTx);
         }
       } catch (e: any) {

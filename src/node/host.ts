@@ -271,7 +271,7 @@ export class TenantHost {
     };
     let closed = false;
     return {
-      cycle: (bytes: Uint8Array, replay: boolean) => enter(() => s.engine.wire(tenant, session, bytes, replay)),
+      cycle: (bytes: Uint8Array, o: { replay: boolean; named: string[] }) => enter(() => s.engine.wire(tenant, session, bytes, o)),
       close: async (statements: string[]) => {
         if (closed) return;
         closed = true;

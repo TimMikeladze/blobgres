@@ -84,7 +84,7 @@ Or in Docker. `docker-compose.yml` runs the Bun host with [RustFS](https://githu
 the bucket, so you get replication and restore locally:
 
 ```bash
-docker compose up --build             # API on :8080, pgwire on :5432, RustFS console on :9001 (rustfsadmin / rustfsadmin)
+docker compose up --build             # API on :8080, pgwire on :55432, RustFS console on :9001 (rustfsadmin / rustfsadmin)
 PORT=8793 docker compose up --build   # if 8080 is taken
 ```
 
@@ -217,22 +217,24 @@ const orders = await db.selectFrom("orders").selectAll().where("total", ">", 50)
 `kyselyTenant` uses Kysely's Postgres adapter, query compiler and introspector, and sends each query
 over HTTP. `db.transaction()` and `.stream()` throw: there are no interactive transactions over HTTP.
 Use `tenant.transaction([...])` for an atomic batch, or Kysely's `PostgresDialect` over pgwire below.
+Kysely's `Migrator` wraps migrations in a transaction, so over HTTP it needs `disableTransactions: true`
+(each migration then runs statement by statement).
 
 ### Postgres wire protocol (Bun host)
 
 With `BLOBGRES_PGWIRE_PORT` set, the Bun host accepts Postgres connections. The database name picks the
 database (created on first use) and the password is `BLOBGRES_TOKEN` or a tenant token for that database.
-`docker compose up` listens on 5432:
+`docker compose up` listens on 55432 (`PGWIRE_PORT` changes it):
 
 ```bash
-psql "postgres://app:dev-token@127.0.0.1:5432/acme"
+psql "postgres://app:dev-token@127.0.0.1:55432/acme"
 ```
 
 ```ts
 import pg from "pg";
 
 const pool = new pg.Pool({
-  connectionString: "postgres://app:dev-token@127.0.0.1:5432/acme",
+  connectionString: "postgres://app:dev-token@127.0.0.1:55432/acme",
 });
 await pool.query("insert into orders values ($1, $2)", [1, "lamp"]);
 ```
@@ -241,16 +243,19 @@ Interactive transactions work here, so Kysely's own `PostgresDialect` over a `pg
 `drizzle-orm/node-postgres` work too. Messages go to the database's Postgres as they are, through
 PGlite's protocol handler; replies wait until the commit is durable, as on the HTTP API.
 
-- Each database is one Postgres session. While a connection has a transaction open, HTTP requests and
-  other connections to that database wait. A transaction idle for `BLOBGRES_PGWIRE_IDLE_TX_MS` is rolled
-  back and its connection closed.
+- Each database is one Postgres session. While a connection has a transaction open, or has sent a Flush
+  without its Sync, HTTP requests and other connections to that database wait. A connection holding it
+  idle for `BLOBGRES_PGWIRE_IDLE_TX_MS` is closed and its transaction rolled back.
 - Session settings (`set`) and prepared statement names are shared by every connection to a database.
   Named prepared statements are deallocated when the connection that made them closes; two connections
-  preparing the same name at once collide (postgres.js: `prepare: false`).
+  preparing the same name at once collide. postgres.js names statements by default; pass `prepare: false`.
 - Cleartext password, no TLS: keep the port on a private network or behind a tunnel.
 - Cloudflare has no pgwire (Workers and Durable Objects can't accept inbound TCP), and neither does the
-  router, so MicroVM deployments are HTTP only.
-- Tested with `psql`, `pg` and Kysely over `pg`. `COPY ... FROM STDIN` is untested.
+  router, so MicroVM deployments are HTTP only. The EC2, Fargate and Fly.io deploy scripts don't set
+  `BLOBGRES_PGWIRE_PORT` or open a TCP port; Docker Compose does.
+- `COPY ... FROM STDIN` is refused: PGlite exits when Postgres asks the client for COPY data.
+  `COPY ... TO STDOUT` works.
+- Tested with `psql`, `pg`, Kysely's `PostgresDialect` and `drizzle-orm/node-postgres`.
 
 ### Vectors (pgvector)
 

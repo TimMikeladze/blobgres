@@ -28,6 +28,15 @@ test("the hero shows where each deployment routes requests and stores changes", 
   }
 });
 
+test("the overview shows each way to connect, with pgwire limited to the Bun host", () => {
+  const html = render();
+  for (const id of ["http", "drizzle", "kysely", "pgwire"]) expect(html).toContain(`aria-controls="${id}"`);
+  expect(html).toContain('href="#connect"');
+  expect(html).toContain("blobgres/client/kysely");
+  expect(html).toContain("postgres://app:dev-token@127.0.0.1:55432/acme");
+  expect(html).toContain("Cloudflare is HTTP only.");
+});
+
 test("the production build ships the dark overview and its local guide", () => {
   const output = mkdtempSync(join(tmpdir(), "blobgres-site-"));
   try {

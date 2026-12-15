@@ -503,14 +503,14 @@ article section { scroll-margin-top: 20px; }
   </div>
       </section>
 <section id="pgwire">
-        <div><h2>pgwire</h2><p>On the Bun host (Docker, EC2, Fargate, Fly.io), psql and pg connect over the Postgres wire protocol, with interactive transactions. Cloudflare is HTTP only.</p></div><div class="editor">
+        <div><h2>pgwire</h2><p>The Bun host speaks the Postgres wire protocol when BLOBGRES_PGWIRE_PORT is set, and Docker Compose sets it. psql and pg connect with interactive transactions. Cloudflare is HTTP only.</p></div><div class="editor">
     <div class="bar"><span class="ts">TS</span>pgwire.ts<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
-    <pre tabindex="0" aria-label="pgwire.ts example"><code class="numbered"><span class="line"><span class="comment">// psql "postgres://app:dev-token@127.0.0.1:5432/acme"</span></span>
+    <pre tabindex="0" aria-label="pgwire.ts example"><code class="numbered"><span class="line"><span class="comment">// psql "postgres://app:dev-token@127.0.0.1:55432/acme"</span></span>
 <span class="line"></span>
 <span class="line"><span class="keyword">import</span> pg <span class="keyword">from</span> <span class="string">"pg"</span>;</span>
 <span class="line"></span>
 <span class="line"><span class="keyword">const</span> pool = <span class="keyword">new</span> pg.<span class="fn">Pool</span>({</span>
-<span class="line">  connectionString: <span class="string">"postgres://app:dev-token@127.0.0.1:5432/acme"</span>,</span>
+<span class="line">  connectionString: <span class="string">"postgres://app:dev-token@127.0.0.1:55432/acme"</span>,</span>
 <span class="line">});</span>
 <span class="line"><span class="keyword">await</span> pool.<span class="fn">query</span>(<span class="string">"insert into orders values ($1, $2)"</span>, [<span class="fn">1</span>, <span class="string">"lamp"</span>]);</span></code></pre>
   </div>

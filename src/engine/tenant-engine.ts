@@ -114,6 +114,31 @@ export function simpleQuery(sql: string): Uint8Array {
   return out;
 }
 
+const deallocate = (name: string) => `DEALLOCATE "${name.replace(/"/g, '""')}"`;
+
+/** Execute of a portal that doesn't exist, then Sync. */
+const CLOSE_CYCLE = (() => {
+  const portal = new TextEncoder().encode("__blobgres_close\0");
+  const out = new Uint8Array(1 + 4 + portal.length + 4 + 5);
+  const v = new DataView(out.buffer);
+  out[0] = 0x45;
+  v.setUint32(1, 4 + portal.length + 4);
+  out.set(portal, 5);
+  v.setUint32(5 + portal.length, 0);
+  out[9 + portal.length] = 0x53;
+  v.setUint32(10 + portal.length, 4);
+  return out;
+})();
+
+/** Whether a run of backend messages has an ErrorResponse. */
+function hasError(out: Uint8Array): boolean {
+  for (let i = 0; i + 5 <= out.length; ) {
+    if (out[i] === 0x45) return true;
+    i += 1 + (((out[i + 1] << 24) | (out[i + 2] << 16) | (out[i + 3] << 8) | out[i + 4]) >>> 0);
+  }
+  return false;
+}
+
 /** FIFO async lock. */
 class Lock {
   private tail: Promise<void> = Promise.resolve();
@@ -692,12 +717,14 @@ export class TenantEngine {
 
   /**
    * One pgwire cycle (messages up to a Sync, a simple Query or a Flush) through Postgres's own
-   * protocol handler. Takes the session lock, and keeps it while the cycle leaves a transaction
-   * open. Replies only once the commit is durable. A cycle that faulted on cold data is run again
-   * when `replay` says it is one statement and it started and ended outside a transaction;
-   * otherwise the client gets the error and the data is there for its retry.
+   * protocol handler. Takes the session lock and keeps it until a reply ends in ReadyForQuery
+   * with no transaction open, so nothing else runs between a Flush and its Sync or inside a
+   * transaction. Replies only once the commit is durable. A cycle that failed on cold data
+   * fetches it, drops the named statements it prepared, and runs again when `o.replay` says it
+   * is one statement and it started and ended outside a transaction; otherwise the client gets
+   * the error and the data is there for its retry.
    */
-  async wire(tenant: string, s: WireSession, bytes: Uint8Array, replay: boolean): Promise<Uint8Array> {
+  async wire(tenant: string, s: WireSession, bytes: Uint8Array, o: { replay: boolean; named: string[] }): Promise<Uint8Array> {
     for (let attempt = 0; ; attempt++) {
       const pg = await this.writable(tenant);
       if (!s.release) {
@@ -706,39 +733,45 @@ export class TenantEngine {
       }
       const before = s.status;
       this.fs!.takeMisses();
-      let out: Uint8Array;
-      try {
-        out = await pg.execProtocolRaw(bytes);
-        this.fs!.flush(true);
-      } catch (e) {
-        this.endWire(s);
-        throw e;
+      // A throw leaves the session in an unknown state: keep the lock; the connection is closed
+      // and wireClose rolls back.
+      const out = await pg.execProtocolRaw(bytes);
+      this.fs!.flush(true);
+      const ready = readyStatus(out);
+      if (ready) s.status = ready;
+      const misses = hasError(out) ? this.fs!.takeMisses() : [];
+      if (misses.length && ready === "I" && o.named.length) {
+        for (const n of o.named) await pg.execProtocolRaw(simpleQuery(deallocate(n))).catch(() => {});
       }
-      s.status = readyStatus(out) ?? s.status;
-      const misses = this.fs!.takeMisses();
-      if (s.status === "I") this.endWire(s);
+      if (ready === "I") this.endWire(s);
       if (TOUCHES_EXTENSIONS.test(new TextDecoder().decode(bytes))) this.dropSerializers();
       await this.durable();
       if (misses.length && this.tier && attempt < 200) {
         await this.tier.fetchMisses(misses);
-        if (replay && before === "I" && s.status === "I") continue;
+        if (o.replay && before === "I" && ready === "I") continue;
       }
       return out;
     }
   }
 
-  /** A pgwire connection closed: roll back its open transaction and free the session. */
+  /**
+   * A pgwire connection closed: end whatever it left open (an unfinished extended-protocol
+   * cycle, a transaction), drop its named statements, and free the session.
+   */
   async wireClose(tenant: string, s: WireSession, statements: string[]) {
-    if (!this.pg && !s.release) return;
+    if (!s.release && !statements.length) return;
     const pg = await this.writable(tenant);
     if (!s.release) {
-      if (!statements.length) return;
       s.release = await this.lock.acquire();
       this.active++;
     }
     try {
-      const sql = [s.status === "I" ? "" : "ROLLBACK", ...statements.map((n) => `DEALLOCATE "${n.replace(/"/g, '""')}"`)].filter(Boolean);
-      for (const q of sql) await pg.execProtocolRaw(simpleQuery(q)).catch(() => {});
+      // Executing a portal that doesn't exist errors, so the Sync after it aborts an implicit
+      // transaction left by a Flush without its Sync; an explicit one then needs ROLLBACK.
+      const ready = readyStatus(await pg.execProtocolRaw(CLOSE_CYCLE).catch(() => new Uint8Array()));
+      if (ready !== "I") await pg.execProtocolRaw(simpleQuery("ROLLBACK")).catch(() => {});
+      for (const n of statements) await pg.execProtocolRaw(simpleQuery(deallocate(n))).catch(() => {});
+      this.fs!.flush(true);
       s.status = "I";
     } finally {
       this.endWire(s);
@@ -757,7 +790,14 @@ export class TenantEngine {
       await this.ensureStorage(tenant);
       const pg = this.pg;
       let dbSize: number | null = null;
-      if (pg) dbSize = Number((await pg.query<{ s: string }>(`select pg_database_size(current_database())::text s`)).rows[0].s);
+      if (pg) {
+        const release = await this.lock.acquire();
+        try {
+          dbSize = Number((await pg.query<{ s: string }>(`select pg_database_size(current_database())::text s`)).rows[0].s);
+        } finally {
+          release();
+        }
+      }
       const fetch = this.tier?.stats;
       return {
         tenant,
