@@ -225,13 +225,15 @@ database (created on first use) and the password is `BLOBGRES_TOKEN` or a tenant
 `docker compose up` listens on 5432:
 
 ```bash
-PGPASSWORD=dev-token psql "host=127.0.0.1 port=5432 dbname=acme user=app"
+psql "postgres://app:dev-token@127.0.0.1:5432/acme"
 ```
 
 ```ts
 import pg from "pg";
 
-const pool = new pg.Pool({ host: "127.0.0.1", port: 5432, database: "acme", user: "app", password: "dev-token" });
+const pool = new pg.Pool({
+  connectionString: "postgres://app:dev-token@127.0.0.1:5432/acme",
+});
 await pool.query("insert into orders values ($1, $2)", [1, "lamp"]);
 ```
 

@@ -28,5 +28,5 @@ How a connection runs:
 - [x] Kysely dialect, export, test, README
 - [x] Engine lock and wire cycles
 - [x] Host listener, env, docker-compose port, test with `pg` and psql
-- [ ] Landing page: Connect strip item and a Connect section with HTTP, Drizzle, Kysely, pgwire
-- [ ] PRODUCT.md positioning
+- [x] Landing page: Connect strip item and a Connect section with HTTP, Drizzle, Kysely, pgwire
+- [x] PRODUCT.md positioning

@@ -1,7 +1,7 @@
 // bun run build:site builds the site. bun site/build.ts refreshes the design previews.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { glyph } from "./icons";
+import { glyph, type SymbolName } from "./icons";
 import { overview } from "./illustrations";
 
 const root = join(import.meta.dir, "..");
@@ -115,9 +115,47 @@ if (versions.length) {
 const recipes = [
   { id: "local", label: "Run locally", symbol: "terminal", note: "Run it from the repository root. It starts the API on port 8080 and RustFS as the bucket.", code: docker, file: "Shell" },
   { id: "request", label: "Send a query", symbol: "code", note: "In another terminal, query the acme database. The first request creates it.", code: request, file: "curl" },
-  { id: "drizzle", label: "Use Drizzle", symbol: "file", note: "Apply your Drizzle migrations to the acme database, then read with your schema. Set the server URL and token in your environment.", code: drizzle, file: "app.ts" },
   { id: "history", label: "Choose a saved version", symbol: "branch", note: "Fork the current database, or a version from its history. This example needs at least four saved versions.", code: fork, file: "preview.ts" },
   { id: "deploy", label: "Deploy to Cloudflare", symbol: "cloud", note: "Needs Workers Paid, since the bundle is about 7.3MB gzipped. The first deploy prints the access token once.", code: snippet("bun run deploy"), file: "Shell" },
+] as const;
+
+const kysely = snippet('import { kyselyTenant } from "blobgres/client/kysely";');
+const psql = snippet('psql "postgres://app:dev-token@127.0.0.1:5432/acme"');
+const pgPool = snippet("const pool = new pg.Pool(");
+
+const connections = [
+  {
+    id: "http", symbol: "code", label: "HTTP",
+    body: "Every host serves the same JSON API. The TypeScript client runs on Vercel, Workers, Node, Bun and in browsers.",
+    file: "http.ts",
+    code: `const db = client.tenant("acme");
+
+await db.query("select * from orders where id = $1", [1]);
+
+// Atomic, in one round trip.
+await db.transaction([
+  { sql: "update orders set total = total - 5 where id = $1", params: [1] },
+  { sql: "insert into refunds (order_id, amount) values ($1, 5)", params: [1] },
+]);`,
+  },
+  {
+    id: "drizzle", symbol: "file", label: "Drizzle",
+    body: "drizzleTenant wraps a database in Drizzle’s pg-proxy driver. migrateTenant applies drizzle-kit migrations in one transaction.",
+    file: "drizzle.ts", code: drizzle,
+  },
+  {
+    id: "kysely", symbol: "grid", label: "Kysely",
+    body: "kyselyTenant compiles queries with Kysely’s Postgres compiler and sends them over HTTP. For interactive transactions, use pgwire.",
+    file: "kysely.ts", code: kysely,
+  },
+  {
+    id: "pgwire", symbol: "terminal", label: "pgwire",
+    body: "On the Bun host (Docker, EC2, Fargate, Fly.io), psql and pg connect over the Postgres wire protocol, with interactive transactions. Cloudflare is HTTP only.",
+    file: "pgwire.ts",
+    code: `// ${psql}
+
+${pgPool}`,
+  },
 ] as const;
 
 const read = (name: string) => readFileSync(join(import.meta.dir, name), "utf8");
@@ -147,9 +185,10 @@ function editor(file: string, code: string) {
   </div>`;
 }
 
-function header(section: string) {
+function header(section: string, connect = true) {
   return `<header><nav class="wrap" aria-label="Main">${brand()}
     <a class="local" href="#how-it-works">${section}</a>
+    ${connect ? '<a class="local" href="#connect">Connect</a>' : ""}
     <a class="local" href="#examples">Quickstart</a>
     <a href="./guide.html">Docs</a>${github}${theme}
   </nav></header>`;
@@ -160,7 +199,7 @@ const spec = [
   ["database", "Database", "Postgres 19 in WASM"],
   ["storage", "Storage", "S3 / R2 / Tigris"],
   ["vector", "Vectors", "pgvector 0.8.7"],
-  ["server", "Deploy", "Cloudflare / AWS / Fly.io"],
+  ["code", "Connect", "HTTP / Drizzle / Kysely / pgwire"],
   ["coin", "Smallest host", "Fly.io, $3.69/month"],
 ] as const;
 
@@ -177,28 +216,35 @@ function topology() {
     </section>
     <dl class="spec frame">${spec.map(([symbol, label, value]) =>
        `<div><dt>${glyph(symbol)}${label}</dt><dd>${value}</dd></div>`).join("")}</dl>
-    <section class="flows frame" id="how-it-works">
+    ${flows("how-it-works", "How it works", "flow", tasks.map(t => ({...t, file: t.id + ".ts"})))}
+    ${flows("connect", "Connect", "connection", connections)}
+    ${quickstart()}
+  </main>`;
+}
+
+type Flow = { id: string; symbol: SymbolName; label: string; body: string; file: string; code: string };
+
+function flows(id: string, title: string, name: string, items: readonly Flow[]) {
+  return `<section class="flows frame" id="${id}">
       <div>
-        <h2>How it works</h2>
-        <div class="choices" role="radiogroup" aria-label="Code examples">
-          ${tasks.map(({id, symbol, label, body}, i) => `<label>
-            <input type="radio" name="flow" value="${id}" aria-controls="${id}"${!i ? " checked" : ""}>
+        <h2>${title}</h2>
+        <div class="choices" role="radiogroup" aria-label="${title} examples">
+          ${items.map(({id, symbol, label, body}, i) => `<label>
+            <input type="radio" name="${name}" value="${id}" aria-controls="${id}"${!i ? " checked" : ""}>
             <span>${glyph(symbol)}<strong>${label}</strong>${glyph("next")}<small>${body}</small></span>
           </label>`).join("\n")}
         </div>
       </div>
       <div class="samples">
-        ${tasks.map(({id, code, label}) => `<div id="${id}" class="sample" aria-label="${label}">${editor(id + ".ts", code)}</div>`).join("\n")}
+        ${items.map(({id, code, label, file}) => `<div id="${id}" class="sample" aria-label="${label}">${editor(file, code)}</div>`).join("\n")}
       </div>
-    </section>
-    ${quickstart()}
-  </main>`;
+    </section>`;
 }
 
 const customers = ["acme", "orbit", "northwind"];
 
 function workbench() {
-  return `${header("Example")}
+  return `${header("Example", false)}
   <main class="wrap">
     <section class="intro">
       <div><h1>Serverless Postgres on object storage.</h1>
@@ -253,11 +299,12 @@ function quickstart() {
 }
 
 function guide() {
-  const [local, curl, drizzle, , deploy] = recipes;
+  const recipe = (id: typeof recipes[number]["id"]) => recipes.find(r => r.id === id)!;
   const contents = [
-    local, curl,
+    recipe("local"), recipe("request"),
     ...tasks.map(t => ({...t, file: t.id + ".ts", note: t.body})),
-    drizzle, deploy,
+    ...connections.map(c => ({...c, note: c.body})),
+    recipe("deploy"),
   ];
   return `<main class="manual wrap">
     <nav aria-label="Guide">

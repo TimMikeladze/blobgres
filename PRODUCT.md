@@ -8,11 +8,11 @@ web
 
 ## Users
 
-Developers building an app that serves multiple customers. Each customer needs a separate database.
+Developers who want Postgres without running a Postgres server, and apps that need many separate databases.
 
 ## Product Purpose
 
-An app sends a customer ID with a request. blobgres opens that customer's Postgres database, creating it on first use. With cloud storage connected, it backs up changes and can restore a database or make a separate copy for testing.
+Serverless Postgres on object storage. Each database is Postgres 19 compiled to WASM, with its data in S3, R2 or Tigris. An app names a database in each request (HTTP, Drizzle, Kysely, or the Postgres wire protocol on the Bun host) and blobgres opens it, creating it on first use. It backs up changes and can restore a database or make a separate copy for testing.
 
 ## Constraints
 

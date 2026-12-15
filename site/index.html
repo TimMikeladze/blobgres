@@ -312,6 +312,7 @@ h1 span { color: var(--accent); }
 .spec dt { display: contents; font-size: 12px; color: var(--muted); }
 .spec svg { grid-row: span 2; align-self: center; height: 20px; width: 20px; color: var(--accent); }
 .spec dd { font-size: 14px; font-weight: 540; color: var(--ink); }
+.flows + .flows { border-top: 1px solid var(--rule); }
 .flows { display: grid; grid-template-columns: 38% minmax(0,1fr); gap: 6%; padding-block: 37px 40px; }
 .choices { margin: 20px 0 0 -12px; }
 .choices label { display: block; position: relative; cursor: pointer; }
@@ -456,6 +457,7 @@ h1 span { color: var(--accent); }
 <body id="top">
 <header><nav class="wrap" aria-label="Main"><a class="brand" href="#top"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="2" y="2" width="9" height="9" rx="1.5" fill="var(--accent)"/><rect x="13" y="2" width="9" height="9" rx="1.5" fill="var(--accent)"/><rect x="2" y="13" width="9" height="9" rx="1.5" fill="var(--accent)"/><rect x="13" y="13" width="9" height="9" rx="1.5" fill="var(--mark-detail)"/></svg>blobgres</a><span class="version">v0.1.0</span>
     <a class="local" href="#how-it-works">How it works</a>
+    <a class="local" href="#connect">Connect</a>
     <a class="local" href="#examples">Quickstart</a>
     <a href="./guide.html">Docs</a><a class="github" href="https://github.com/TimMikeladze/blobgres" title="Private repository"><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2 0 1.9 1.2 1.9 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.4 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8 0 3.2.9.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1 .9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"/></svg>GitHub<svg viewBox="0 0 24 24" class="icon external" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a><button type="button" id="theme" aria-label="Switch theme"><svg viewBox="0 0 24 24" class="icon sun" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><svg viewBox="0 0 24 24" class="icon moon" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></svg></button>
   </nav></header>
@@ -693,11 +695,11 @@ h1 span { color: var(--accent); }
   </div>
 </figure>
     </section>
-    <dl class="spec frame"><div><dt><svg viewBox="0 0 24 24" class="icon database" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5c0 4-16 4-16 0s16-4 16 0Zm0 0v14c0 4-16 4-16 0V5m0 7c0 4 16 4 16 0"/></svg>Database</dt><dd>Postgres 19 in WASM</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon storage" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 9-4 9 4-9 4-9-4Zm0 0v12l9 4 9-4V6m-9 4v12"/></svg>Storage</dt><dd>S3 / R2 / Tigris</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon vector" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16M8 16l9-9m0 0h-5m5 0v5"/></svg>Vectors</dt><dd>pgvector 0.8.7</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon server" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h18v7H3ZM3 14h18v7H3ZM7 6v1m0 10v1"/></svg>Deploy</dt><dd>Cloudflare / AWS / Fly.io</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon coin" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-6-3.5c-.6-.9-1.7-1.5-3-1.5-1.7 0-3 .9-3 2.2 0 3 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2-1.3 0-2.4-.6-3-1.5M12 5.5v13"/></svg>Smallest host</dt><dd>Fly.io, $3.69/month</dd></div></dl>
+    <dl class="spec frame"><div><dt><svg viewBox="0 0 24 24" class="icon database" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5c0 4-16 4-16 0s16-4 16 0Zm0 0v14c0 4-16 4-16 0V5m0 7c0 4 16 4 16 0"/></svg>Database</dt><dd>Postgres 19 in WASM</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon storage" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 9-4 9 4-9 4-9-4Zm0 0v12l9 4 9-4V6m-9 4v12"/></svg>Storage</dt><dd>S3 / R2 / Tigris</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon vector" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16M8 16l9-9m0 0h-5m5 0v5"/></svg>Vectors</dt><dd>pgvector 0.8.7</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon code" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>Connect</dt><dd>HTTP / Drizzle / Kysely / pgwire</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon coin" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-6-3.5c-.6-.9-1.7-1.5-3-1.5-1.7 0-3 .9-3 2.2 0 3 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2-1.3 0-2.4-.6-3-1.5M12 5.5v13"/></svg>Smallest host</dt><dd>Fly.io, $3.69/month</dd></div></dl>
     <section class="flows frame" id="how-it-works">
       <div>
         <h2>How it works</h2>
-        <div class="choices" role="radiogroup" aria-label="Code examples">
+        <div class="choices" role="radiogroup" aria-label="How it works examples">
           <label>
             <input type="radio" name="flow" value="query" aria-controls="query" checked>
             <span><svg viewBox="0 0 24 24" class="icon database" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5c0 4-16 4-16 0s16-4 16 0Zm0 0v14c0 4-16 4-16 0V5m0 7c0 4 16 4 16 0"/></svg><strong>Open a database</strong><svg viewBox="0 0 24 24" class="icon next" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><small>Name the database in each query. The first request creates it. An idle database boots again in one to two seconds.</small></span>
@@ -777,6 +779,78 @@ h1 span { color: var(--accent); }
   </div></div>
       </div>
     </section>
+    <section class="flows frame" id="connect">
+      <div>
+        <h2>Connect</h2>
+        <div class="choices" role="radiogroup" aria-label="Connect examples">
+          <label>
+            <input type="radio" name="connection" value="http" aria-controls="http" checked>
+            <span><svg viewBox="0 0 24 24" class="icon code" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg><strong>HTTP</strong><svg viewBox="0 0 24 24" class="icon next" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><small>Every host serves the same JSON API. The TypeScript client runs on Vercel, Workers, Node, Bun and in browsers.</small></span>
+          </label>
+<label>
+            <input type="radio" name="connection" value="drizzle" aria-controls="drizzle">
+            <span><svg viewBox="0 0 24 24" class="icon file" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2h9l5 5v15H5Zm9 0v6h5M9 13h6m-6 4h4"/></svg><strong>Drizzle</strong><svg viewBox="0 0 24 24" class="icon next" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><small>drizzleTenant wraps a database in Drizzle’s pg-proxy driver. migrateTenant applies drizzle-kit migrations in one transaction.</small></span>
+          </label>
+<label>
+            <input type="radio" name="connection" value="kysely" aria-controls="kysely">
+            <span><svg viewBox="0 0 24 24" class="icon grid" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h18v18H3ZM3 9h18M9 9v12M3 15h18"/></svg><strong>Kysely</strong><svg viewBox="0 0 24 24" class="icon next" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><small>kyselyTenant compiles queries with Kysely’s Postgres compiler and sends them over HTTP. For interactive transactions, use pgwire.</small></span>
+          </label>
+<label>
+            <input type="radio" name="connection" value="pgwire" aria-controls="pgwire">
+            <span><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg><strong>pgwire</strong><svg viewBox="0 0 24 24" class="icon next" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><small>On the Bun host (Docker, EC2, Fargate, Fly.io), psql and pg connect over the Postgres wire protocol, with interactive transactions. Cloudflare is HTTP only.</small></span>
+          </label>
+        </div>
+      </div>
+      <div class="samples">
+        <div id="http" class="sample" aria-label="HTTP"><div class="editor">
+    <div class="bar"><span class="ts">TS</span>http.ts<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
+    <pre tabindex="0" aria-label="http.ts example"><code class="numbered"><span class="line"><span class="keyword">const</span> db = client.<span class="fn">tenant</span>(<span class="string">"acme"</span>);</span>
+<span class="line"></span>
+<span class="line"><span class="keyword">await</span> db.<span class="fn">query</span>(<span class="string">"select * from orders where id = $1"</span>, [<span class="fn">1</span>]);</span>
+<span class="line"></span>
+<span class="line"><span class="comment">// Atomic, in one round trip.</span></span>
+<span class="line"><span class="keyword">await</span> db.<span class="fn">transaction</span>([</span>
+<span class="line">  { sql: <span class="string">"update orders set total = total - 5 where id = $1"</span>, params: [<span class="fn">1</span>] },</span>
+<span class="line">  { sql: <span class="string">"insert into refunds (order_id, amount) values ($1, 5)"</span>, params: [<span class="fn">1</span>] },</span>
+<span class="line">]);</span></code></pre>
+  </div></div>
+<div id="drizzle" class="sample" aria-label="Drizzle"><div class="editor">
+    <div class="bar"><span class="ts">TS</span>drizzle.ts<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
+    <pre tabindex="0" aria-label="drizzle.ts example"><code class="numbered"><span class="line"><span class="keyword">import</span> { createClient } <span class="keyword">from</span> <span class="string">"blobgres/client"</span>;</span>
+<span class="line"><span class="keyword">import</span> { drizzleTenant, migrateTenant } <span class="keyword">from</span> <span class="string">"blobgres/client/drizzle"</span>;</span>
+<span class="line"><span class="keyword">import</span> * <span class="keyword">as</span> schema <span class="keyword">from</span> <span class="string">"./schema"</span>;</span>
+<span class="line"></span>
+<span class="line"><span class="keyword">const</span> client = <span class="fn">createClient</span>({ url: process.env.BLOBGRES_URL!, token: process.env.BLOBGRES_TOKEN! });</span>
+<span class="line"></span>
+<span class="line"><span class="keyword">export</span> <span class="keyword">function</span> <span class="fn">dbFor</span>(tenantId: string) {</span>
+<span class="line">  <span class="keyword">return</span> <span class="fn">drizzleTenant</span>(client.<span class="fn">tenant</span>(tenantId), { schema });</span>
+<span class="line">}</span>
+<span class="line"></span>
+<span class="line"><span class="comment">// per-tenant migrations (drizzle-kit output), applied atomically</span></span>
+<span class="line"><span class="keyword">await</span> <span class="fn">migrateTenant</span>(<span class="fn">dbFor</span>(<span class="string">"acme"</span>), client.<span class="fn">tenant</span>(<span class="string">"acme"</span>), { migrationsFolder: <span class="string">"./drizzle"</span> });</span>
+<span class="line"></span>
+<span class="line"><span class="keyword">const</span> rows = <span class="keyword">await</span> <span class="fn">dbFor</span>(<span class="string">"acme"</span>).<span class="fn">select</span>().<span class="keyword">from</span>(schema.users);</span></code></pre>
+  </div></div>
+<div id="kysely" class="sample" aria-label="Kysely"><div class="editor">
+    <div class="bar"><span class="ts">TS</span>kysely.ts<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
+    <pre tabindex="0" aria-label="kysely.ts example"><code class="numbered"><span class="line"><span class="keyword">import</span> { kyselyTenant } <span class="keyword">from</span> <span class="string">"blobgres/client/kysely"</span>;</span>
+<span class="line"></span>
+<span class="line"><span class="keyword">const</span> db = kyselyTenant&lt;DB&gt;(client.<span class="fn">tenant</span>(<span class="string">"acme"</span>));</span>
+<span class="line"><span class="keyword">const</span> orders = <span class="keyword">await</span> db.<span class="fn">selectFrom</span>(<span class="string">"orders"</span>).<span class="fn">selectAll</span>().<span class="fn">where</span>(<span class="string">"total"</span>, <span class="string">"&gt;"</span>, <span class="fn">50</span>).<span class="fn">execute</span>();</span></code></pre>
+  </div></div>
+<div id="pgwire" class="sample" aria-label="pgwire"><div class="editor">
+    <div class="bar"><span class="ts">TS</span>pgwire.ts<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
+    <pre tabindex="0" aria-label="pgwire.ts example"><code class="numbered"><span class="line"><span class="comment">// psql "postgres://app:dev-token@127.0.0.1:5432/acme"</span></span>
+<span class="line"></span>
+<span class="line"><span class="keyword">import</span> pg <span class="keyword">from</span> <span class="string">"pg"</span>;</span>
+<span class="line"></span>
+<span class="line"><span class="keyword">const</span> pool = <span class="keyword">new</span> pg.<span class="fn">Pool</span>({</span>
+<span class="line">  connectionString: <span class="string">"postgres://app:dev-token@127.0.0.1:5432/acme"</span>,</span>
+<span class="line">});</span>
+<span class="line"><span class="keyword">await</span> pool.<span class="fn">query</span>(<span class="string">"insert into orders values ($1, $2)"</span>, [<span class="fn">1</span>, <span class="string">"lamp"</span>]);</span></code></pre>
+  </div></div>
+      </div>
+    </section>
     <section id="examples" class="quick frame">
     <div>
       <h2>Quickstart</h2>
@@ -802,27 +876,6 @@ h1 span { color: var(--accent); }
   -H 'authorization: Bearer dev-token' \
   -H 'content-type: application/json' \
   -d '{"sql":"select 1 as one"}'</code></pre>
-  </div>
-      </details>
-<details>
-        <summary>Use Drizzle<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <p>Apply your Drizzle migrations to the acme database, then read with your schema. Set the server URL and token in your environment.</p>
-        <div class="editor">
-    <div class="bar"><span class="ts">TS</span>app.ts<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
-    <pre tabindex="0" aria-label="app.ts example"><code class="numbered"><span class="line"><span class="keyword">import</span> { createClient } <span class="keyword">from</span> <span class="string">"blobgres/client"</span>;</span>
-<span class="line"><span class="keyword">import</span> { drizzleTenant, migrateTenant } <span class="keyword">from</span> <span class="string">"blobgres/client/drizzle"</span>;</span>
-<span class="line"><span class="keyword">import</span> * <span class="keyword">as</span> schema <span class="keyword">from</span> <span class="string">"./schema"</span>;</span>
-<span class="line"></span>
-<span class="line"><span class="keyword">const</span> client = <span class="fn">createClient</span>({ url: process.env.BLOBGRES_URL!, token: process.env.BLOBGRES_TOKEN! });</span>
-<span class="line"></span>
-<span class="line"><span class="keyword">export</span> <span class="keyword">function</span> <span class="fn">dbFor</span>(tenantId: string) {</span>
-<span class="line">  <span class="keyword">return</span> <span class="fn">drizzleTenant</span>(client.<span class="fn">tenant</span>(tenantId), { schema });</span>
-<span class="line">}</span>
-<span class="line"></span>
-<span class="line"><span class="comment">// per-tenant migrations (drizzle-kit output), applied atomically</span></span>
-<span class="line"><span class="keyword">await</span> <span class="fn">migrateTenant</span>(<span class="fn">dbFor</span>(<span class="string">"acme"</span>), client.<span class="fn">tenant</span>(<span class="string">"acme"</span>), { migrationsFolder: <span class="string">"./drizzle"</span> });</span>
-<span class="line"></span>
-<span class="line"><span class="keyword">const</span> rows = <span class="keyword">await</span> <span class="fn">dbFor</span>(<span class="string">"acme"</span>).<span class="fn">select</span>().<span class="keyword">from</span>(schema.users);</span></code></pre>
   </div>
       </details>
 <details>

@@ -77,6 +77,7 @@ h1 span { color: var(--accent); }
 .spec dt { display: contents; font-size: 12px; color: var(--muted); }
 .spec svg { grid-row: span 2; align-self: center; height: 20px; width: 20px; color: var(--accent); }
 .spec dd { font-size: 14px; font-weight: 540; color: var(--ink); }
+.flows + .flows { border-top: 1px solid var(--rule); }
 .flows { display: grid; grid-template-columns: 38% minmax(0,1fr); gap: 6%; padding-block: 37px 40px; }
 .choices { margin: 20px 0 0 -12px; }
 .choices label { display: block; position: relative; cursor: pointer; }
