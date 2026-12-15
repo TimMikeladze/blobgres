@@ -192,7 +192,7 @@ ${this.body.join("\n")}
 function overview() {
   const d = new Diagram(
     "ov", 14, 700,
-    "How pglite-s3 works",
+    "How blobgres works",
     "Every customer gets their own Postgres database, saved and backed up",
     "Your app sends a query with a key. A front door checks the key and passes the query to that customer's own database server, where Postgres runs it. The change is saved to durable storage before the answer goes back, so a confirmed write is never lost. A couple of seconds later the new changes are copied to cloud storage as a backup file and the list of backup files is updated. Every customer is separate, and idle ones only cost storage.",
   );

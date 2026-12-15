@@ -1,9 +1,9 @@
 import type { QueryResult, RowMode, Statement, TenantStatus, RpcError, History } from "../types";
 export type { QueryResult, RowMode, Statement, TenantStatus, RpcError, ForkResult, History } from "../types";
 export interface ClientOptions {
-    /** Base URL of the deployed Worker, e.g. https://pglite.example.workers.dev */
+    /** Base URL of the deployed Worker, e.g. https://blobgres.example.workers.dev */
     url: string;
-    /** PGLITE_TOKEN, or a tenant token from tenantToken() (limited to one tenant's queries). */
+    /** BLOBGRES_TOKEN, or a tenant token from tenantToken() (limited to one tenant's queries). */
     token: string;
     fetch?: typeof fetch;
     /** Per-request timeout. Default 60s; 0 disables. */
@@ -11,10 +11,10 @@ export interface ClientOptions {
 }
 /**
  * Derive a token that can only query one tenant (query, exec, transaction, status, history).
- * Run this on your server with PGLITE_TOKEN; hand the result to code you trust less.
+ * Run this on your server with BLOBGRES_TOKEN; hand the result to code you trust less.
  */
 export declare function tenantToken(adminToken: string, tenant: string): Promise<string>;
-export declare class PgliteS3Error extends Error {
+export declare class BlobgresError extends Error {
     code?: string;
     detail?: string;
     hint?: string;
@@ -52,7 +52,7 @@ export declare class TenantClient {
     /**
      * Drop cold data from the tenant's local storage now (it stays in object storage and is
      * fetched back on first read). Commits pending changes first. Mostly for testing; the server
-     * evicts on its own past PGLITE_LOCAL_MAX_MB.
+     * evicts on its own past BLOBGRES_LOCAL_MAX_MB.
      */
     evict(opts?: {
         bytes?: number;

@@ -2,23 +2,23 @@
 # Deploys the Bun host to one Fly Machine that suspends when idle, with a volume for local
 # SQLite files and a Tigris bucket for the journal and snapshots. Safe to re-run.
 #   bun run deploy:fly
-#   PGLITE_FLY_REGION=fra PGLITE_FLY_MEMORY=1024 bun run deploy:fly
-#   PGLITE_TOKEN=... bun run deploy:fly     # set or rotate the token
+#   BLOBGRES_FLY_REGION=fra BLOBGRES_FLY_MEMORY=1024 bun run deploy:fly
+#   BLOBGRES_TOKEN=... bun run deploy:fly     # set or rotate the token
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 fly auth whoami >/dev/null 2>&1 || fly auth login
 
 # App names are global on Fly: generate one once and keep it in deploy/fly/.app (gitignored).
-app=${PGLITE_FLY_APP:-$(cat deploy/fly/.app 2>/dev/null || true)}
+app=${BLOBGRES_FLY_APP:-$(cat deploy/fly/.app 2>/dev/null || true)}
 if [[ -z $app ]]; then
-  app=pglite-s3-$(openssl rand -hex 3)
+  app=blobgres-$(openssl rand -hex 3)
   echo "$app" > deploy/fly/.app
 fi
-region=${PGLITE_FLY_REGION:-iad}
-org=${PGLITE_FLY_ORG:-personal}
-memory=${PGLITE_FLY_MEMORY:-512}
-volume_gb=${PGLITE_FLY_VOLUME_GB:-1}
+region=${BLOBGRES_FLY_REGION:-iad}
+org=${BLOBGRES_FLY_ORG:-personal}
+memory=${BLOBGRES_FLY_MEMORY:-512}
+volume_gb=${BLOBGRES_FLY_VOLUME_GB:-1}
 
 log() { printf '\n== %s\n' "$*"; }
 
@@ -28,8 +28,8 @@ apps=$(fly apps list --json)
 grep -q "\"$app\"" <<<"$apps" || fly apps create "$app" --org "$org" >/dev/null
 
 volumes=$(fly volumes list -a "$app" --json)
-if ! grep -q '"pglite_data"' <<<"$volumes"; then
-  fly volumes create pglite_data -a "$app" -r "$region" -s "$volume_gb" --yes >/dev/null
+if ! grep -q '"blobgres_data"' <<<"$volumes"; then
+  fly volumes create blobgres_data -a "$app" -r "$region" -s "$volume_gb" --yes >/dev/null
 fi
 
 secrets=$(fly secrets list -a "$app" --json)
@@ -40,16 +40,16 @@ fi
 
 generated=""
 token=""
-if [[ -n ${PGLITE_TOKEN:-} ]]; then
-  token=$PGLITE_TOKEN
-elif ! grep -q PGLITE_TOKEN <<<"$secrets"; then
+if [[ -n ${BLOBGRES_TOKEN:-} ]]; then
+  token=$BLOBGRES_TOKEN
+elif ! grep -q BLOBGRES_TOKEN <<<"$secrets"; then
   generated=$(openssl rand -hex 32)
   token=$generated
 fi
 # On stdin, so the token never appears in a process listing. Single-quoted: a # would start a comment.
 if [[ -n $token ]]; then
-  [[ $token != *"'"* && $token != *$'\n'* ]] || { echo "PGLITE_TOKEN can't contain ' or a newline"; exit 1; }
-  printf "PGLITE_TOKEN='%s'\n" "$token" | fly secrets import -a "$app" --stage >/dev/null
+  [[ $token != *"'"* && $token != *$'\n'* ]] || { echo "BLOBGRES_TOKEN can't contain ' or a newline"; exit 1; }
+  printf "BLOBGRES_TOKEN='%s'\n" "$token" | fly secrets import -a "$app" --stage >/dev/null
 fi
 
 log "deploy"
@@ -65,8 +65,8 @@ done
 [[ -n $ok ]] || { echo "https://$app.fly.dev/healthz is not answering; see: fly logs -a $app"; exit 1; }
 
 echo
-echo "PGLITE_URL=https://$app.fly.dev"
+echo "BLOBGRES_URL=https://$app.fly.dev"
 if [[ -n $generated ]]; then
-  echo "PGLITE_TOKEN=$generated"
+  echo "BLOBGRES_TOKEN=$generated"
   echo "Generated on first deploy and stored as a Fly secret. Put both in your app's env."
 fi

@@ -1,4 +1,4 @@
-# pglite-s3
+# blobgres
 
 Multi-tenant Postgres on Cloudflare: one [PGlite](https://pglite.dev) database per Durable Object, data
 paged from Durable Object storage, continuously replicated to R2 or any S3-compatible bucket.
@@ -51,8 +51,8 @@ bun run deploy
 
 `bun run deploy` (`scripts/deploy-cloudflare.sh`) builds the WASM (`src/wasm/generated`), logs in to
 wrangler if needed, creates the R2 bucket from `example/wrangler.jsonc` if it is missing, and deploys.
-On the first deploy it generates `PGLITE_TOKEN`, uploads it as a secret and prints it once; later
-deploys keep the existing one. `PGLITE_TOKEN=... bun run deploy` sets or rotates it. Extra args go to
+On the first deploy it generates `BLOBGRES_TOKEN`, uploads it as a secret and prints it once; later
+deploys keep the existing one. `BLOBGRES_TOKEN=... bun run deploy` sets or rotates it. Extra args go to
 `wrangler deploy`, e.g. `bun run deploy --dry-run` to check the bundle without uploading.
 
 Requires Workers Paid (bundle is ~7.3MB gzipped; free plan limit is 3MB).
@@ -63,7 +63,7 @@ In workerd (same runtime as the deploy, Durable Objects and R2 emulated under `e
 
 ```bash
 bun install
-cp example/.dev.vars.example example/.dev.vars   # PGLITE_TOKEN=dev-token
+cp example/.dev.vars.example example/.dev.vars   # BLOBGRES_TOKEN=dev-token
 bun run dev                                      # build:wasm, then wrangler dev on :8787
 ```
 
@@ -73,10 +73,10 @@ Or as a plain Bun process (the AWS host), no Cloudflare tooling:
 
 ```bash
 bun run build:wasm
-PORT=8080 PGLITE_TOKEN=dev-token PGLITE_DATA_DIR=./.data bun src/node/main.ts host
+PORT=8080 BLOBGRES_TOKEN=dev-token BLOBGRES_DATA_DIR=./.data bun src/node/main.ts host
 ```
 
-Without `PGLITE_DATA_DIR` tenants live in memory and are gone on exit. Add the `S3_*` vars to
+Without `BLOBGRES_DATA_DIR` tenants live in memory and are gone on exit. Add the `S3_*` vars to
 replicate to a bucket ([RustFS](https://github.com/rustfs/rustfs) works locally).
 
 Or in Docker. `docker-compose.yml` runs the Bun host with [RustFS](https://github.com/rustfs/rustfs) as
@@ -87,14 +87,14 @@ docker compose up --build             # API on :8080, RustFS console on :9001 (r
 PORT=8793 docker compose up --build   # if 8080 is taken
 ```
 
-`PGLITE_TOKEN` defaults to `dev-token`. Tenants are kept in the `pglite-data` volume and shipped to the
-`pglite-s3` bucket; delete the volume and the next request restores them from RustFS.
+`BLOBGRES_TOKEN` defaults to `dev-token`. Tenants are kept in the `blobgres-data` volume and shipped to the
+`blobgres` bucket; delete the volume and the next request restores them from RustFS.
 
 Just the host, no bucket:
 
 ```bash
-docker build -t pglite-s3 .
-docker run -p 8080:8080 -e PGLITE_TOKEN=dev-token -v pglite-data:/data pglite-s3
+docker build -t blobgres .
+docker run -p 8080:8080 -e BLOBGRES_TOKEN=dev-token -v blobgres-data:/data blobgres
 ```
 
 Then, on 8787 for `wrangler dev` or 8080 for the Bun host and Docker:
@@ -113,19 +113,19 @@ Pick extensions at build time to trim the bundle:
 
 | Var | Default | |
 |---|---|---|
-| `PGLITE_TOKEN` | — | Bearer token for the HTTP API (secret) |
+| `BLOBGRES_TOKEN` | — | Bearer token for the HTTP API (secret) |
 | `BUCKET` (R2 binding) | — | Replication target. Or set `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` |
-| `PGLITE_PREFIX` | `tenants` | Object key prefix; each tenant lives under `<prefix>/<tenant>/` |
-| `PGLITE_REPLICATION_DELAY_MS` | `2000` | Batch window before shipping. Each ship costs ~2–3 R2/S3 writes, so a tenant writing nonstop costs ~1–1.5 writes/s |
-| `PGLITE_REPLICATION_SLICE_MS` | `300` | Max time per replication alarm (queries wait while an alarm runs) |
-| `PGLITE_EXTENSIONS` | all bundled | Extensions to load at boot |
-| `PGLITE_CACHE_MB` | `16` | Chunk cache |
-| `PGLITE_COMPRESSION` | `zstd` | Chunk compression at rest: `zstd` or `none`. Safe to change any time; each chunk records its encoding |
-| `PGLITE_POSTGRESQL_CONF` | — | Extra `postgresql.conf` lines, comma-separated |
-| `PGLITE_TIERING` | on with zstd | `on`/`off`. Range-readable packs + location indexes: lazy restores and forks, eviction past the watermark. Default follows compression (tiered packs skip gzip, so uncompressed chunks would ship ~8× larger) |
-| `PGLITE_LOCAL_MAX_MB` | `8192` | Local storage high watermark; eviction brings it down to 75%. Keep it under the 10GB Durable Object limit |
-| `PGLITE_LAZY_RESTORE` | `on` | Restore from location indexes and fetch data on first read. `off` downloads everything up front |
-| `PGLITE_PREFETCH` | `off` | After a lazy restore or fork, keep pulling data in the background while idle and under half the watermark |
+| `BLOBGRES_PREFIX` | `tenants` | Object key prefix; each tenant lives under `<prefix>/<tenant>/` |
+| `BLOBGRES_REPLICATION_DELAY_MS` | `2000` | Batch window before shipping. Each ship costs ~2–3 R2/S3 writes, so a tenant writing nonstop costs ~1–1.5 writes/s |
+| `BLOBGRES_REPLICATION_SLICE_MS` | `300` | Max time per replication alarm (queries wait while an alarm runs) |
+| `BLOBGRES_EXTENSIONS` | all bundled | Extensions to load at boot |
+| `BLOBGRES_CACHE_MB` | `16` | Chunk cache |
+| `BLOBGRES_COMPRESSION` | `zstd` | Chunk compression at rest: `zstd` or `none`. Safe to change any time; each chunk records its encoding |
+| `BLOBGRES_POSTGRESQL_CONF` | — | Extra `postgresql.conf` lines, comma-separated |
+| `BLOBGRES_TIERING` | on with zstd | `on`/`off`. Range-readable packs + location indexes: lazy restores and forks, eviction past the watermark. Default follows compression (tiered packs skip gzip, so uncompressed chunks would ship ~8× larger) |
+| `BLOBGRES_LOCAL_MAX_MB` | `8192` | Local storage high watermark; eviction brings it down to 75%. Keep it under the 10GB Durable Object limit |
+| `BLOBGRES_LAZY_RESTORE` | `on` | Restore from location indexes and fetch data on first read. `off` downloads everything up front |
+| `BLOBGRES_PREFETCH` | `off` | After a lazy restore or fork, keep pulling data in the background while idle and under half the watermark |
 
 Without a bucket configured, databases live only in Durable Object storage (still durable, no off-site copy).
 
@@ -155,7 +155,7 @@ Setup, IAM and the MicroVM image: `deploy/aws/README.md`.
 For a single host without MicroVMs, `bun run deploy:aws` builds the root `Dockerfile` for ARM and runs it on
 one EC2 instance (t4g.small) with Caddy in front for HTTPS, about $18/month, or $6.50–8 on a spot t4g.micro. `bun run deploy:aws:fargate` runs
 it as one Fargate task behind a load balancer instead, about $65–70/month. Both keep the journal in S3
-(`PGLITE_JOURNAL=objects`), create what they need on first run and roll out a new image when re-run. Details
+(`BLOBGRES_JOURNAL=objects`), create what they need on first run and roll out a new image when re-run. Details
 and prices: `deploy/aws/README.md`.
 
 On Fly.io, `bun run deploy:fly` runs the same host on one Machine that suspends when idle, with a volume and a
@@ -164,22 +164,22 @@ Tigris bucket for the journal. You pay for the Machine only while it runs ($3.69
 
 | Var (host) | Default | |
 |---|---|---|
-| `PGLITE_JOURNAL` | — | `append` (S3 Express One Zone) or `objects` (any S3). Unset: local storage must be durable |
+| `BLOBGRES_JOURNAL` | — | `append` (S3 Express One Zone) or `objects` (any S3). Unset: local storage must be durable |
 | `S3_BUCKET` / `S3_JOURNAL_BUCKET` | — | Snapshots bucket / journal bucket (defaults to the first). With `S3_ENDPOINT`, any S3-compatible API |
-| `PGLITE_DATA_DIR` | in memory | Local SQLite files. Optional with a journal |
-| `PGLITE_HOST_TENANT` | — | Serve one tenant only (set by the router per MicroVM) |
-| `PGLITE_IDLE_EXIT_MS` | — | Exit when idle; the router starts a new host on the next request |
+| `BLOBGRES_DATA_DIR` | in memory | Local SQLite files. Optional with a journal |
+| `BLOBGRES_HOST_TENANT` | — | Serve one tenant only (set by the router per MicroVM) |
+| `BLOBGRES_IDLE_EXIT_MS` | — | Exit when idle; the router starts a new host on the next request |
 | `S3_VIRTUAL_HOSTED` | on for `*.tigris.dev` | `1`: bucket as a subdomain, `0`: as a path. Without `S3_ENDPOINT`, `AWS_ENDPOINT_URL_S3` and `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` are used (what `fly storage create` sets) |
-| `PGLITE_TENANT_IDLE_MS` | `60000` | Close a tenant's Postgres after this long without requests (`0`: never). Ships pending changes first. Needs `PGLITE_DATA_DIR` or a journal to reopen from; in-memory tenants without one, and one-tenant hosts (MicroVMs), stay open |
+| `BLOBGRES_TENANT_IDLE_MS` | `60000` | Close a tenant's Postgres after this long without requests (`0`: never). Ships pending changes first. Needs `BLOBGRES_DATA_DIR` or a journal to reopen from; in-memory tenants without one, and one-tenant hosts (MicroVMs), stay open |
 
 ## Using it from Vercel
 
 ```ts
-import { createClient } from "pglite-s3/client";
-import { drizzleTenant, migrateTenant } from "pglite-s3/client/drizzle";
+import { createClient } from "blobgres/client";
+import { drizzleTenant, migrateTenant } from "blobgres/client/drizzle";
 import * as schema from "./schema";
 
-const client = createClient({ url: process.env.PGLITE_URL!, token: process.env.PGLITE_TOKEN! });
+const client = createClient({ url: process.env.BLOBGRES_URL!, token: process.env.BLOBGRES_TOKEN! });
 
 export function dbFor(tenantId: string) {
   return drizzleTenant(client.tenant(tenantId), { schema });
@@ -243,8 +243,8 @@ Size the index against memory. Defaults are tuned for the 128MB Durable Object: 
 
   A plain `set` sticks: a tenant is one long-lived session.
 - **Queries and inserts.** Once the index is bigger than `shared_buffers` plus the chunk cache, every
-  search pages it through the cache. On the Bun host raise `PGLITE_CACHE_MB` or
-  `PGLITE_POSTGRESQL_CONF=shared_buffers=64MB` (both are per tenant, so multiply by open tenants).
+  search pages it through the cache. On the Bun host raise `BLOBGRES_CACHE_MB` or
+  `BLOBGRES_POSTGRESQL_CONF=shared_buffers=64MB` (both are per tenant, so multiply by open tenants).
 
 Measured with random 384-d vectors, cosine HNSW (m=16, ef_construction=64), in-process on an M-series Mac
 (`DOStorageFS` + `bun:sqlite`). Build time:
@@ -262,7 +262,7 @@ Search and insert at 20,000 rows (39MB index, 32MB table):
 | Caches | KNN (k=10) | Insert one row |
 |---|---|---|
 | defaults | 33ms | 47ms |
-| `PGLITE_CACHE_MB=96` | 3.0ms | 7.8ms |
+| `BLOBGRES_CACHE_MB=96` | 3.0ms | 7.8ms |
 | `shared_buffers=64MB` | 1.1ms | 4.2ms |
 
 At 5,000 rows with defaults: 1.5ms KNN, 4.8ms insert.
@@ -279,10 +279,10 @@ All routes need `Authorization: Bearer <token>`; tenant ids match `[a-zA-Z0-9][a
 
 Two kinds of token:
 
-- `PGLITE_TOKEN` can call every route for every tenant.
-- A tenant token, `await tenantToken(PGLITE_TOKEN, "acme")` from `pglite-s3/client`, can call only `query`,
+- `BLOBGRES_TOKEN` can call every route for every tenant.
+- A tenant token, `await tenantToken(BLOBGRES_TOKEN, "acme")` from `blobgres/client`, can call only `query`,
   `exec`, `transaction`, `status` and `history`, and only for `acme` (401 for other tenants, 403 for other
-  routes). It is an HMAC of the tenant id, so nothing is stored, and rotating `PGLITE_TOKEN` revokes all of
+  routes). It is an HMAC of the tenant id, so nothing is stored, and rotating `BLOBGRES_TOKEN` revokes all of
   them. Use it for code you trust less than your backend, such as an edge function or a per-customer job.
 
 | Route | Body | Returns |
@@ -340,7 +340,7 @@ cut after a restart or restore scans the table.
 (the chunks inside are already zstd), so each chunk is a byte range, and every commit uploads a location
 index: chunk → pack, offset, length. Locally, `fs_loc` records where every committed chunk lives.
 
-- *Eviction.* Past `PGLITE_LOCAL_MAX_MB`, after a commit, Postgres is shut down (its shared buffers could
+- *Eviction.* Past `BLOBGRES_LOCAL_MAX_MB`, after a commit, Postgres is shut down (its shared buffers could
   otherwise write back a page into a chunk we dropped) and the coldest 4MB windows of committed chunks are
   deleted locally, down to 75%. Only data files of user relations of 1MB or more are eligible, never a
   file's last chunk (relations grow into it), never anything not yet in the bucket.
@@ -408,7 +408,7 @@ a consistent image even though it streams out over many alarms. Layout per tenan
 
 Restore = the indexes of base + deltas, keeping the highest version per chunk (order-independent, so they
 download in parallel) + newest node table, then Postgres crash recovery; chunk data follows on demand (or
-up front with `PGLITE_LAZY_RESTORE=off`). Chains written without tiering restore from whole packs. The node table is re-uploaded only when file
+up front with `BLOBGRES_LAZY_RESTORE=off`). Chains written without tiering restore from whole packs. The node table is re-uploaded only when file
 structure changes, not on every delta. A new base is taken when deltas outgrow the base; superseded objects are deleted after commit.
 
 **Workers compatibility** (`build/build-wasm.mjs`, `src/wasm/shim.ts`). Emscripten builds tiny thunk
@@ -419,7 +419,7 @@ PGlite's filesystem during startup. `pglite.wasm`'s imported memory minimum is p
 ## Limits and caveats
 
 - One writer per tenant (by design: the Durable Object). Many tenants scale out independently.
-- Without a bucket (or with `PGLITE_TIERING=off`), a tenant holds at most 10GB of *compressed* data (the
+- Without a bucket (or with `BLOBGRES_TIERING=off`), a tenant holds at most 10GB of *compressed* data (the
   Durable Object limit; typical row data compresses ~4×, vectors barely).
 - Vector indexes should fit the tenant's caches. Past that, searches page through them; see
   [Vectors](#vectors-pgvector) for measured sizes.

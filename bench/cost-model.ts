@@ -1,5 +1,5 @@
 /**
- * Monthly cost model for pglite-s3 on Cloudflare and AWS (us-east-1 list prices, Dec 2026),
+ * Monthly cost model for blobgres on Cloudflare and AWS (us-east-1 list prices, Dec 2026),
  * for the current design ("today") and the cost redesign ("redesign", see COSTS.md).
  *   bun bench/cost-model.ts                    # built-in scenarios, today vs redesign
  *   bun bench/cost-model.ts '{"tenants":200,"gb":2,"queriesPerDay":50000,"writeShare":0.2,"activeHours":4,"sessions":3}'
@@ -39,7 +39,7 @@ export interface Scenario {
   activeHours: number;
   /** Separate bursts of use per day (connections, MicroVM resumes). */
   sessions: number;
-  /** Today's PGLITE_REPLICATION_DELAY_MS in seconds (default 2). */
+  /** Today's BLOBGRES_REPLICATION_DELAY_MS in seconds (default 2). */
   shipWindowS?: number;
   responseKB?: number;
   coldReadsPerTenantMonth?: number;

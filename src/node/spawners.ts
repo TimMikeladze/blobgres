@@ -16,7 +16,7 @@ export class LocalProcessSpawner implements Spawner {
 
   async spawn(tenant: string): Promise<HostRef> {
     const proc = Bun.spawn([process.execPath, this.o.entry, "host"], {
-      env: { ...process.env, ...this.o.env, PORT: "0", PGLITE_HOST_TENANT: tenant } as Record<string, string>,
+      env: { ...process.env, ...this.o.env, PORT: "0", BLOBGRES_HOST_TENANT: tenant } as Record<string, string>,
       stdout: "pipe",
       stderr: "inherit",
     });

@@ -19,9 +19,9 @@ const segments = (s: MemoryStore, prefix: string) => [...s.objects.keys()].filte
 function host(store: MemoryStore, env: Partial<HostEnv> = {}) {
   return new TenantHost(
     {
-      PGLITE_TOKEN: "t",
-      PGLITE_JOURNAL: "append",
-      PGLITE_REPLICATION_DELAY_MS: "600000", // no background snapshots unless a test asks
+      BLOBGRES_TOKEN: "t",
+      BLOBGRES_JOURNAL: "append",
+      BLOBGRES_REPLICATION_DELAY_MS: "600000", // no background snapshots unless a test asks
       ...env,
     },
     { store },
@@ -32,7 +32,7 @@ for (const mode of ["append", "objects"] as const) {
   test(`${mode}: acknowledged writes survive losing the host, with no snapshot at all`, async () => {
     const store = new MemoryStore();
     store.appendable = mode === "append";
-    const a = host(store, { PGLITE_JOURNAL: mode });
+    const a = host(store, { BLOBGRES_JOURNAL: mode });
     await ok(a.api("acme").exec("acme", `create table t(id int primary key, v text); insert into t select g, md5(g::text) from generate_series(1, 2000) g;`));
     for (let i = 0; i < 5; i++) await ok(a.api("acme").query("acme", `insert into t values ($1, 'x')`, [100000 + i]));
     const want = await sum(a, "acme");
@@ -41,7 +41,7 @@ for (const mode of ["append", "objects"] as const) {
     expect(segments(store, "tenants/acme").length).toBeGreaterThan(0);
 
     // A new host with an empty disk: rebuilds from the journal alone.
-    const b = host(store, { PGLITE_JOURNAL: mode });
+    const b = host(store, { BLOBGRES_JOURNAL: mode });
     expect(await sum(b, "acme")).toEqual(want);
     await ok(b.api("acme").query("acme", `insert into t values (999999, 'b')`));
 
@@ -49,7 +49,7 @@ for (const mode of ["append", "objects"] as const) {
     const r = await a.api("acme").query("acme", `insert into t values (888888, 'a')`);
     expect(r.ok).toBe(false);
     expect(!r.ok && r.error.fenced).toBe(true);
-    const c = host(store, { PGLITE_JOURNAL: mode });
+    const c = host(store, { BLOBGRES_JOURNAL: mode });
     expect((await rows(c, "acme", `select count(*)::int c from t where id = 888888`))[0].c).toBe(0);
     expect((await rows(c, "acme", `select v from t where id = 999999`))[0].v).toBe("b");
     for (const h of [a, b, c]) await h.shutdown();
@@ -59,7 +59,7 @@ for (const mode of ["append", "objects"] as const) {
 test("snapshot + journal tail; the journal is trimmed behind snapshots", async () => {
   const store = new MemoryStore();
   store.appendable = true;
-  const a = host(store, { PGLITE_JOURNAL: "append" });
+  const a = host(store, { BLOBGRES_JOURNAL: "append" });
   await ok(a.api("acme").exec("acme", `create table t(id int primary key, v text); insert into t select g, md5(g::text) from generate_series(1, 30000) g;`));
   // Many commits, tiny segments: rolls over several times.
   const small = new MemoryStore();
@@ -79,7 +79,7 @@ test("snapshot + journal tail; the journal is trimmed behind snapshots", async (
   }
   for (let i = 0; i < 3; i++) await ok(a.api("acme").query("acme", `insert into t values ($1, 'tail')`, [500000 + i]));
   const want = await sum(a, "acme");
-  const b = host(store, { PGLITE_JOURNAL: "append" });
+  const b = host(store, { BLOBGRES_JOURNAL: "append" });
   expect(await sum(b, "acme")).toEqual(want);
   void small;
   await a.shutdown();
@@ -91,21 +91,21 @@ test("a restarted host keeps its disk when nobody else wrote, and rebuilds when 
   store.appendable = true;
   const dirA = mkdtempSync(join(tmpdir(), "pgs3-a-"));
   const dirB = mkdtempSync(join(tmpdir(), "pgs3-b-"));
-  const a1 = host(store, { PGLITE_DATA_DIR: dirA });
+  const a1 = host(store, { BLOBGRES_DATA_DIR: dirA });
   await ok(a1.api("acme").exec("acme", `create table t(id int primary key, v text); insert into t values (1, 'one');`));
   await a1.shutdown();
   const gets = store.ops.get;
-  const a2 = host(store, { PGLITE_DATA_DIR: dirA });
+  const a2 = host(store, { BLOBGRES_DATA_DIR: dirA });
   expect((await rows(a2, "acme", `select v from t where id = 1`))[0].v).toBe("one");
   expect(store.ops.get - gets).toBeLessThan(5); // read the journal tail, nothing else
   await ok(a2.api("acme").query("acme", `insert into t values (2, 'two')`));
   await a2.shutdown();
   // Another host takes over and writes.
-  const b = host(store, { PGLITE_DATA_DIR: dirB });
+  const b = host(store, { BLOBGRES_DATA_DIR: dirB });
   await ok(b.api("acme").query("acme", `insert into t values (3, 'three')`));
   await b.shutdown();
   // The first disk is now stale: reopening it must rebuild and see row 3.
-  const a3 = host(store, { PGLITE_DATA_DIR: dirA });
+  const a3 = host(store, { BLOBGRES_DATA_DIR: dirA });
   expect((await rows(a3, "acme", `select string_agg(v, ',' order by id) v from t`))[0].v).toBe("one,two,three");
   await a3.shutdown();
 }, 300_000);
@@ -113,7 +113,7 @@ test("a restarted host keeps its disk when nobody else wrote, and rebuilds when 
 test("journal + tiering: evict, restart elsewhere, data intact", async () => {
   const store = new MemoryStore();
   store.appendable = true;
-  const a = host(store, { PGLITE_LOCAL_MAX_MB: "1" });
+  const a = host(store, { BLOBGRES_LOCAL_MAX_MB: "1" });
   await ok(
     a.api("big").exec("big", `create table t(id int primary key, v text);
       insert into t select g, md5(g::text) || repeat(md5((g*3)::text), 5) from generate_series(1, 40000) g;`),
@@ -192,11 +192,11 @@ test("an append whose response was lost does not fence the host", async () => {
 
 test("objects mode: hundreds of records replay in order", async () => {
   const store = new MemoryStore();
-  const a = host(store, { PGLITE_JOURNAL: "objects" });
+  const a = host(store, { BLOBGRES_JOURNAL: "objects" });
   await ok(a.api("acme").exec("acme", `create table t(id int primary key, v int);  insert into t values (1, 0);`));
   for (let i = 1; i <= 300; i++) await ok(a.api("acme").query("acme", `update t set v = $1 where id = 1`, [i]));
   expect(segments(store, "tenants/acme").length).toBeGreaterThan(300);
-  const b = host(store, { PGLITE_JOURNAL: "objects" });
+  const b = host(store, { BLOBGRES_JOURNAL: "objects" });
   expect((await rows(b, "acme", `select v from t where id = 1`))[0].v).toBe(300);
   await a.shutdown();
   await b.shutdown();
@@ -205,7 +205,7 @@ test("objects mode: hundreds of records replay in order", async () => {
 test("exec on cold data: one BEGIN..COMMIT block replays by itself; a partly committed one does not", async () => {
   const store = new MemoryStore();
   store.appendable = true;
-  const a = host(store, { PGLITE_LOCAL_MAX_MB: "1" });
+  const a = host(store, { BLOBGRES_LOCAL_MAX_MB: "1" });
   await ok(
     a.api("acme").exec("acme", `create table t(id int primary key, v text);
       insert into t select g, md5(g::text) || repeat(md5((g*3)::text), 5) from generate_series(1, 40000) g;

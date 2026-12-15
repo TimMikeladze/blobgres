@@ -19,9 +19,9 @@ if (mode === "host") {
 } else if (mode === "router") {
   const { store } = storesFromEnv(env);
   if (!store) throw new Error("the router needs S3_BUCKET (it keeps the tenant -> host registry there)");
-  if (!env.PGLITE_TOKEN) throw new Error("PGLITE_TOKEN is required");
+  if (!env.BLOBGRES_TOKEN) throw new Error("BLOBGRES_TOKEN is required");
   const spawner =
-    env.PGLITE_SPAWNER === "microvm"
+    env.BLOBGRES_SPAWNER === "microvm"
       ? new MicrovmSpawner({
           imageIdentifier: env.MICROVM_IMAGE ?? (() => { throw new Error("MICROVM_IMAGE is required"); })(),
           imageVersion: env.MICROVM_IMAGE_VERSION,
@@ -32,7 +32,7 @@ if (mode === "host") {
           egressNetworkConnectors: env.MICROVM_EGRESS?.split(","),
         })
       : new LocalProcessSpawner({ entry: import.meta.path, env: {} });
-  const router = new Router({ store, spawner, prefix: env.PGLITE_PREFIX, secret: env.PGLITE_TOKEN, log: (m, x) => console.log(`[router] ${m}`, x ?? "") });
+  const router = new Router({ store, spawner, prefix: env.BLOBGRES_PREFIX, secret: env.BLOBGRES_TOKEN, log: (m, x) => console.log(`[router] ${m}`, x ?? "") });
   const server = Bun.serve({ port: Number(env.PORT ?? 8787), fetch: router.fetch, idleTimeout: 255 });
   console.log(`LISTENING ${server.port}`);
 } else {

@@ -32,7 +32,7 @@ End to end on the same database through DOStorageFS (Bun, local SQLite), cold / 
 | zstd-1 | 140 MB | 4/1 | 4/0 | 152/119 | 825/849 | 802/854 | 242/167 | 126/135 |
 
 4× less storage, no query penalty (I/O-bound scans get faster). Now the default
-(`PGLITE_COMPRESSION=zstd`). Each chunk is tagged, so it can be switched on or off at any time;
+(`BLOBGRES_COMPRESSION=zstd`). Each chunk is tagged, so it can be switched on or off at any time;
 databases created before this stay readable (format 1). Effective cap for this kind of data:
 ~40 GB per tenant. Vector-heavy tenants gain little.
 

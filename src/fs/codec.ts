@@ -42,9 +42,9 @@ export function decodeChunkInto(stored: Uint8Array, into: Uint8Array, codec: Chu
   const tag = stored[0];
   if (tag === TAG_RAW) into.set(stored.subarray(1));
   else if (tag === TAG_ZSTD) {
-    if (!codec) throw new Error("pglite-s3: chunk is zstd-compressed but no codec is configured");
+    if (!codec) throw new Error("blobgres: chunk is zstd-compressed but no codec is configured");
     into.set(codec.decompress(stored.subarray(1)));
-  } else throw new Error(`pglite-s3: unknown chunk tag ${tag}`);
+  } else throw new Error(`blobgres: unknown chunk tag ${tag}`);
 }
 
 /**
@@ -57,7 +57,7 @@ export async function createZstdCodec(level = 1, wasmBytes?: ArrayBuffer | Uint8
   if (wasmBytes) {
     // Workers: the library's web build fetches its .wasm by URL. Answer that one request from
     // the bundled bytes; every other fetch passes through untouched.
-    const SENTINEL = "pglite-s3://zstd.wasm";
+    const SENTINEL = "blobgres://zstd.wasm";
     const orig = globalThis.fetch;
     globalThis.fetch = ((input: any, init?: any) =>
       (typeof input === "string" ? input : input?.url ?? String(input)) === SENTINEL
@@ -67,7 +67,7 @@ export async function createZstdCodec(level = 1, wasmBytes?: ArrayBuffer | Uint8
     // Cloudflare Workers do not define. Provide a placeholder for the duration of init only.
     const g = globalThis as any;
     const hadLocation = "location" in g && g.location;
-    if (!hadLocation) Object.defineProperty(g, "location", { value: { href: "https://pglite-s3.invalid/zstd.js" }, configurable: true, writable: true });
+    if (!hadLocation) Object.defineProperty(g, "location", { value: { href: "https://blobgres.invalid/zstd.js" }, configurable: true, writable: true });
     try {
       await mod.init(SENTINEL);
     } finally {

@@ -28,15 +28,15 @@ async function setup(hostEnv: Record<string, string> = {}) {
   const spawner = new LocalProcessSpawner({
     entry: join(import.meta.dir, "../src/node/main.ts"),
     env: {
-      PGLITE_TOKEN: "tok",
+      BLOBGRES_TOKEN: "tok",
       S3_BUCKET: bucket,
       S3_ENDPOINT: endpoint,
       S3_REGION: "us-east-1",
       S3_ACCESS_KEY_ID: "test",
       S3_SECRET_ACCESS_KEY: "test",
-      PGLITE_JOURNAL: "objects",
-      PGLITE_EXTENSIONS: "pg_trgm",
-      PGLITE_REPLICATION_DELAY_MS: "500",
+      BLOBGRES_JOURNAL: "objects",
+      BLOBGRES_EXTENSIONS: "pg_trgm",
+      BLOBGRES_REPLICATION_DELAY_MS: "500",
       ...hostEnv,
     },
   });
@@ -101,7 +101,7 @@ test.skipIf(!up)("a takeover fences the old host; the router follows the registr
 }, 300_000);
 
 test.skipIf(!up)("idle hosts exit; the next request starts a host that rebuilds from S3 (snapshot + journal)", async () => {
-  const { store, client } = await setup({ PGLITE_IDLE_EXIT_MS: "2500" });
+  const { store, client } = await setup({ BLOBGRES_IDLE_EXIT_MS: "2500" });
   const t = client.tenant("sleepy");
   await t.exec(`create table t(id int primary key, v text); insert into t select g, 'v' || g from generate_series(1, 20000) g;`);
   await t.replicate(); // a snapshot...

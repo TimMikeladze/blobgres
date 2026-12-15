@@ -32,9 +32,9 @@ export interface Spawner {
 export interface RouterOptions {
   store: BlobStore;
   spawner: Spawner;
-  /** Key prefix for tenants (same as PGLITE_PREFIX). Default "tenants". */
+  /** Key prefix for tenants (same as BLOBGRES_PREFIX). Default "tenants". */
   prefix?: string;
-  /** PGLITE_TOKEN: requests are checked before a host is started for them. */
+  /** BLOBGRES_TOKEN: requests are checked before a host is started for them. */
   secret: string;
   /** Per-request timeout to a host. Default 60s. */
   timeoutMs?: number;

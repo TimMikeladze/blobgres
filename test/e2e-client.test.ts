@@ -1,11 +1,11 @@
 import { test, expect } from "bun:test";
 import { pgTable, serial, text, integer, boolean, timestamp, jsonb, bigint, vector, index } from "drizzle-orm/pg-core";
 import { eq, sql, desc, cosineDistance } from "drizzle-orm";
-import { createClient, PgliteS3Error } from "../src/client/index";
+import { createClient, BlobgresError } from "../src/client/index";
 import { drizzleTenant } from "../src/client/drizzle";
 
-// Requires `wrangler dev` of example/ on :8787 (PGLITE_TOKEN=dev-token). Skipped otherwise.
-const url = process.env.PGLITE_URL ?? "http://127.0.0.1:8787";
+// Requires `wrangler dev` of example/ on :8787 (BLOBGRES_TOKEN=dev-token). Skipped otherwise.
+const url = process.env.BLOBGRES_URL ?? "http://127.0.0.1:8787";
 const up = await fetch(`${url}/healthz`).then((r) => r.ok, () => false);
 const client = createClient({ url, token: "dev-token" });
 
@@ -44,7 +44,7 @@ test.skipIf(!up)("drizzle over HTTP, per tenant, with migrations-style batches",
   const ex = await db.execute(sql`select name from users order by id desc limit 1`);
   expect((ex as any).rows?.[0]?.name ?? (ex as any)[0]?.name).toBe("linus");
   // atomic batch: second statement fails -> nothing applied
-  await expect(t.transaction([{ sql: `insert into users(name) values ('x')` }, { sql: `insert into nope values (1)` }])).rejects.toBeInstanceOf(PgliteS3Error);
+  await expect(t.transaction([{ sql: `insert into users(name) values ('x')` }, { sql: `insert into nope values (1)` }])).rejects.toBeInstanceOf(BlobgresError);
   expect((await t.query<{ c: number }>(`select count(*)::int c from users`)).rows[0].c).toBe(2);
   // SQL errors come back structured
   try { await t.query(`select * from users where`); } catch (e: any) { expect(e.code).toBe("42601"); expect(e.status).toBe(400); }

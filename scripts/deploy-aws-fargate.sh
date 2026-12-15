@@ -2,10 +2,10 @@
 # Deploys the Bun host (root Dockerfile) as one Fargate task behind a load balancer, using
 # ECS Express Mode. Safe to re-run: creates what is missing, then rolls out the new image.
 #   bun run deploy:aws:fargate
-#   AWS_REGION=eu-west-1 PGLITE_NAME=pglite-staging bun run deploy:aws:fargate
+#   AWS_REGION=eu-west-1 BLOBGRES_NAME=blobgres-staging bun run deploy:aws:fargate
 #   bun run deploy:aws:fargate --dry-run    # build the image and print the service request, create nothing
 #
-# Every commit is appended to S3 before it is acknowledged (PGLITE_JOURNAL=objects), so the task
+# Every commit is appended to S3 before it is acknowledged (BLOBGRES_JOURNAL=objects), so the task
 # needs no durable disk; a replaced task recovers each tenant from the bucket on first request.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,16 +13,16 @@ cd "$(dirname "$0")/.."
 dry=0
 for a in "$@"; do [[ $a == --dry-run ]] && dry=1; done
 
-name=${PGLITE_NAME:-pglite-s3}
+name=${BLOBGRES_NAME:-blobgres}
 region=${AWS_REGION:-$(aws configure get region || true)}
 region=${region:-us-east-1}
 account=$(aws sts get-caller-identity --query Account --output text)
-bucket=${PGLITE_BUCKET:-$name-$account-$region}
+bucket=${BLOBGRES_BUCKET:-$name-$account-$region}
 repo=$account.dkr.ecr.$region.amazonaws.com/$name
 tag=$(git rev-parse --short HEAD)$(git diff --quiet -- src Dockerfile package.json || echo -dirty)-$(date +%s)
 param=/$name/token
-cpu=${PGLITE_CPU:-1024}
-memory=${PGLITE_MEMORY:-2048}
+cpu=${BLOBGRES_CPU:-1024}
+memory=${BLOBGRES_MEMORY:-2048}
 export AWS_REGION=$region AWS_PAGER=""
 
 log() { printf '\n== %s\n' "$*"; }
@@ -65,13 +65,13 @@ request() {
     "image": "$repo:$tag",
     "containerPort": 8080,
     "environment": [
-      { "name": "PGLITE_JOURNAL", "value": "objects" },
-      { "name": "PGLITE_REPLICATION_DELAY_MS", "value": "${PGLITE_REPLICATION_DELAY_MS:-300000}" },
+      { "name": "BLOBGRES_JOURNAL", "value": "objects" },
+      { "name": "BLOBGRES_REPLICATION_DELAY_MS", "value": "${BLOBGRES_REPLICATION_DELAY_MS:-300000}" },
       { "name": "S3_BUCKET", "value": "$bucket" },
       { "name": "S3_REGION", "value": "$region" },
-      { "name": "PGLITE_DATA_DIR", "value": "/data" }
+      { "name": "BLOBGRES_DATA_DIR", "value": "/data" }
     ],
-    "secrets": [{ "name": "PGLITE_TOKEN", "valueFrom": "arn:aws:ssm:$region:$account:parameter$param" }]
+    "secrets": [{ "name": "BLOBGRES_TOKEN", "valueFrom": "arn:aws:ssm:$region:$account:parameter$param" }]
   },
   "scalingTarget": { "minTaskCount": 1, "maxTaskCount": 1 }
 }
@@ -92,8 +92,8 @@ fi
 
 log "token (SSM $param)"
 generated=""
-if [[ -n ${PGLITE_TOKEN:-} ]]; then
-  put_token "$PGLITE_TOKEN"
+if [[ -n ${BLOBGRES_TOKEN:-} ]]; then
+  put_token "$BLOBGRES_TOKEN"
 elif ! aws ssm get-parameter --name "$param" >/dev/null 2>&1; then
   generated=$(openssl rand -hex 32)
   put_token "$generated"
@@ -168,8 +168,8 @@ if ! curl -sf "$url/healthz" >/dev/null 2>&1; then
 fi
 
 echo
-echo "PGLITE_URL=$url"
+echo "BLOBGRES_URL=$url"
 if [[ -n $generated ]]; then
-  echo "PGLITE_TOKEN=$generated"
+  echo "BLOBGRES_TOKEN=$generated"
   echo "Generated on first deploy, stored in SSM $param. Put both in your app's env."
 fi

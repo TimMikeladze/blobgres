@@ -35,45 +35,45 @@ export interface EngineHost {
 /** Settings, read from Worker vars or process environment variables. */
 export interface EngineEnv {
   /** Shared secret for the HTTP API (Authorization: Bearer ...). */
-  PGLITE_TOKEN?: string;
+  BLOBGRES_TOKEN?: string;
   /** Key prefix under which tenants live. Default "tenants". */
-  PGLITE_PREFIX?: string;
+  BLOBGRES_PREFIX?: string;
   /** Batch window before shipping changes to object storage. Default 2000ms. */
-  PGLITE_REPLICATION_DELAY_MS?: string;
+  BLOBGRES_REPLICATION_DELAY_MS?: string;
   /** Comma-separated extensions to load at boot (must be bundled). Default: all bundled. */
-  PGLITE_EXTENSIONS?: string;
+  BLOBGRES_EXTENSIONS?: string;
   /** Extra postgresql.conf lines, comma-separated. */
-  PGLITE_POSTGRESQL_CONF?: string;
+  BLOBGRES_POSTGRESQL_CONF?: string;
   /** Chunk cache size in MB. Default 16. */
-  PGLITE_CACHE_MB?: string;
+  BLOBGRES_CACHE_MB?: string;
   /**
    * Compression of chunks at rest: "zstd" (default) or "none". Measured ~4x smaller on typical row
    * data with no query slowdown. Safe to change at any time: every chunk records its own encoding.
    */
-  PGLITE_COMPRESSION?: string;
+  BLOBGRES_COMPRESSION?: string;
   /**
    * Max time one replication alarm may run. A Durable Object does not serve requests while an
    * alarm handler runs, so this bounds query stalls during large ships. Default 300ms.
    */
-  PGLITE_REPLICATION_SLICE_MS?: string;
+  BLOBGRES_REPLICATION_SLICE_MS?: string;
   /**
-   * Tiering: "on", "off", or unset (on when PGLITE_COMPRESSION is zstd, the default). When on,
+   * Tiering: "on", "off", or unset (on when BLOBGRES_COMPRESSION is zstd, the default). When on,
    * object storage holds every chunk and this object's storage only the working set: cold chunks
-   * are evicted past PGLITE_LOCAL_MAX_MB and fetched back on first read. Restores and forks
+   * are evicted past BLOBGRES_LOCAL_MAX_MB and fetched back on first read. Restores and forks
    * become lazy.
    */
-  PGLITE_TIERING?: string;
+  BLOBGRES_TIERING?: string;
   /** Local storage high watermark in MB. Eviction brings it down to 75%. Default 8192. */
-  PGLITE_LOCAL_MAX_MB?: string;
+  BLOBGRES_LOCAL_MAX_MB?: string;
   /** Restore lazily (indexes only, data on first read): "on" (default) or "off". */
-  PGLITE_LAZY_RESTORE?: string;
+  BLOBGRES_LAZY_RESTORE?: string;
   /** After a lazy restore, keep pulling data in the background while idle: "on" or "off" (default). */
-  PGLITE_PREFETCH?: string;
+  BLOBGRES_PREFETCH?: string;
   /**
    * Commit journal for hosts without durable local storage: "append" (S3 Express One Zone),
    * "objects" (any S3), or unset (none; local storage is durable, as on Cloudflare).
    */
-  PGLITE_JOURNAL?: string;
+  BLOBGRES_JOURNAL?: string;
 }
 
 const MB = 2 ** 20;
@@ -98,7 +98,7 @@ export function replayable(sql: string): boolean {
 
 export const TENANT_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/;
 
-export const prefixFor = (env: EngineEnv, tenant: string) => `${(env.PGLITE_PREFIX ?? "tenants").replace(/\/+$/, "")}/${tenant}`;
+export const prefixFor = (env: EngineEnv, tenant: string) => `${(env.BLOBGRES_PREFIX ?? "tenants").replace(/\/+$/, "")}/${tenant}`;
 
 const errorOf = (e: any) => ({
   message: String(e?.message ?? e),
@@ -153,12 +153,12 @@ export class TenantEngine {
   private evictedBytes = 0;
 
   private get tiering(): boolean | undefined {
-    const t = this.env.PGLITE_TIERING;
+    const t = this.env.BLOBGRES_TIERING;
     return t === "on" ? true : t === "off" ? false : undefined;
   }
 
   private get localMaxBytes() {
-    return Number(this.env.PGLITE_LOCAL_MAX_MB ?? 8192) * MB;
+    return Number(this.env.BLOBGRES_LOCAL_MAX_MB ?? 8192) * MB;
   }
 
   // ------------------------------------------------------------------ lifecycle
@@ -172,19 +172,19 @@ export class TenantEngine {
     if (!TENANT_RE.test(tenant)) return Promise.reject(new Error(`invalid tenant id "${tenant}"`));
     this.storageReady ??= (async () => {
       const storage = this.host.storage;
-      const cacheBytes = Number(this.env.PGLITE_CACHE_MB ?? 16) * 2 ** 20;
+      const cacheBytes = Number(this.env.BLOBGRES_CACHE_MB ?? 16) * 2 ** 20;
       let codec: ChunkCodec | undefined;
-      if ((this.env.PGLITE_COMPRESSION ?? "zstd") === "zstd") codec = await createZstdCodec(1, this.host.zstdWasm);
+      if ((this.env.BLOBGRES_COMPRESSION ?? "zstd") === "zstd") codec = await createZstdCodec(1, this.host.zstdWasm);
       const fs = new DOStorageFS(storage, { cacheBytes, maxDirtyBytes: cacheBytes / 2, codec, onFlush: () => this.scheduleReplication() });
       const bound = fs.getMeta("tenant");
       if (bound && bound !== tenant) throw new Error(`this object holds tenant "${bound}", not "${tenant}"`);
       if (!bound) fs.putMeta("tenant", tenant);
       const store = this.host.store;
-      const mode = this.env.PGLITE_JOURNAL as JournalMode | undefined;
-      if (mode && !store) throw new Error("PGLITE_JOURNAL needs object storage");
+      const mode = this.env.BLOBGRES_JOURNAL as JournalMode | undefined;
+      if (mode && !store) throw new Error("BLOBGRES_JOURNAL needs object storage");
       if (store) {
         const prefix = prefixFor(this.env, tenant);
-        const log = (m: string, x?: Record<string, unknown>) => console.log(`[pglite-s3 ${tenant}] ${m}`, x ?? "");
+        const log = (m: string, x?: Record<string, unknown>) => console.log(`[blobgres ${tenant}] ${m}`, x ?? "");
         this.journal = mode
           ? new Journal(this.host.journalStore ?? store, { prefix, mode, writerId: crypto.randomUUID(), log })
           : null;
@@ -209,12 +209,12 @@ export class TenantEngine {
           if (e instanceof FencedError) this.fencedReason = e.message;
           // Otherwise (bucket briefly unreachable): keep serving from local storage, which is the
           // primary copy; the next replication step retries the claim.
-          else console.error(`[pglite-s3 ${tenant}] could not reach object storage at startup`, String(e));
+          else console.error(`[blobgres ${tenant}] could not reach object storage at startup`, String(e));
         }
       }
       // A first initdb that was interrupted leaves a partial PGDATA that can never boot.
       if (!fs.isEmpty() && !fs.getMeta("pg_ready") && !(this.rep && this.rep.status().lastHi > 0)) {
-        console.warn(`[pglite-s3 ${tenant}] discarding partially initialized database`);
+        console.warn(`[blobgres ${tenant}] discarding partially initialized database`);
         fs.wipe();
         fs.putMeta("tenant", tenant);
       }
@@ -250,7 +250,7 @@ export class TenantEngine {
           // Another host committed a snapshot meanwhile: rebuild below.
         }
       }
-      console.warn(`[pglite-s3 ${tenant}] another host wrote since this local copy: rebuilding it`);
+      console.warn(`[blobgres ${tenant}] another host wrote since this local copy: rebuilding it`);
       fs.wipe();
       fs.putMeta("tenant", tenant);
     }
@@ -276,7 +276,7 @@ export class TenantEngine {
       fs.putMeta("tenant", tenant);
       fs.putMeta("pg_ready", 1);
     }
-    console.log(`[pglite-s3 ${tenant}] recovered`, { snapshot: hi, replayed });
+    console.log(`[blobgres ${tenant}] recovered`, { snapshot: hi, replayed });
     fs.putMeta("journal_at", JSON.stringify(j.end));
     fs.enableJournal();
   }
@@ -332,7 +332,7 @@ export class TenantEngine {
    */
   private async restoreFromRemote(fs: DOStorageFS, tenant: string) {
     // Lazy only applies to indexed chains (written with tiering on); others restore eagerly.
-    const lazy = this.tiering !== false && (this.env.PGLITE_LAZY_RESTORE ?? "on") !== "off";
+    const lazy = this.tiering !== false && (this.env.BLOBGRES_LAZY_RESTORE ?? "on") !== "off";
     await this.rep!.restore({ lazy });
     if (lazy && this.tier) await this.tier.fetchAll({ filter: (f) => !f.evictable });
     fs.putMeta("tenant", tenant);
@@ -368,7 +368,7 @@ export class TenantEngine {
           this.fs!.releaseInstance();
           const misses = this.fs!.takeMisses();
           if (!misses.length || !this.tier || attempt >= 30) {
-            console.error(`[pglite-s3 ${tenant}] boot failed`, String(e?.message ?? e), String(e?.cause?.message ?? e?.cause ?? ""));
+            console.error(`[blobgres ${tenant}] boot failed`, String(e?.message ?? e), String(e?.cause?.message ?? e?.cause ?? ""));
             throw e;
           }
           // Replay stops at the first unreadable page, so each round finds one fault. Relations
@@ -384,7 +384,7 @@ export class TenantEngine {
   }
 
   private async bootPg(): Promise<PGlite> {
-    const extra = (this.env.PGLITE_POSTGRESQL_CONF ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    const extra = (this.env.BLOBGRES_POSTGRESQL_CONF ?? "").split(",").map((s) => s.trim()).filter(Boolean);
     return this.host.createPg(this.fs!, extra);
   }
 
@@ -407,9 +407,9 @@ export class TenantEngine {
     const pg = this.pg;
     this.pg = undefined;
     this.pgReady = undefined;
-    if (pg) await pg.close().catch((e) => console.warn("[pglite-s3] close failed", String(e)));
+    if (pg) await pg.close().catch((e) => console.warn("[blobgres] close failed", String(e)));
     this.fs?.releaseInstance();
-    await this.durable({ force: true }).catch((e) => console.warn("[pglite-s3] journal append after close failed", String(e)));
+    await this.durable({ force: true }).catch((e) => console.warn("[blobgres] journal append after close failed", String(e)));
   }
 
   /**
@@ -458,7 +458,7 @@ export class TenantEngine {
   private scheduleReplication(delayMs?: number) {
     if (!this.rep || this.alarmSet) return;
     this.alarmSet = true;
-    const delay = delayMs ?? Number(this.env.PGLITE_REPLICATION_DELAY_MS ?? 2000);
+    const delay = delayMs ?? Number(this.env.BLOBGRES_REPLICATION_DELAY_MS ?? 2000);
     this.host.schedule(delay);
   }
 
@@ -478,22 +478,22 @@ export class TenantEngine {
     if (!this.rep || this.rep.fenced) return;
     try {
       // Short slices: requests queued behind this alarm run between slices.
-      const slice = Number(this.env.PGLITE_REPLICATION_SLICE_MS ?? 300);
+      const slice = Number(this.env.BLOBGRES_REPLICATION_SLICE_MS ?? 300);
       const r = await this.rep.step({ budgetMs: slice });
       // Snapshot committed: journal segments before its replay point are no longer needed.
       if (r.committed !== undefined && this.journal) {
         await this.journal.trim(this.rep.committed?.journal?.from ?? 0).catch((e) => console.warn("journal trim failed", String(e)));
       }
       if (!this.fs!.openCut) await this.maybeEvict();
-      if (!r.more && !this.rep.pending && (this.env.PGLITE_PREFETCH ?? "off") === "on") await this.prefetch(slice);
+      if (!r.more && !this.rep.pending && (this.env.BLOBGRES_PREFETCH ?? "off") === "on") await this.prefetch(slice);
       if (r.more || this.rep.pending) this.scheduleReplication(r.more ? 0 : undefined);
     } catch (e) {
       if (e instanceof FencedError) {
         this.fencedReason = e.message;
-        console.error(`[pglite-s3 ${tenant}] fenced: ${e.message}`);
+        console.error(`[blobgres ${tenant}] fenced: ${e.message}`);
         return;
       }
-      console.error(`[pglite-s3 ${tenant}] replication failed, retrying`, String(e));
+      console.error(`[blobgres ${tenant}] replication failed, retrying`, String(e));
       this.scheduleReplication(5_000);
     }
   }
@@ -522,13 +522,13 @@ export class TenantEngine {
         return await this.closeAndEvict(fs, rep, bytes);
       } catch (e) {
         // Never throw out of blockConcurrencyWhile (that resets the object): eviction is optional.
-        console.error("[pglite-s3] eviction failed", String(e));
+        console.error("[blobgres] eviction failed", String(e));
         return { freed: 0, chunks: 0 };
       }
     });
     this.evictions++;
     this.evictedBytes += r.freed;
-    console.log(`[pglite-s3] evicted ${r.chunks} chunks (${(r.freed / MB).toFixed(1)}MB)`);
+    console.log(`[blobgres] evicted ${r.chunks} chunks (${(r.freed / MB).toFixed(1)}MB)`);
     return r;
   }
 

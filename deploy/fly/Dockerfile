@@ -7,6 +7,6 @@ RUN bun install --production --ignore-scripts
 COPY tsconfig.json ./
 COPY src ./src
 ENV PORT=8080 \
-    PGLITE_DATA_DIR=/data
+    BLOBGRES_DATA_DIR=/data
 EXPOSE 8080
 CMD ["bun", "src/node/main.ts", "host"]

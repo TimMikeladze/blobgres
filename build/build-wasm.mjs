@@ -26,7 +26,7 @@ export const DEFAULT_EXTENSIONS = [
   "vector", "pg_trgm", "uuid-ossp", "citext", "hstore", "ltree", "fuzzystrmatch",
   "btree_gin", "btree_gist", "unaccent", "tablefunc", "intarray", "cube", "earthdistance",
 ];
-const extensions = (args.extensions ?? process.env.PGLITE_EXTENSIONS ?? DEFAULT_EXTENSIONS.join(","))
+const extensions = (args.extensions ?? process.env.BLOBGRES_EXTENSIONS ?? DEFAULT_EXTENSIONS.join(","))
   .split(",").map((s) => s.trim()).filter(Boolean);
 const memoryMb = Number(args["memory-mb"] ?? 32);
 

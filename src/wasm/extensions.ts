@@ -28,7 +28,7 @@ export function bundledExtensions(names: string[], bundles: Record<string, Array
   const out: Record<string, Extension> = {};
   for (const name of names) {
     const bundle = bundles[name];
-    if (!bundle) throw new Error(`pglite-s3: extension "${name}" is not bundled (rebuild with --extensions=...)`);
+    if (!bundle) throw new Error(`blobgres: extension "${name}" is not bundled (rebuild with --extensions=...)`);
     out[name.replace(/-/g, "_")] = {
       name,
       setup: async (_pg: unknown, emscriptenOpts: any) => ({

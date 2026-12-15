@@ -60,7 +60,7 @@ export class TenantDatabase extends DurableObject<PgliteEnv> {
         },
         createPg: (fs, extra) => {
           installWasmShim(wasm.PRECOMPILED);
-          const names = (env.PGLITE_EXTENSIONS ?? manifest.extensions.join(",")).split(",").map((s) => s.trim()).filter(Boolean);
+          const names = (env.BLOBGRES_EXTENSIONS ?? manifest.extensions.join(",")).split(",").map((s) => s.trim()).filter(Boolean);
           return PGlite.create({
             fs,
             pgliteWasmModule: wasm.pgliteWasm,
@@ -73,7 +73,7 @@ export class TenantDatabase extends DurableObject<PgliteEnv> {
         },
         zstdWasm: wasm.zstdWasm,
       },
-      { ...env, PGLITE_JOURNAL: undefined },
+      { ...env, BLOBGRES_JOURNAL: undefined },
     );
   }
 

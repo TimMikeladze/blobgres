@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 640 700" width="640" height="700" role="img" aria-labelledby="ov-t ov-d">
-<title id="ov-t">How pglite-s3 works</title>
+<title id="ov-t">How blobgres works</title>
 <desc id="ov-d">Your app sends a query with a key. A front door checks the key and passes the query to that customer's own database server, where Postgres runs it. The change is saved to durable storage before the answer goes back, so a confirmed write is never lost. A couple of seconds later the new changes are copied to cloud storage as a backup file and the list of backup files is updated. Every customer is separate, and idle ones only cost storage.</desc>
 <style>svg{--bg:#faf9f6;--fg:#1c1c1a;--muted:#6e6c66;--line:#c4c1b8;--box:#ffffff;--store:#f1efe9;--tile:#e7e4dc;--accent:#e8590c;--ok:#2f9e44;--blue:#1971c2;--bad:#e03131;
 font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
@@ -40,7 +40,7 @@ font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica N
 .prog{stroke:var(--accent);stroke-width:2;stroke-linecap:round}</style>
 <defs><marker id="ov-ah" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ahead" d="M0,0.5 L10,5 L0,9.5 z"/></marker></defs>
 <rect class="bg" x="0" y="0" width="640" height="700" rx="16"/>
-<text class="h" x="32" y="48">How pglite-s3 works</text>
+<text class="h" x="32" y="48">How blobgres works</text>
 <text class="s" x="32" y="72">Every customer gets their own Postgres database, saved and backed up</text>
 <rect class="box" x="180" y="96" width="280" height="56" rx="10"></rect>
 <text class="l" x="320" y="120" text-anchor="middle">Your app</text>

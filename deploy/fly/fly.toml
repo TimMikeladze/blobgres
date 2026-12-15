@@ -4,13 +4,13 @@
   dockerfile = "Dockerfile"
 
 [env]
-  PGLITE_DATA_DIR = "/data"
+  BLOBGRES_DATA_DIR = "/data"
   # Every commit is appended to Tigris before it is acknowledged; snapshots only bound replay.
-  PGLITE_JOURNAL = "objects"
-  PGLITE_REPLICATION_DELAY_MS = "300000"
+  BLOBGRES_JOURNAL = "objects"
+  BLOBGRES_REPLICATION_DELAY_MS = "300000"
 
 [[mounts]]
-  source = "pglite_data"
+  source = "blobgres_data"
   destination = "/data"
 
 [http_service]

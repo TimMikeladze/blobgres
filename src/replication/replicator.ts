@@ -657,7 +657,7 @@ export class Replicator {
 export const ownerOf = (key: string) => {
   const parts = key.split("/");
   const strip = key.endsWith(".pack") ? 3 : key.endsWith(".json.gz") || key.endsWith(".idx") ? 2 : 0;
-  if (!strip || parts.length <= strip) throw new Error(`not a pglite-s3 data key: ${key}`);
+  if (!strip || parts.length <= strip) throw new Error(`not a blobgres data key: ${key}`);
   return parts.slice(0, -strip).join("/");
 };
 

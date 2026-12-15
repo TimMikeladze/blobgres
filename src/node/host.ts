@@ -10,20 +10,20 @@ import { bunSqliteStorage } from "./sqlite-storage";
 import { pickExtensions } from "./extensions";
 
 export interface HostEnv extends EngineEnv {
-  PGLITE_TOKEN?: string;
+  BLOBGRES_TOKEN?: string;
   /** Directory for local SQLite files. Unset: in memory (a journal makes commits durable). */
-  PGLITE_DATA_DIR?: string;
+  BLOBGRES_DATA_DIR?: string;
   /** Serve only this tenant (one host per tenant, e.g. one MicroVM each). */
-  PGLITE_HOST_TENANT?: string;
+  BLOBGRES_HOST_TENANT?: string;
   /** "1" inside a Lambda MicroVM: answer its lifecycle hooks (/run carries the tenant). */
-  PGLITE_MICROVM?: string;
+  BLOBGRES_MICROVM?: string;
   /** Exit after this long without requests (the router starts a new host on demand). */
-  PGLITE_IDLE_EXIT_MS?: string;
+  BLOBGRES_IDLE_EXIT_MS?: string;
   /**
    * Close a tenant's Postgres after this long without requests (default 60000, 0 = never), so
    * memory follows the active tenants rather than every tenant touched since the host started.
    */
-  PGLITE_TENANT_IDLE_MS?: string;
+  BLOBGRES_TENANT_IDLE_MS?: string;
   /** Packs/indexes/HEAD bucket. With S3_ENDPOINT: any S3-compatible API; without: AWS via the SDK. */
   S3_BUCKET?: string;
   S3_ENDPOINT?: string;
@@ -79,7 +79,7 @@ const ENGINE_METHODS = [
 
 /**
  * Hosts tenants in this process: one TenantEngine per tenant, local SQLite per tenant, timers
- * for replication, and the same HTTP API as the Worker. With PGLITE_JOURNAL set, every commit is
+ * for replication, and the same HTTP API as the Worker. With BLOBGRES_JOURNAL set, every commit is
  * appended to S3 before it is acknowledged, so the local disk can be thrown away.
  */
 export class TenantHost {
@@ -102,16 +102,16 @@ export class TenantHost {
     const s = stores ?? storesFromEnv(env);
     this.store = s.store;
     this.journalStore = s.journalStore ?? s.store;
-    if (env.PGLITE_DATA_DIR) mkdirSync(env.PGLITE_DATA_DIR, { recursive: true });
-    const idle = Number(env.PGLITE_IDLE_EXIT_MS ?? 0);
+    if (env.BLOBGRES_DATA_DIR) mkdirSync(env.BLOBGRES_DATA_DIR, { recursive: true });
+    const idle = Number(env.BLOBGRES_IDLE_EXIT_MS ?? 0);
     if (idle > 0) {
       this.idleTimer = setInterval(() => {
         if (this.inflight === 0 && Date.now() - this.lastRequest > idle) void this.shutdown().then(() => this.onIdleExit?.());
       }, Math.min(idle, 1000));
     }
-    const tenantIdle = Number(env.PGLITE_TENANT_IDLE_MS ?? 60_000);
+    const tenantIdle = Number(env.BLOBGRES_TENANT_IDLE_MS ?? 60_000);
     // In memory without a journal, a closed tenant would be gone: keep those open.
-    this.reopenable = !!env.PGLITE_DATA_DIR || !!(env.PGLITE_JOURNAL && this.journalStore);
+    this.reopenable = !!env.BLOBGRES_DATA_DIR || !!(env.BLOBGRES_JOURNAL && this.journalStore);
     if (tenantIdle > 0 && this.reopenable) {
       this.sweepTimer = setInterval(() => void this.closeIdle(tenantIdle), Math.min(tenantIdle, 10_000));
       this.sweepTimer.unref?.();
@@ -125,7 +125,7 @@ export class TenantHost {
   async closeIdle(ms: number) {
     // One tenant per host (MicroVM): it suspends with the tenant warm, and reopening would
     // re-claim the tenant instead of letting a newer owner fence this host.
-    if (!this.reopenable || this.env.PGLITE_HOST_TENANT || this.env.PGLITE_MICROVM === "1") return;
+    if (!this.reopenable || this.env.BLOBGRES_HOST_TENANT || this.env.BLOBGRES_MICROVM === "1") return;
     const idle = (slot: Slot) => !slot.closing && !slot.busy && !slot.gate && Date.now() - slot.last >= ms;
     for (const [tenant, slot] of [...this.slots]) {
       if (!idle(slot)) continue;
@@ -138,7 +138,7 @@ export class TenantHost {
         try {
           await slot.engine.tick();
         } catch (e) {
-          console.error(`[pglite-s3 ${tenant}] tick failed`, e);
+          console.error(`[blobgres ${tenant}] tick failed`, e);
         } finally {
           slot.busy--;
         }
@@ -149,7 +149,7 @@ export class TenantHost {
         try {
           await slot.engine.close();
         } catch (e) {
-          console.warn(`[pglite-s3 ${tenant}] kept open: ${String(e)}`);
+          console.warn(`[blobgres ${tenant}] kept open: ${String(e)}`);
           slot.closed = false;
           return;
         }
@@ -167,7 +167,7 @@ export class TenantHost {
   private slot(tenant: string): Slot {
     let s = this.slots.get(tenant);
     if (s) return s;
-    const storage = bunSqliteStorage(this.env.PGLITE_DATA_DIR ? join(this.env.PGLITE_DATA_DIR, `${tenant}.sqlite`) : ":memory:");
+    const storage = bunSqliteStorage(this.env.BLOBGRES_DATA_DIR ? join(this.env.BLOBGRES_DATA_DIR, `${tenant}.sqlite`) : ":memory:");
     const slot: Slot = { engine: undefined as unknown as TenantEngine, gate: null, timer: null, due: 0, storage, busy: 0, last: Date.now(), closing: null, closed: false };
     slot.engine = new TenantEngine(
       {
@@ -195,7 +195,7 @@ export class TenantHost {
             slot.busy++;
             try {
               while (slot.gate) await slot.gate;
-              await slot.engine.tick().catch((e) => console.error(`[pglite-s3 ${tenant}] tick failed`, e));
+              await slot.engine.tick().catch((e) => console.error(`[blobgres ${tenant}] tick failed`, e));
             } finally {
               slot.busy--;
             }
@@ -210,7 +210,7 @@ export class TenantHost {
           PGlite.create({
             fs,
             postgresqlconf: [...DEFAULT_POSTGRESQL_CONF, ...extra],
-            extensions: pickExtensions(this.env.PGLITE_EXTENSIONS),
+            extensions: pickExtensions(this.env.BLOBGRES_EXTENSIONS),
           }),
       },
       this.env,
@@ -255,22 +255,22 @@ export class TenantHost {
 
   private handle = async (req: Request): Promise<Response> => {
     const hook = /^\/aws\/lambda-microvms\/runtime\/v1\/([a-z]+)$/.exec(new URL(req.url).pathname);
-    if (hook && this.env.PGLITE_MICROVM === "1") return this.lifecycle(hook[1], req);
-    const only = this.env.PGLITE_HOST_TENANT;
+    if (hook && this.env.BLOBGRES_MICROVM === "1") return this.lifecycle(hook[1], req);
+    const only = this.env.BLOBGRES_HOST_TENANT;
     const m = /^\/v1\/tenants\/([^/]+)\//.exec(new URL(req.url).pathname);
     if (only && m && decodeURIComponent(m[1]) !== only) {
       return Response.json({ error: { message: `this host serves tenant "${only}" only` } }, { status: 421 });
     }
     if (m && !TENANT_RE.test(decodeURIComponent(m[1]))) return Response.json({ error: { message: "invalid tenant id" } }, { status: 400 });
     const retry = req.clone() as Request;
-    const res = await routeRequest(req, this.env.PGLITE_TOKEN, (t) => this.api(t));
+    const res = await routeRequest(req, this.env.BLOBGRES_TOKEN, (t) => this.api(t));
     // Fenced, but the registry still names this host: another host sealed the journal and then
     // lost the registration race (two routers started hosts at once). Take the tenant back.
     if (res.status === 409 && m && (await this.shouldReclaim(decodeURIComponent(m[1]), res))) {
       const t = decodeURIComponent(m[1]);
-      console.warn(`[pglite-s3 ${t}] fenced but still the registered owner: reclaiming`);
+      console.warn(`[blobgres ${t}] fenced but still the registered owner: reclaiming`);
       await this.api(t).resetFromRemote(t);
-      return routeRequest(retry, this.env.PGLITE_TOKEN, (x) => this.api(x));
+      return routeRequest(retry, this.env.BLOBGRES_TOKEN, (x) => this.api(x));
     }
     return res;
   };
@@ -279,7 +279,7 @@ export class TenantHost {
     if (!this.store) return false;
     const body: any = await res.clone().json().catch(() => null);
     if (!body?.error?.fenced) return false;
-    const prefix = (this.env.PGLITE_PREFIX ?? "tenants").replace(/\/+$/, "");
+    const prefix = (this.env.BLOBGRES_PREFIX ?? "tenants").replace(/\/+$/, "");
     const got = await this.store.get(`${prefix}/${tenant}/OWNER`).catch(() => null);
     if (!got) return false;
     try {
@@ -307,7 +307,7 @@ export class TenantHost {
       })();
       if (tenant) {
         if (!TENANT_RE.test(tenant)) return Response.json({ error: "invalid tenant" }, { status: 400 });
-        this.env.PGLITE_HOST_TENANT = tenant;
+        this.env.BLOBGRES_HOST_TENANT = tenant;
         if (body?.microvmId) this.hostId = String(body.microvmId);
         const r = await this.api(tenant).query(tenant, "select 1");
         if (!r.ok) return Response.json({ error: r.error }, { status: 500 });
@@ -315,7 +315,7 @@ export class TenantHost {
       return Response.json({ ok: true });
     }
     if (hook === "validate") {
-      const pg = await PGlite.create({ extensions: pickExtensions(this.env.PGLITE_EXTENSIONS) });
+      const pg = await PGlite.create({ extensions: pickExtensions(this.env.BLOBGRES_EXTENSIONS) });
       await pg.query("select 1");
       await pg.close();
     }

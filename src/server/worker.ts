@@ -2,7 +2,7 @@ import type { PgliteEnv, TenantDatabase } from "./tenant-database";
 import type { RpcResult } from "../types";
 
 /**
- * HTTP API (all JSON, all require `Authorization: Bearer <PGLITE_TOKEN>`):
+ * HTTP API (all JSON, all require `Authorization: Bearer <BLOBGRES_TOKEN>`):
  *
  *   POST /v1/tenants/:tenant/query        { sql, params?, rowMode? }   -> QueryResult
  *   POST /v1/tenants/:tenant/exec         { sql }                       -> QueryResult[]
@@ -17,7 +17,7 @@ import type { RpcResult } from "../types";
  *   GET  /v1/tenants/:tenant/history                                     -> { versions, forks }
  *   GET  /healthz
  *
- * Auth: PGLITE_TOKEN may call everything. A tenant token (tenantToken(PGLITE_TOKEN, id)) may call
+ * Auth: BLOBGRES_TOKEN may call everything. A tenant token (tenantToken(BLOBGRES_TOKEN, id)) may call
  * query, exec, transaction, status and history for that one tenant only (403 otherwise).
  *
  * Errors: { error: { message, code?, detail?, hint?, position?, fenced? } } with 400 (SQL),
@@ -29,12 +29,12 @@ import type { RpcResult } from "../types";
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-/** Routes a tenant-scoped token may call. Everything else needs PGLITE_TOKEN. */
+/** Routes a tenant-scoped token may call. Everything else needs BLOBGRES_TOKEN. */
 const TENANT_ROUTES = new Set(["POST query", "POST exec", "POST transaction", "GET status", "GET history"]);
 
 /**
- * Token scoped to one tenant: base64url(HMAC-SHA256(PGLITE_TOKEN, "tenant:" + id)). Derived, so
- * nothing is stored; rotating PGLITE_TOKEN revokes every tenant token.
+ * Token scoped to one tenant: base64url(HMAC-SHA256(BLOBGRES_TOKEN, "tenant:" + id)). Derived, so
+ * nothing is stored; rotating BLOBGRES_TOKEN revokes every tenant token.
  */
 export async function tenantToken(secret: string, tenant: string): Promise<string> {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -71,7 +71,7 @@ export type TenantApi = Pick<
 >;
 
 export function handleRequest(req: Request, env: PgliteEnv): Promise<Response> {
-  return routeRequest(req, env.PGLITE_TOKEN, (tenant) => tenantStub(env, tenant) as unknown as TenantApi);
+  return routeRequest(req, env.BLOBGRES_TOKEN, (tenant) => tenantStub(env, tenant) as unknown as TenantApi);
 }
 
 /** The HTTP API over any tenant implementation (shared by the Worker and the Bun host). */
@@ -79,7 +79,7 @@ export async function routeRequest(req: Request, secret: string | undefined, api
   const url = new URL(req.url);
   if (url.pathname === "/healthz") return json({ ok: true });
 
-  if (!secret) return json({ error: { message: "PGLITE_TOKEN is not configured" } }, 500);
+  if (!secret) return json({ error: { message: "BLOBGRES_TOKEN is not configured" } }, 500);
   const auth = req.headers.get("authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   if (!token) return json({ error: { message: "unauthorized" } }, 401);

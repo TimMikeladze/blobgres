@@ -2,34 +2,34 @@
 # Deploys the Bun host to one ARM EC2 instance (t4g.small by default) with Caddy in front for HTTPS.
 # Safe to re-run: creates what is missing, then rolls out the new image over SSM.
 #   bun run deploy:aws
-#   PGLITE_DOMAIN=db.example.com bun run deploy:aws   # your own domain (A record -> the printed IP)
-#   PGLITE_SPOT=1 PGLITE_INSTANCE_TYPE=t4g.micro bun run deploy:aws   # cheapest: spot, 1GB
+#   BLOBGRES_DOMAIN=db.example.com bun run deploy:aws   # your own domain (A record -> the printed IP)
+#   BLOBGRES_SPOT=1 BLOBGRES_INSTANCE_TYPE=t4g.micro bun run deploy:aws   # cheapest: spot, 1GB
 #   bun run deploy:aws --dry-run                      # build the image, check the launch request, create nothing
 #
-# Without PGLITE_DOMAIN the endpoint is https://<elastic-ip> with a 6-day Let's Encrypt IP
+# Without BLOBGRES_DOMAIN the endpoint is https://<elastic-ip> with a 6-day Let's Encrypt IP
 # certificate that Caddy renews. Every commit is appended to S3 before it is acknowledged
-# (PGLITE_JOURNAL=objects), so a lost instance or disk loses nothing: re-run this script.
+# (BLOBGRES_JOURNAL=objects), so a lost instance or disk loses nothing: re-run this script.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 dry=0
 for a in "$@"; do [[ $a == --dry-run ]] && dry=1; done
 
-name=${PGLITE_NAME:-pglite-s3}
+name=${BLOBGRES_NAME:-blobgres}
 region=${AWS_REGION:-$(aws configure get region || true)}
 region=${region:-us-east-1}
 export AWS_REGION=$region AWS_PAGER=""
 account=$(aws sts get-caller-identity --query Account --output text)
-bucket=${PGLITE_BUCKET:-$name-$account-$region}
+bucket=${BLOBGRES_BUCKET:-$name-$account-$region}
 repo=$account.dkr.ecr.$region.amazonaws.com/$name
 tag=$(git rev-parse --short HEAD)$(git diff --quiet -- src Dockerfile package.json || echo -dirty)-$(date +%s)
-type=${PGLITE_INSTANCE_TYPE:-t4g.small}
-journal=${PGLITE_JOURNAL:-objects}
+type=${BLOBGRES_INSTANCE_TYPE:-t4g.small}
+journal=${BLOBGRES_JOURNAL:-objects}
 [[ $journal == off ]] && journal=""
-domain=${PGLITE_DOMAIN:-}
+domain=${BLOBGRES_DOMAIN:-}
 # With the journal, snapshots only bound recovery time: ship every 5 minutes, not every 2 seconds
 # (3-4 PUTs each). Without it, snapshots are the off-box copy: keep the default.
-ship_ms=${PGLITE_REPLICATION_DELAY_MS:-$([[ -n $journal ]] && echo 300000 || echo 2000)}
+ship_ms=${BLOBGRES_REPLICATION_DELAY_MS:-$([[ -n $journal ]] && echo 300000 || echo 2000)}
 
 log() { printf '\n== %s\n' "$*"; }
 
@@ -46,8 +46,8 @@ instance=$(aws ec2 describe-instances --filters Name=tag:Name,Values="$name" Nam
 if [[ $instance != None ]]; then
   # Type, spot and disk are fixed at launch: size the container for the instance that exists.
   current=$(aws ec2 describe-instances --instance-ids "$instance" --query 'Reservations[0].Instances[0].InstanceType' --output text)
-  if [[ -n ${PGLITE_INSTANCE_TYPE:-} && $PGLITE_INSTANCE_TYPE != "$current" ]] || [[ -n ${PGLITE_SPOT:-}${PGLITE_DISK_GB:-} ]]; then
-    echo "note: $instance already exists ($current); PGLITE_INSTANCE_TYPE, PGLITE_SPOT and PGLITE_DISK_GB apply only to a new instance (terminate it first)"
+  if [[ -n ${BLOBGRES_INSTANCE_TYPE:-} && $BLOBGRES_INSTANCE_TYPE != "$current" ]] || [[ -n ${BLOBGRES_SPOT:-}${BLOBGRES_DISK_GB:-} ]]; then
+    echo "note: $instance already exists ($current); BLOBGRES_INSTANCE_TYPE, BLOBGRES_SPOT and BLOBGRES_DISK_GB apply only to a new instance (terminate it first)"
   fi
   type=$current
 fi
@@ -60,15 +60,15 @@ launch_args=(
   --image-id "$ami" --instance-type "$type"
   --metadata-options "HttpTokens=required,HttpPutResponseHopLimit=2,HttpEndpoint=enabled"
   --credit-specification CpuCredits=standard
-  --block-device-mappings "DeviceName=/dev/xvda,Ebs={VolumeSize=${PGLITE_DISK_GB:-20},VolumeType=gp3,DeleteOnTermination=true}"
+  --block-device-mappings "DeviceName=/dev/xvda,Ebs={VolumeSize=${BLOBGRES_DISK_GB:-20},VolumeType=gp3,DeleteOnTermination=true}"
 )
-spot=${PGLITE_SPOT:-}
+spot=${BLOBGRES_SPOT:-}
 if [[ $spot == 1 ]]; then
   # Persistent request, stop on interruption: the disk and Elastic IP stay, and EC2 starts the
   # same instance again when capacity returns. Docker restarts both containers on boot.
   launch_args+=(--instance-market-options 'MarketType=spot,SpotOptions={SpotInstanceType=persistent,InstanceInterruptionBehavior=stop}')
 fi
-# Leave about 400MB for the OS, Docker and Caddy; the rest goes to the pglite container.
+# Leave about 400MB for the OS, Docker and Caddy; the rest goes to the blobgres container.
 mem_mib=$(aws ec2 describe-instance-types --instance-types "$type" --query 'InstanceTypes[0].MemoryInfo.SizeInMiB' --output text)
 container_mem=$(( mem_mib - 400 ))m
 
@@ -90,8 +90,8 @@ fi
 
 log "token (SSM /$name/token)"
 generated=""
-if [[ -n ${PGLITE_TOKEN:-} ]]; then
-  put_token "$PGLITE_TOKEN"
+if [[ -n ${BLOBGRES_TOKEN:-} ]]; then
+  put_token "$BLOBGRES_TOKEN"
 elif ! aws ssm get-parameter --name "/$name/token" >/dev/null 2>&1; then
   generated=$(openssl rand -hex 32)
   put_token "$generated"
@@ -115,7 +115,7 @@ fi
 for managed in AmazonSSMManagedInstanceCore AmazonEC2ContainerRegistryReadOnly; do
   aws iam detach-role-policy --role-name "$role" --policy-arn "arn:aws:iam::aws:policy/$managed" 2>/dev/null || true
 done
-aws iam put-role-policy --role-name "$role" --policy-name pglite --policy-document "$(cat <<JSON
+aws iam put-role-policy --role-name "$role" --policy-name blobgres --policy-document "$(cat <<JSON
 {"Version":"2012-10-17","Statement":[
   {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],"Resource":"arn:aws:s3:::$bucket/*"},
   {"Effect":"Allow","Action":"s3:ListBucket","Resource":"arn:aws:s3:::$bucket"},
@@ -160,14 +160,14 @@ IMAGE=$repo:$tag
 CADDY_TLS=$([[ -n $domain ]] && echo domain || echo ip)
 S3_BUCKET=$bucket
 S3_REGION=$region
-PGLITE_JOURNAL=$journal
-PGLITE_REPLICATION_DELAY_MS=$ship_ms
+BLOBGRES_JOURNAL=$journal
+BLOBGRES_REPLICATION_DELAY_MS=$ship_ms
 MEMORY=$container_mem
 ENV
 )
 up=$(base64 < deploy/aws/ec2/up.sh | tr -d '\n')
 env64=$(printf '%s\n' "$envfile" | base64 | tr -d '\n')
-install="mkdir -p /opt/pglite && echo $env64 | base64 -d > /opt/pglite/env && echo $up | base64 -d > /opt/pglite/up.sh && chmod +x /opt/pglite/up.sh && /opt/pglite/up.sh"
+install="mkdir -p /opt/blobgres && echo $env64 | base64 -d > /opt/blobgres/env && echo $up | base64 -d > /opt/blobgres/up.sh && chmod +x /opt/blobgres/up.sh && /opt/blobgres/up.sh"
 
 if [[ $instance == None ]]; then
   log "launch $type"
@@ -237,8 +237,8 @@ if ! curl -sf -m 5 "https://$host/healthz" >/dev/null 2>&1; then
 fi
 
 echo
-echo "PGLITE_URL=https://$host"
+echo "BLOBGRES_URL=https://$host"
 if [[ -n $generated ]]; then
-  echo "PGLITE_TOKEN=$generated"
+  echo "BLOBGRES_TOKEN=$generated"
   echo "Generated on first deploy, stored in SSM /$name/token. Put both in your app's env."
 fi

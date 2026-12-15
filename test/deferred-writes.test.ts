@@ -60,7 +60,7 @@ test("engine: a transaction is on disk when acknowledged, with no journal (Cloud
   const { join } = await import("node:path");
   const dir = mkdtempSync(join(tmpdir(), "defer-engine-"));
   const store = new MemoryStore();
-  const env = { PGLITE_TOKEN: "t", PGLITE_DATA_DIR: dir, PGLITE_REPLICATION_DELAY_MS: "600000" };
+  const env = { BLOBGRES_TOKEN: "t", BLOBGRES_DATA_DIR: dir, BLOBGRES_REPLICATION_DELAY_MS: "600000" };
   const a = new TenantHost(env, { store });
   const ok = async (p: Promise<any>) => {
     const r = await p;

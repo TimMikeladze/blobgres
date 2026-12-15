@@ -3,7 +3,7 @@
   "configVersion": 0,
   "workspaces": {
     "": {
-      "name": "pglite-s3",
+      "name": "blobgres",
       "dependencies": {
         "@bokuweb/zstd-wasm": "^0.0.28",
         "@electric-sql/pglite": "^0.6.3",

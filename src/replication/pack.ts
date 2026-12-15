@@ -5,6 +5,7 @@ import type { CutChunk, FsNode } from "../fs/do-storage-fs";
  *   "PGS3PK01" | u32 headerLen | header JSON | gzip(concatenated chunk data)
  *   header = { chunks: [fid, idx, ver, len][] }
  */
+// Format magic predates the rename to blobgres. Changing it makes existing packs in buckets unreadable.
 const MAGIC = new TextEncoder().encode("PGS3PK01");
 
 export async function gzip(data: Uint8Array): Promise<Uint8Array> {
@@ -62,7 +63,7 @@ export async function encodePack(
 }
 
 export async function decodePack(bytes: Uint8Array): Promise<{ fmt: number; chunks: CutChunk[]; locs: ChunkLoc[] | null }> {
-  for (let i = 0; i < MAGIC.length; i++) if (bytes[i] !== MAGIC[i]) throw new Error("not a pglite-s3 pack");
+  for (let i = 0; i < MAGIC.length; i++) if (bytes[i] !== MAGIC[i]) throw new Error("not a blobgres pack");
   const hl = new DataView(bytes.buffer, bytes.byteOffset).getUint32(MAGIC.length);
   const header = JSON.parse(new TextDecoder().decode(bytes.subarray(MAGIC.length + 4, MAGIC.length + 4 + hl)));
   const bodyStart = MAGIC.length + 4 + hl;
@@ -115,7 +116,7 @@ export async function encodeIndex(ix: IndexRows): Promise<Uint8Array> {
 }
 
 export async function decodeIndex(bytes: Uint8Array): Promise<IndexRows> {
-  for (let i = 0; i < IX_MAGIC.length; i++) if (bytes[i] !== IX_MAGIC[i]) throw new Error("not a pglite-s3 index");
+  for (let i = 0; i < IX_MAGIC.length; i++) if (bytes[i] !== IX_MAGIC[i]) throw new Error("not a blobgres index");
   const hl = new DataView(bytes.buffer, bytes.byteOffset).getUint32(IX_MAGIC.length);
   const header = JSON.parse(new TextDecoder().decode(bytes.subarray(IX_MAGIC.length + 4, IX_MAGIC.length + 4 + hl)));
   const raw = await gunzip(bytes.subarray(IX_MAGIC.length + 4 + hl));

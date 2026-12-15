@@ -69,7 +69,7 @@ const engine = new TenantEngine(
     wipe: async () => {},
     createPg: (fs, extra) => PGlite.create({ fs, postgresqlconf: [...DEFAULT_POSTGRESQL_CONF, ...extra] }),
   },
-  { PGLITE_JOURNAL: mode === "none" ? undefined : "append", PGLITE_REPLICATION_DELAY_MS: "999999999" },
+  { BLOBGRES_JOURNAL: mode === "none" ? undefined : "append", BLOBGRES_REPLICATION_DELAY_MS: "999999999" },
 );
 const T = "bench";
 const must = async <X,>(p: Promise<any>): Promise<X> => { const r = await p; if (!r.ok) throw new Error(JSON.stringify(r.error)); return r.result; };

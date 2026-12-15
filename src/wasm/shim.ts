@@ -40,7 +40,7 @@ export function installWasmShim(precompiled: PrecompiledTable) {
     const m = precompiled[key];
     if (!m) {
       throw new Error(
-        `pglite-s3: WASM ${key} was not precompiled. Re-run build/build-wasm.mjs ` +
+        `blobgres: WASM ${key} was not precompiled. Re-run build/build-wasm.mjs ` +
           `(is the extension listed in --extensions?)`,
       );
     }

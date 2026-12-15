@@ -2,9 +2,9 @@ import type { QueryResult, RowMode, Statement, TenantStatus, RpcError, ForkResul
 export type { QueryResult, RowMode, Statement, TenantStatus, RpcError, ForkResult, History } from "../types";
 
 export interface ClientOptions {
-  /** Base URL of the deployed Worker, e.g. https://pglite.example.workers.dev */
+  /** Base URL of the deployed Worker, e.g. https://blobgres.example.workers.dev */
   url: string;
-  /** PGLITE_TOKEN, or a tenant token from tenantToken() (limited to one tenant's queries). */
+  /** BLOBGRES_TOKEN, or a tenant token from tenantToken() (limited to one tenant's queries). */
   token: string;
   fetch?: typeof fetch;
   /** Per-request timeout. Default 60s; 0 disables. */
@@ -13,7 +13,7 @@ export interface ClientOptions {
 
 /**
  * Derive a token that can only query one tenant (query, exec, transaction, status, history).
- * Run this on your server with PGLITE_TOKEN; hand the result to code you trust less.
+ * Run this on your server with BLOBGRES_TOKEN; hand the result to code you trust less.
  */
 export async function tenantToken(adminToken: string, tenant: string): Promise<string> {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(adminToken), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -23,7 +23,7 @@ export async function tenantToken(adminToken: string, tenant: string): Promise<s
   return "t1." + btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-export class PgliteS3Error extends Error {
+export class BlobgresError extends Error {
   code?: string;
   detail?: string;
   hint?: string;
@@ -36,7 +36,7 @@ export class PgliteS3Error extends Error {
   status: number;
   constructor(status: number, e: RpcError) {
     super(e.message);
-    this.name = "PgliteS3Error";
+    this.name = "BlobgresError";
     Object.assign(this, e);
     this.status = status;
   }
@@ -55,7 +55,7 @@ export class TenantClient {
     } catch (e) {
       // "retryable" means the server did not run the request and it is safe to send again (cold
       // data was fetched meanwhile): retry once.
-      if (e instanceof PgliteS3Error && e.retryable) return this.callOnce<T>(method, action, body);
+      if (e instanceof BlobgresError && e.retryable) return this.callOnce<T>(method, action, body);
       throw e;
     }
   }
@@ -72,7 +72,7 @@ export class TenantClient {
         signal: timeout > 0 ? AbortSignal.timeout(timeout) : undefined,
       });
     } catch (e: any) {
-      if (e?.name === "TimeoutError") throw new PgliteS3Error(0, { message: `request timed out after ${timeout}ms (${method} ${action})` });
+      if (e?.name === "TimeoutError") throw new BlobgresError(0, { message: `request timed out after ${timeout}ms (${method} ${action})` });
       throw e;
     }
     const text = await res.text();
@@ -80,9 +80,9 @@ export class TenantClient {
     try {
       data = JSON.parse(text);
     } catch {
-      throw new PgliteS3Error(res.status, { message: `non-JSON response (${res.status}): ${text.slice(0, 200)}` });
+      throw new BlobgresError(res.status, { message: `non-JSON response (${res.status}): ${text.slice(0, 200)}` });
     }
-    if (!res.ok) throw new PgliteS3Error(res.status, data?.error ?? { message: `HTTP ${res.status}` });
+    if (!res.ok) throw new BlobgresError(res.status, data?.error ?? { message: `HTTP ${res.status}` });
     return data as T;
   }
 
@@ -112,7 +112,7 @@ export class TenantClient {
   /**
    * Drop cold data from the tenant's local storage now (it stays in object storage and is
    * fetched back on first read). Commits pending changes first. Mostly for testing; the server
-   * evicts on its own past PGLITE_LOCAL_MAX_MB.
+   * evicts on its own past BLOBGRES_LOCAL_MAX_MB.
    */
   evict(opts: { bytes?: number } = {}) {
     return this.call<{ freed: number; chunks: number }>("POST", "evict", opts);
