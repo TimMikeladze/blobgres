@@ -108,6 +108,7 @@ h1 span { color: var(--accent); }
   .pitch { padding-block: 14px; }
   .pitch p { font-size: 15px; }
   .spec { display: grid; grid-template-columns: repeat(2,1fr); gap: 15px; }
+  .spec div:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .spec div { display: grid; }
   .spec svg { display: block; }
   .flows { grid-template-columns: minmax(0,1fr); gap: 20px; padding-block: 26px; }

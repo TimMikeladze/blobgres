@@ -41,7 +41,7 @@ export const pages = ["index", "guide"] as const;
 export const layouts = [...pages, "workbench"] as const;
 type Layout = typeof layouts[number];
 
-const description = "Give each customer a separate Postgres database. Back up changes to S3 or R2 and test new code on a copy.";
+const description = "Serverless Postgres on object storage. Each customer gets a Postgres 19 database compiled to WASM, backed by S3, R2 or Tigris.";
 const docker = snippet("docker compose up --build").split("#")[0].trim();
 const request = snippet(`-d '{"sql":"select 1 as one"}'`).split("\n#")[0]
   .replace("localhost:8787", "localhost:8080")
@@ -57,16 +57,28 @@ const client = createClient({
 
 const tasks = [
   {
-    id: "query", symbol: "database", label: "Select a customer",
-    body: "Send a customer ID with your query. The first request creates the database.",
+    id: "query", symbol: "database", label: "Query a customer",
+    body: "Send a customer ID with each query. The first request creates that customer’s database. An idle one boots again in one to two seconds.",
     code: `${connect}
 
 const db = client.tenant("acme");
 const result = await db.query("select 1 as one");`,
   },
   {
+    id: "vectors", symbol: "vector", label: "Search vectors",
+    body: "pgvector 0.8.7 is bundled, with HNSW and IVFFlat indexes. Pass a JS array or Float32Array as a vector parameter.",
+    code: `const db = client.tenant("acme");
+await db.exec("create extension if not exists vector");
+
+// The array is bound as a vector.
+const { rows } = await db.query(
+  "select id from docs order by emb <=> $1 limit 10",
+  [embedding],
+);`,
+  },
+  {
     id: "backup", symbol: "cloud", label: "Back up changes",
-    body: "Connect S3 or R2 for automatic backups. You can also save a backup on demand.",
+    body: "With a bucket connected, changes upload about two seconds after commit. If local storage is lost, the next request restores the database from the bucket.",
     code: `const db = client.tenant("acme");
 
 // Save pending changes now.
@@ -77,7 +89,7 @@ const { versions } = await db.history();`,
   },
   {
     id: "branch", symbol: "branch", label: "Test on a copy",
-    body: "Give a preview its own copy of a customer’s data. Changes stay on the copy.",
+    body: "A fork points at the original’s backup files instead of copying them, so it takes a few writes at any size. Writes to the fork stay on the fork.",
     code: `const db = client.tenant("acme");
 const preview = await db.fork("acme-preview");
 
@@ -87,7 +99,7 @@ await preview.exec(
   },
   {
     id: "restore", symbol: "restore", label: "Recover data",
-    body: "Open an earlier version to recover a deleted order without replacing newer orders.",
+    body: "Fork from an earlier version to get back a deleted row without rolling back newer writes. History reaches back to the last full snapshot.",
     code: `const db = client.tenant("acme");
 const { versions } = await db.history();
 
@@ -101,11 +113,11 @@ if (versions.length) {
 ] as const;
 
 const recipes = [
-  { id: "local", label: "Run locally", symbol: "terminal", note: "Run Docker Compose from the project folder. This starts blobgres and local backup storage.", code: docker, file: "Shell" },
-  { id: "request", label: "Send a query", symbol: "code", note: "In another terminal, send a query to Acme’s database on port 8080.", code: request, file: "curl" },
-  { id: "drizzle", label: "Use Drizzle", symbol: "file", note: "Use your app’s schema to read Acme’s users. Set the server URL and token in your environment.", code: drizzle, file: "app.ts" },
-  { id: "history", label: "Choose a saved version", symbol: "branch", note: "Use the current database or choose a version from its history. This example needs at least four saved versions.", code: fork, file: "preview.ts" },
-  { id: "deploy", label: "Deploy to Cloudflare", symbol: "cloud", note: "Requires Workers Paid. Save the access token printed on the first deploy.", code: snippet("bun run deploy"), file: "Shell" },
+  { id: "local", label: "Run locally", symbol: "terminal", note: "Run it from the repository root. It starts the API on port 8080 and RustFS as the bucket.", code: docker, file: "Shell" },
+  { id: "request", label: "Send a query", symbol: "code", note: "In another terminal, query Acme’s database. The first request creates it.", code: request, file: "curl" },
+  { id: "drizzle", label: "Use Drizzle", symbol: "file", note: "Apply your Drizzle migrations to Acme, then read with your schema. Set the server URL and token in your environment.", code: drizzle, file: "app.ts" },
+  { id: "history", label: "Choose a saved version", symbol: "branch", note: "Fork the current database, or a version from its history. This example needs at least four saved versions.", code: fork, file: "preview.ts" },
+  { id: "deploy", label: "Deploy to Cloudflare", symbol: "cloud", note: "Needs Workers Paid, since the bundle is about 7.3MB gzipped. The first deploy prints the access token once.", code: snippet("bun run deploy"), file: "Shell" },
 ] as const;
 
 const read = (name: string) => readFileSync(join(import.meta.dir, name), "utf8");
@@ -145,10 +157,11 @@ function header(section: string) {
 
 const cta = `<a class="primary" href="#examples">Get started${glyph("arrow")}</a>`;
 const spec = [
-  ["database", "Database", "Postgres 19"],
+  ["database", "Database", "Postgres 19 in WASM"],
+  ["storage", "Storage", "S3 / R2 / Tigris"],
+  ["vector", "Vectors", "pgvector 0.8.7"],
   ["server", "Deploy", "Cloudflare / AWS / Fly.io"],
-  ["storage", "Backups", "S3 / R2"],
-  ["code", "Connect", "HTTP / TypeScript / Drizzle"],
+  ["coin", "Smallest host", "Fly.io, $3.69/month"],
 ] as const;
 
 function topology() {
@@ -156,8 +169,8 @@ function topology() {
   <main class="wrap">
     <section class="hero frame">
       <div class="pitch">
-        <h1>Postgres for<br>every customer<span>.</span></h1>
-        <p>Give each customer their own database. Back up changes to S3 or R2 and test new code on a copy.</p>
+        <h1>Serverless<br>Postgres on<br>object storage<span>.</span></h1>
+        <p>One Postgres database per customer, compiled to WASM and backed by S3, R2 or Tigris. On Cloudflare, an idle database costs only its storage.</p>
         <div class="actions">${cta}<a class="secondary" href="./guide.html">${glyph("book")}Read docs</a></div>
       </div>
       ${overview}
@@ -225,7 +238,7 @@ function quickstart() {
   return `<section id="examples" class="quick frame">
     <div>
       <h2>Quickstart</h2>
-      <p>Start with Docker, then send your first query.</p>
+      <p>Run blobgres in Docker with a local bucket, then send it a query.</p>
       <a href="./guide.html#local">Setup guide${glyph("arrow")}</a>
       <a href="./guide.html#limits">Current limits${glyph("arrow")}</a>
     </div>
@@ -280,7 +293,7 @@ function guide() {
 
 export function render(layout: Layout = "index"): string {
   const [theme, accent] = layout === "workbench" ? ["light", "#315be4"] : ["dark", "#6af3bd"];
-  const title = layout === "guide" ? "Developer guide | blobgres" : "blobgres | Postgres for every customer";
+  const title = layout === "guide" ? "Developer guide | blobgres" : "blobgres | Serverless Postgres on object storage";
   const favicon = encodeURIComponent(markSvg(accent, accent));
   const content = { index: topology, workbench, guide };
   const css = [read("style.css"), read(layout + ".css")].join("\n");

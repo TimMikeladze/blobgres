@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>blobgres | Postgres for every customer</title>
-<meta name="description" content="Give each customer a separate Postgres database. Back up changes to S3 or R2 and test new code on a copy.">
+<title>blobgres | Serverless Postgres on object storage</title>
+<meta name="description" content="Serverless Postgres on object storage. Each customer gets a Postgres 19 database compiled to WASM, backed by S3, R2 or Tigris.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="blobgres | Postgres for every customer">
-<meta property="og:description" content="Give each customer a separate Postgres database. Back up changes to S3 or R2 and test new code on a copy.">
+<meta property="og:title" content="blobgres | Serverless Postgres on object storage">
+<meta property="og:description" content="Serverless Postgres on object storage. Each customer gets a Postgres 19 database compiled to WASM, backed by S3, R2 or Tigris.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%23315be4%22%2F%3E%3Crect%20x%3D%2213%22%20y%3D%222%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%23315be4%22%2F%3E%3Crect%20x%3D%222%22%20y%3D%2213%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%23315be4%22%2F%3E%3Crect%20x%3D%2213%22%20y%3D%2213%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%23315be4%22%2F%3E%3C%2Fsvg%3E">
 <style>
 /* DM Sans Latin, via Fontsource
@@ -533,14 +533,14 @@ addEventListener("DOMContentLoaded", () => {
     <section id="examples" class="quick frame">
     <div>
       <h2>Quickstart</h2>
-      <p>Start with Docker, then send your first query.</p>
+      <p>Run blobgres in Docker with a local bucket, then send it a query.</p>
       <a href="./guide.html#local">Setup guide<svg viewBox="0 0 24 24" class="icon arrow" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
       <a href="./guide.html#limits">Current limits<svg viewBox="0 0 24 24" class="icon arrow" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
     </div>
     <div class="recipes">
       <details open>
         <summary>Run locally<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <p>Run Docker Compose from the project folder. This starts blobgres and local backup storage.</p>
+        <p>Run it from the repository root. It starts the API on port 8080 and RustFS as the bucket.</p>
         <div class="editor">
     <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Shell<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
     <pre tabindex="0" aria-label="Shell example"><code>docker compose up --build</code></pre>
@@ -548,7 +548,7 @@ addEventListener("DOMContentLoaded", () => {
       </details>
 <details>
         <summary>Send a query<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <p>In another terminal, send a query to Acme’s database on port 8080.</p>
+        <p>In another terminal, query Acme’s database. The first request creates it.</p>
         <div class="editor">
     <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>curl<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
     <pre tabindex="0" aria-label="curl example"><code>curl -X POST localhost:8080/v1/tenants/acme/query \
@@ -559,7 +559,7 @@ addEventListener("DOMContentLoaded", () => {
       </details>
 <details>
         <summary>Use Drizzle<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <p>Use your app’s schema to read Acme’s users. Set the server URL and token in your environment.</p>
+        <p>Apply your Drizzle migrations to Acme, then read with your schema. Set the server URL and token in your environment.</p>
         <div class="editor">
     <div class="bar"><span class="ts">TS</span>app.ts<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
     <pre tabindex="0" aria-label="app.ts example"><code class="numbered"><span class="line"><span class="keyword">import</span> { createClient } <span class="keyword">from</span> <span class="string">"blobgres/client"</span>;</span>
@@ -580,7 +580,7 @@ addEventListener("DOMContentLoaded", () => {
       </details>
 <details>
         <summary>Choose a saved version<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <p>Use the current database or choose a version from its history. This example needs at least four saved versions.</p>
+        <p>Fork the current database, or a version from its history. This example needs at least four saved versions.</p>
         <div class="editor">
     <div class="bar"><span class="ts">TS</span>preview.ts<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
     <pre tabindex="0" aria-label="preview.ts example"><code class="numbered"><span class="line"><span class="keyword">const</span> main = client.<span class="fn">tenant</span>(<span class="string">"acme"</span>);</span>
@@ -591,7 +591,7 @@ addEventListener("DOMContentLoaded", () => {
       </details>
 <details>
         <summary>Deploy to Cloudflare<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <p>Requires Workers Paid. Save the access token printed on the first deploy.</p>
+        <p>Needs Workers Paid, since the bundle is about 7.3MB gzipped. The first deploy prints the access token once.</p>
         <div class="editor">
     <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Shell<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
     <pre tabindex="0" aria-label="Shell example"><code>bun install

@@ -7,6 +7,12 @@ Run `bun run build:site` to generate the static site in `dist/site/`. Serve that
 
 The previous interactive example and comparison stay in `site/` for design review. Keep them out of the site build.
 
+## Copy
+
+The hero says what blobgres is: serverless Postgres on object storage. The pitch names WASM, S3, R2 and Tigris, and the idle cost on Cloudflare. The strip under it lists the database, storage, pgvector version, deploy targets and the smallest host price from the README. Take every number from the README; don't quote `COSTS.md` redesign figures.
+
+How it works covers querying a customer, vector search, backups, forks and recovery. Each task body is also the intro of its section in `guide.html`.
+
 ## Hero diagram
 
 Show a request from the app to Acme, with the other customers on separate paths. Let readers switch deployments without leaving the page. Match the Worker, host and router implementations and their deployment settings.
