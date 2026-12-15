@@ -1,7 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
-import { TenantEngine, TENANT_RE, type EngineEnv } from "../engine/tenant-engine";
+import { TenantEngine, TENANT_RE, type EngineEnv, type WireSession } from "../engine/tenant-engine";
 import { S3Store, type BlobStore } from "../replication/blobstore";
 import { SdkS3Store } from "../aws/s3-express-store";
 import { routeRequest, type TenantApi } from "../server/worker";
@@ -71,6 +71,8 @@ interface Slot {
   closing: Promise<void> | null;
   /** Closing or closed: replication timers are no longer scheduled. */
   closed: boolean;
+  /** Open pgwire connections: the slot is not closed while any is attached. */
+  wires: number;
 }
 
 const ENGINE_METHODS = [
@@ -126,7 +128,7 @@ export class TenantHost {
     // One tenant per host (MicroVM): it suspends with the tenant warm, and reopening would
     // re-claim the tenant instead of letting a newer owner fence this host.
     if (!this.reopenable || this.env.BLOBGRES_HOST_TENANT || this.env.BLOBGRES_MICROVM === "1") return;
-    const idle = (slot: Slot) => !slot.closing && !slot.busy && !slot.gate && Date.now() - slot.last >= ms;
+    const idle = (slot: Slot) => !slot.closing && !slot.busy && !slot.gate && !slot.wires && Date.now() - slot.last >= ms;
     for (const [tenant, slot] of [...this.slots]) {
       if (!idle(slot)) continue;
       // Ship what's pending now (a base snapshot takes several slices) rather than keep the
@@ -168,7 +170,7 @@ export class TenantHost {
     let s = this.slots.get(tenant);
     if (s) return s;
     const storage = bunSqliteStorage(this.env.BLOBGRES_DATA_DIR ? join(this.env.BLOBGRES_DATA_DIR, `${tenant}.sqlite`) : ":memory:");
-    const slot: Slot = { engine: undefined as unknown as TenantEngine, gate: null, timer: null, due: 0, storage, busy: 0, last: Date.now(), closing: null, closed: false };
+    const slot: Slot = { engine: undefined as unknown as TenantEngine, gate: null, timer: null, due: 0, storage, busy: 0, last: Date.now(), closing: null, closed: false, wires: 0 };
     slot.engine = new TenantEngine(
       {
         storage,
@@ -241,6 +243,45 @@ export class TenantHost {
       };
     }
     return out as unknown as TenantApi;
+  }
+
+  /**
+   * Attach a pgwire connection to a database. Cycles wait behind exclusive sections like API
+   * calls do, except while the connection holds the session (inside its own transaction).
+   */
+  async openWire(tenant: string, session: WireSession) {
+    let slot = this.slot(tenant);
+    while (slot.closing) {
+      await slot.closing;
+      slot = this.slot(tenant);
+    }
+    slot.wires++;
+    const s = slot;
+    const enter = async <T,>(fn: () => Promise<T>) => {
+      s.busy++;
+      this.inflight++;
+      try {
+        if (!session.release) while (s.gate) await s.gate;
+        return await fn();
+      } finally {
+        s.busy--;
+        this.inflight--;
+        s.last = this.lastRequest = Date.now();
+      }
+    };
+    let closed = false;
+    return {
+      cycle: (bytes: Uint8Array, replay: boolean) => enter(() => s.engine.wire(tenant, session, bytes, replay)),
+      close: async (statements: string[]) => {
+        if (closed) return;
+        closed = true;
+        try {
+          await enter(() => s.engine.wireClose(tenant, session, statements));
+        } finally {
+          s.wires--;
+        }
+      },
+    };
   }
 
   fetch = async (req: Request): Promise<Response> => {

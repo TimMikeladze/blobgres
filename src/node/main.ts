@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- *   bun src/node/main.ts host     serve tenants (PORT, default 8080)
+ *   bun src/node/main.ts host     serve tenants (PORT, default 8080; BLOBGRES_PGWIRE_PORT adds pgwire)
  *   bun src/node/main.ts router   route tenants to one host each (PORT, default 8787)
  *
  * Configuration is read from environment variables; see README ("Running on AWS").
@@ -8,6 +8,7 @@
 import { TenantHost, storesFromEnv, type HostEnv } from "./host";
 import { Router } from "./router";
 import { LocalProcessSpawner, MicrovmSpawner } from "./spawners";
+import { listenPgWire } from "./pgwire";
 
 const env = process.env as HostEnv & Record<string, string | undefined>;
 const mode = process.argv[2];
@@ -16,6 +17,13 @@ if (mode === "host") {
   const host = new TenantHost(env, undefined, () => process.exit(0));
   const server = Bun.serve({ port: Number(env.PORT ?? 8080), fetch: host.fetch, idleTimeout: 255 });
   console.log(`LISTENING ${server.port}`);
+  if (env.BLOBGRES_PGWIRE_PORT) {
+    const wire = listenPgWire(host, {
+      port: Number(env.BLOBGRES_PGWIRE_PORT),
+      idleInTransactionMs: env.BLOBGRES_PGWIRE_IDLE_TX_MS ? Number(env.BLOBGRES_PGWIRE_IDLE_TX_MS) : undefined,
+    });
+    console.log(`PGWIRE ${wire.port}`);
+  }
 } else if (mode === "router") {
   const { store } = storesFromEnv(env);
   if (!store) throw new Error("the router needs S3_BUCKET (it keeps the tenant -> host registry there)");

@@ -2,7 +2,8 @@
 
 Multi-tenant Postgres on Cloudflare: one [PGlite](https://pglite.dev) database per Durable Object, data
 paged from Durable Object storage, continuously replicated to R2 or any S3-compatible bucket.
-Apps on Vercel (or anywhere) talk to it over HTTP, with a Drizzle adapter.
+Apps on Vercel (or anywhere) talk to it over HTTP, with Drizzle and Kysely adapters. The Bun host also speaks the
+Postgres wire protocol, so `psql` and `pg` connect directly.
 
 ```
 Vercel / any app ──HTTP──▶ Worker (auth, routing) ──RPC──▶ Durable Object "tenant:acme"
@@ -83,7 +84,7 @@ Or in Docker. `docker-compose.yml` runs the Bun host with [RustFS](https://githu
 the bucket, so you get replication and restore locally:
 
 ```bash
-docker compose up --build             # API on :8080, RustFS console on :9001 (rustfsadmin / rustfsadmin)
+docker compose up --build             # API on :8080, pgwire on :5432, RustFS console on :9001 (rustfsadmin / rustfsadmin)
 PORT=8793 docker compose up --build   # if 8080 is taken
 ```
 
@@ -170,6 +171,8 @@ Tigris bucket for the journal. You pay for the Machine only while it runs ($3.69
 | `BLOBGRES_HOST_TENANT` | — | Serve one tenant only (set by the router per MicroVM) |
 | `BLOBGRES_IDLE_EXIT_MS` | — | Exit when idle; the router starts a new host on the next request |
 | `S3_VIRTUAL_HOSTED` | on for `*.tigris.dev` | `1`: bucket as a subdomain, `0`: as a path. Without `S3_ENDPOINT`, `AWS_ENDPOINT_URL_S3` and `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` are used (what `fly storage create` sets) |
+| `BLOBGRES_PGWIRE_PORT` | — | Also listen for Postgres wire protocol connections on this port. Off when unset |
+| `BLOBGRES_PGWIRE_IDLE_TX_MS` | `30000` | Roll back and close a pgwire connection idle inside a transaction for this long |
 | `BLOBGRES_TENANT_IDLE_MS` | `60000` | Close a tenant's Postgres after this long without requests (`0`: never). Ships pending changes first. Needs `BLOBGRES_DATA_DIR` or a journal to reopen from; in-memory tenants without one, and one-tenant hosts (MicroVMs), stay open |
 
 ## Using it from Vercel
@@ -201,6 +204,51 @@ Next.js on Vercel can import it without `transpilePackages`.
 
 Values come back the way node-postgres + Drizzle expect: ints/floats/bools/JSON/arrays parsed; timestamps,
 dates, `int8`, `numeric` and `bytea` as Postgres text.
+
+### Kysely
+
+```ts
+import { kyselyTenant } from "blobgres/client/kysely";
+
+const db = kyselyTenant<DB>(client.tenant("acme"));
+const orders = await db.selectFrom("orders").selectAll().where("total", ">", 50).execute();
+```
+
+`kyselyTenant` uses Kysely's Postgres adapter, query compiler and introspector, and sends each query
+over HTTP. `db.transaction()` and `.stream()` throw: there are no interactive transactions over HTTP.
+Use `tenant.transaction([...])` for an atomic batch, or Kysely's `PostgresDialect` over pgwire below.
+
+### Postgres wire protocol (Bun host)
+
+With `BLOBGRES_PGWIRE_PORT` set, the Bun host accepts Postgres connections. The database name picks the
+database (created on first use) and the password is `BLOBGRES_TOKEN` or a tenant token for that database.
+`docker compose up` listens on 5432:
+
+```bash
+PGPASSWORD=dev-token psql "host=127.0.0.1 port=5432 dbname=acme user=app"
+```
+
+```ts
+import pg from "pg";
+
+const pool = new pg.Pool({ host: "127.0.0.1", port: 5432, database: "acme", user: "app", password: "dev-token" });
+await pool.query("insert into orders values ($1, $2)", [1, "lamp"]);
+```
+
+Interactive transactions work here, so Kysely's own `PostgresDialect` over a `pg.Pool` and
+`drizzle-orm/node-postgres` work too. Messages go to the database's Postgres as they are, through
+PGlite's protocol handler; replies wait until the commit is durable, as on the HTTP API.
+
+- Each database is one Postgres session. While a connection has a transaction open, HTTP requests and
+  other connections to that database wait. A transaction idle for `BLOBGRES_PGWIRE_IDLE_TX_MS` is rolled
+  back and its connection closed.
+- Session settings (`set`) and prepared statement names are shared by every connection to a database.
+  Named prepared statements are deallocated when the connection that made them closes; two connections
+  preparing the same name at once collide (postgres.js: `prepare: false`).
+- Cleartext password, no TLS: keep the port on a private network or behind a tunnel.
+- Cloudflare has no pgwire (Workers and Durable Objects can't accept inbound TCP), and neither does the
+  router, so MicroVM deployments are HTTP only.
+- Tested with `psql`, `pg` and Kysely over `pg`. `COPY ... FROM STDIN` is untested.
 
 ### Vectors (pgvector)
 
@@ -432,7 +480,8 @@ PGlite's filesystem during startup. `pglite.wasm`'s imported memory minimum is p
   `exec` without transaction control, and `exec` that is one `BEGIN ... COMMIT` block. An `exec` that
   mixes committed and uncommitted parts (`...; COMMIT; ...`) is not re-run, since that could apply its
   committed part twice; it fails with a message saying so.
-- No interactive transactions over HTTP (Drizzle's `pg-proxy` has none either); use `transaction([...])`.
+- No interactive transactions over HTTP (Drizzle's `pg-proxy` has none either); use `transaction([...])`, or
+  pgwire on a Bun host.
 - A Durable Object does not serve requests while an alarm runs, so replication runs in short slices; while a
   large base snapshot ships, queries can wait up to ~one slice (~0.3–1s locally). Writes are slower while a
   cut is open because overwritten chunks are copied aside.
@@ -460,6 +509,7 @@ bun test test/journal.test.ts                                              # com
 bun test test/deferred-writes.test.ts                                      # crashes while data pages lag the WAL
 bun test test/cut-tracking.test.ts                                         # tracked cuts read exactly what a scan reads
 bun test test/vector.test.ts                                               # pgvector params, HNSW, replicate + restore
+bun test test/pgwire.test.ts                                               # psql/pg wire protocol, Kysely over HTTP and pgwire
 moto_server -p 5055 & bun test test/aws-local.test.ts                     # router + host processes + S3: kill -9, takeover, idle
 npm run dev & bun test test/e2e-client.test.ts                            # full stack in workerd (skips if not running)
 bun test test/site.test.ts                                                 # landing page, deployment diagrams and local guide

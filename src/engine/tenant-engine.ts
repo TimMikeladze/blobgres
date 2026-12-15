@@ -96,6 +96,47 @@ export function replayable(sql: string): boolean {
 }
 
 
+/** A pgwire connection's hold on the database's one Postgres session. */
+export interface WireSession {
+  /** Set while this connection holds the session lock (a transaction is open). */
+  release: (() => void) | null;
+  /** Transaction status from the last ReadyForQuery: I idle, T in a transaction, E failed transaction. */
+  status: "I" | "T" | "E";
+}
+
+/** A simple Query protocol message. */
+export function simpleQuery(sql: string): Uint8Array {
+  const body = new TextEncoder().encode(sql + "\0");
+  const out = new Uint8Array(5 + body.length);
+  out[0] = 0x51;
+  new DataView(out.buffer).setUint32(1, 4 + body.length);
+  out.set(body, 5);
+  return out;
+}
+
+/** FIFO async lock. */
+class Lock {
+  private tail: Promise<void> = Promise.resolve();
+  acquire(): Promise<() => void> {
+    let release!: () => void;
+    const next = new Promise<void>((r) => (release = r));
+    const ready = this.tail.then(() => release);
+    this.tail = this.tail.then(() => next);
+    return ready;
+  }
+}
+
+/** Status byte of the last ReadyForQuery ('Z') in a run of backend messages, if any. */
+export function readyStatus(out: Uint8Array): "I" | "T" | "E" | undefined {
+  let status: "I" | "T" | "E" | undefined;
+  for (let i = 0; i + 5 <= out.length; ) {
+    const len = ((out[i + 1] << 24) | (out[i + 2] << 16) | (out[i + 3] << 8) | out[i + 4]) >>> 0;
+    if (out[i] === 0x5a && len === 5 && i + 5 < out.length) status = String.fromCharCode(out[i + 5]) as "I" | "T" | "E";
+    i += 1 + len;
+  }
+  return status;
+}
+
 export const TENANT_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/;
 
 export const prefixFor = (env: EngineEnv, tenant: string) => `${(env.BLOBGRES_PREFIX ?? "tenants").replace(/\/+$/, "")}/${tenant}`;
@@ -148,6 +189,8 @@ export class TenantEngine {
   private jAgain: Promise<void> | null = null;
   /** Postgres operations in flight: eviction waits until none are. */
   private active = 0;
+  /** One Postgres session: HTTP requests and pgwire cycles take turns; an open wire transaction keeps it. */
+  private readonly lock = new Lock();
   private lastSizeCheck = 0;
   private evictions = 0;
   private evictedBytes = 0;
@@ -423,10 +466,16 @@ export class TenantEngine {
       this.fs!.takeMisses();
       this.active++;
       try {
-        const v = await fn(pg);
-        // PGlite skips its sync after the COMMIT of pg.transaction(): without this, a transaction
-        // would sit in memory until the next query, and be lost if the object were evicted first.
-        this.fs!.flush(true);
+        const release = await this.lock.acquire();
+        let v: T;
+        try {
+          v = await fn(pg);
+          // PGlite skips its sync after the COMMIT of pg.transaction(): without this, a transaction
+          // would sit in memory until the next query, and be lost if the object were evicted first.
+          this.fs!.flush(true);
+        } finally {
+          release();
+        }
         // Acknowledge only once the commit is durable (a no-op without a journal).
         await this.durable();
         return v;
@@ -639,6 +688,68 @@ export class TenantEngine {
         }
       }),
     );
+  }
+
+  /**
+   * One pgwire cycle (messages up to a Sync, a simple Query or a Flush) through Postgres's own
+   * protocol handler. Takes the session lock, and keeps it while the cycle leaves a transaction
+   * open. Replies only once the commit is durable. A cycle that faulted on cold data is run again
+   * when `replay` says it is one statement and it started and ended outside a transaction;
+   * otherwise the client gets the error and the data is there for its retry.
+   */
+  async wire(tenant: string, s: WireSession, bytes: Uint8Array, replay: boolean): Promise<Uint8Array> {
+    for (let attempt = 0; ; attempt++) {
+      const pg = await this.writable(tenant);
+      if (!s.release) {
+        s.release = await this.lock.acquire();
+        this.active++;
+      }
+      const before = s.status;
+      this.fs!.takeMisses();
+      let out: Uint8Array;
+      try {
+        out = await pg.execProtocolRaw(bytes);
+        this.fs!.flush(true);
+      } catch (e) {
+        this.endWire(s);
+        throw e;
+      }
+      s.status = readyStatus(out) ?? s.status;
+      const misses = this.fs!.takeMisses();
+      if (s.status === "I") this.endWire(s);
+      if (TOUCHES_EXTENSIONS.test(new TextDecoder().decode(bytes))) this.dropSerializers();
+      await this.durable();
+      if (misses.length && this.tier && attempt < 200) {
+        await this.tier.fetchMisses(misses);
+        if (replay && before === "I" && s.status === "I") continue;
+      }
+      return out;
+    }
+  }
+
+  /** A pgwire connection closed: roll back its open transaction and free the session. */
+  async wireClose(tenant: string, s: WireSession, statements: string[]) {
+    if (!this.pg && !s.release) return;
+    const pg = await this.writable(tenant);
+    if (!s.release) {
+      if (!statements.length) return;
+      s.release = await this.lock.acquire();
+      this.active++;
+    }
+    try {
+      const sql = [s.status === "I" ? "" : "ROLLBACK", ...statements.map((n) => `DEALLOCATE "${n.replace(/"/g, '""')}"`)].filter(Boolean);
+      for (const q of sql) await pg.execProtocolRaw(simpleQuery(q)).catch(() => {});
+      s.status = "I";
+    } finally {
+      this.endWire(s);
+    }
+  }
+
+  private endWire(s: WireSession) {
+    if (!s.release) return;
+    s.release();
+    s.release = null;
+    this.active--;
   }
 
   status(tenant: string) {

@@ -44,7 +44,7 @@ export async function tenantToken(secret: string, tenant: string): Promise<strin
   return "t1." + btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-async function safeEqual(a: string, b: string) {
+export async function safeEqual(a: string, b: string) {
   const enc = new TextEncoder();
   const [x, y] = await Promise.all([crypto.subtle.digest("SHA-256", enc.encode(a)), crypto.subtle.digest("SHA-256", enc.encode(b))]);
   const ua = new Uint8Array(x), ub = new Uint8Array(y);
