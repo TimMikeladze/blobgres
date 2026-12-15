@@ -468,8 +468,8 @@ bun test test/site.test.ts                                                 # sit
 ## Landing page
 
 `site/index.html` is one static file with no external requests. `bun site/build.ts` regenerates it; its code
-blocks are copied out of this README by a unique line, so rerun it after editing the deploy, curl or Drizzle
-examples, or `test/site.test.ts` fails. Serve it with any static server, e.g.
+blocks are copied out of this README by a unique line, so rerun it after editing the deploy, curl, Drizzle or
+fork examples, or `test/site.test.ts` fails. Design notes are in `docs/landing-page.md`. Serve it with any static server, e.g.
 `python3 -m http.server 4321 -d site`.
 
 ## Costs
