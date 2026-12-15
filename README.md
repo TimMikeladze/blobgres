@@ -462,7 +462,15 @@ bun test test/cut-tracking.test.ts                                         # tra
 bun test test/vector.test.ts                                               # pgvector params, HNSW, replicate + restore
 moto_server -p 5055 & bun test test/aws-local.test.ts                     # router + host processes + S3: kill -9, takeover, idle
 npm run dev & bun test test/e2e-client.test.ts                            # full stack in workerd (skips if not running)
+bun test test/site.test.ts                                                 # site/index.html matches the README
 ```
+
+## Landing page
+
+`site/index.html` is one static file with no external requests. `bun site/build.ts` regenerates it; its code
+blocks are copied out of this README by a unique line, so rerun it after editing the deploy, curl or Drizzle
+examples, or `test/site.test.ts` fails. Serve it with any static server, e.g.
+`python3 -m http.server 4321 -d site`.
 
 ## Costs
 
