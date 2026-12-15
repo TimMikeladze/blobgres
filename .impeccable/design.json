@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-15T17:03:01.566Z",
+  "title": "blobgres landing page",
+  "extensions": {
+    "colorMeta": {
+      "brand": {"role":"primary","displayName":"Brand blue","tonalRamp":["#020037","#0a0275","#1722b4","#2a47e3","#4a73ff","#799eff","#b2c9ff","#e4eeff"]},
+      "action": {"role":"primary","displayName":"Button blue","tonalRamp":["#020037","#090374","#1723b3","#2a48e1","#4a73ff","#799fff","#b2c9ff","#e4eeff"]},
+      "blue": {"role":"primary","displayName":"Acme","tonalRamp":["#020231","#0a1169","#1a2ea3","#304fd0","#5278f3","#7a9fff","#afc9ff","#e5eeff"]},
+      "mint": {"role":"secondary","displayName":"Orbit","tonalRamp":["#000f09","#002d20","#00523b","#007358","#009c78","#53ba9b","#9fd9c4","#e1f4ec"]},
+      "gold": {"role":"tertiary","displayName":"Bloom","tonalRamp":["#130900","#322000","#5a3c00","#815700","#af7700","#ca9c47","#e4c695","#f7eddd"]},
+      "paper": {"role":"neutral","displayName":"Page background","tonalRamp":["#0b0b0b","#242424","#424242","#606060","#838383","#a4a4a4","#cacaca","#eeeeee"]},
+      "tint": {"role":"neutral","displayName":"Walkthrough background","tonalRamp":["#0a0b0d","#222428","#404247","#5e6066","#818389","#a2a4a9","#c9cace","#eeeeef"]},
+      "ink": {"role":"neutral","displayName":"Headings","tonalRamp":["#080b14","#1d2335","#39415a","#56607c","#78839e","#9ba4bc","#c4cada","#eceef4"]},
+      "body": {"role":"neutral","displayName":"Captions","tonalRamp":["#080b13","#1d2432","#394256","#556177","#78839a","#9ba5b8","#c4cbd7","#eceef3"]},
+      "border": {"role":"neutral","displayName":"Borders","tonalRamp":["#090b0f","#20242c","#3d434d","#5a616d","#7d8490","#9fa5af","#c7cbd1","#edeef1"]}
+    },
+    "shadows": [{"name":"button-primary","value":"0 3px 6px #182d801a","purpose":"Get started"}],
+    "motion": [{"name":"delivery","value":"1.1s","purpose":"One pass per outer connection. The shorter middle path takes 0.65s. Skip all three for reduced motion."}],
+    "breakpoints": [{"name":"compact","value":"940px"},{"name":"stacked","value":"760px"},{"name":"narrow","value":"365px"}]
+  },
+  "components": [
+    {
+      "name": "Get started",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Jump to the setup examples.",
+      "html": "<a class=\"ds-primary\" href=\"#examples\">Get started<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 12h16m-7-7 7 7-7 7\"/></svg></a>",
+      "css": ".ds-primary{display:inline-flex;align-items:center;justify-content:center;min-height:3.25rem;padding-inline:1.35rem;border-radius:.6rem;font:650 1.05rem/1.55 \"DM Sans\",sans-serif;text-decoration:none;background:#3457f1;border:1px solid transparent;gap:.95rem;color:#fff;box-shadow:0 3px 6px #182d801a}.ds-primary:hover{background:#2244da}.ds-primary svg{width:1.25rem}.ds-primary:focus-visible{outline:3px solid var(--brand,#3558f4);outline-offset:4px}"
+    },
+    {
+      "name": "Read docs",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Open the README.",
+      "html": "<a class=\"ds-secondary\" href=\"https://github.com/TimMikeladze/blobgres#readme\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14\"/></svg>Read docs</a>",
+      "css": ".ds-secondary{display:inline-flex;align-items:center;justify-content:center;min-height:3.25rem;padding-inline:1.35rem;border-radius:.6rem;font:650 1.05rem/1.55 \"DM Sans\",sans-serif;text-decoration:none;color:var(--ink,#10172e);gap:.65rem;border:1px solid var(--border,#ccd4e2)}.ds-secondary:hover{border-color:var(--brand,#3558f4);color:var(--active,#284ce5)}.ds-secondary svg{width:1.25rem}.ds-secondary:focus-visible{outline:3px solid var(--brand,#3558f4);outline-offset:4px}"
+    },
+    {
+      "name": "Section links",
+      "kind": "nav",
+      "refersTo": "navigation",
+      "description": "Skip to the walkthrough or setup.",
+      "html": "<nav class=\"ds-links\" aria-label=\"Main\"><a href=\"#how-it-works\">How it works</a><a href=\"#examples\">Examples</a></nav>",
+      "css": ".ds-links{display:flex;gap:2.25rem;font:570 .97rem/1.55 \"DM Sans\",sans-serif}.ds-links a{color:var(--ink,#10172e);text-decoration:none}.ds-links a:hover{color:var(--active,#284ce5)}.ds-links a:focus-visible{outline:3px solid var(--brand,#3558f4);outline-offset:4px}"
+    },
+    {
+      "name": "How it works",
+      "kind": "custom",
+      "refersTo": "flow-option",
+      "description": "Choose what happens to Acme’s order.",
+      "html": "<div class=\"ds-flow\" role=\"radiogroup\" aria-label=\"Choose an example\"><label><input type=\"radio\" name=\"flow\" value=\"save\" checked><span>Save data</span></label><label><input type=\"radio\" name=\"flow\" value=\"restore\"><span>Restore data</span></label><label><input type=\"radio\" name=\"flow\" value=\"test\"><span>Test a change</span></label></div>",
+      "css": ".ds-flow{display:inline-flex;padding:.25rem;border:1px solid var(--border,#ccd4e2);border-radius:.75rem;color:var(--body,#49546a);background:var(--paper,#fff);font:600 .94rem/1.55 \"DM Sans\",sans-serif}.ds-flow label{position:relative}.ds-flow input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.ds-flow span{display:block;padding:.6rem 1.25rem;border-radius:.5rem}.ds-flow label:hover{color:var(--active,#284ce5)}.ds-flow input:checked+span{background:#3457f1;color:#fff}.ds-flow input:focus-visible+span{outline:3px solid var(--brand,#3558f4);outline-offset:4px}@media(max-width:760px){.ds-flow span{padding-inline:clamp(.6rem,3vw,1.2rem);font-size:clamp(.8rem,3.56vw,.94rem);white-space:nowrap}}@media(max-width:365px){.ds-flow span{padding-inline:.45rem}}"
+    },
+    {
+      "name": "Run locally",
+      "kind": "custom",
+      "refersTo": "example",
+      "description": "Expand a setup example to see its command.",
+      "html": "<details class=\"ds-example\" open><summary>Run locally<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 12h16M12 4v16\"/></svg></summary><p>From the project folder, start blobgres with Docker. It runs on port 8080.</p><pre tabindex=\"0\" aria-label=\"Run locally example\"><code>docker compose up --build</code></pre></details>",
+      "css": ".ds-example{border-block:1px solid var(--rule,#e1e6ef);font:400 1rem/1.55 \"DM Sans\",sans-serif;color:var(--body,#49546a)}.ds-example summary{display:flex;justify-content:space-between;align-items:center;cursor:pointer;padding-block:1.15rem;font-size:1.16rem;font-weight:660;color:var(--ink,#10172e);list-style:none}.ds-example svg{width:1.25rem}.ds-example[open] svg{transform:rotate(45deg)}.ds-example summary:hover{color:var(--active,#284ce5)}.ds-example :focus-visible{outline:3px solid var(--brand,#3558f4);outline-offset:4px}.ds-example p{margin:0}.ds-example pre{background:#10172e;color:#eff3ff;padding:1rem 1.3rem;border:1px solid #293858;border-radius:.65rem;overflow:auto;font:.875rem/1.65 ui-monospace,\"SF Mono\",Menlo,Consolas,monospace;margin-block:1.1rem 1.5rem}.ds-example code{font:inherit}"
+    }
+  ],
+  "narrative": {"overview":"Follow Acme’s order. Each step pairs a pixel drawing with a caption that explains what changes."}
+}

@@ -467,10 +467,17 @@ bun test test/site.test.ts                                                 # sit
 
 ## Landing page
 
-`site/index.html` is one static file with no external requests. `bun site/build.ts` regenerates it; its code
-blocks are copied out of this README by a unique line, so rerun it after editing the deploy, curl, Drizzle or
-fork examples, or `test/site.test.ts` fails. Design notes are in `docs/landing-page.md`. Serve it with any static server, e.g.
-`python3 -m http.server 4321 -d site`.
+```bash
+bun site/build.ts
+python3 -m http.server 4321 -d site
+```
+
+Open [the landing page](http://localhost:4321). The build puts the font, drawings and styles in
+`site/index.html`, so you can also open the file offline.
+
+Rebuild after changing the Docker, Cloudflare, curl, Drizzle or fork examples in this README.
+The page uses the first Docker command and points the curl example at Docker’s port 8080.
+[Design notes](docs/landing-page.md) describe the walkthrough.
 
 ## Costs
 
