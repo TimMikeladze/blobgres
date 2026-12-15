@@ -1,48 +1,47 @@
 ---
 name: blobgres
-description: Landing page for one Postgres database per customer.
+description: Postgres per customer, shown through code and example orders.
 colors:
-  brand: "#3558f4"
-  action: "#3457f1"
-  blue: "#537bff"
-  mint: "#42d9b0"
-  gold: "#ffc046"
-  paper: "#fff"
-  tint: "#f5f8ff"
-  ink: "#10172e"
-  body: "#49546a"
-  border: "#ccd4e2"
+  accent: "#6af3bd"
+  on-accent: "#031b13"
+  selected: "#101d1a"
+  paper: "#090b0d"
+  ink: "#f3f6f6"
+  body: "#adb6b9"
+  rule: "#23292a"
+  editor: "#101318"
+  code: "#e5eaf2"
+  workbench: "#2155db"
+  guide: "#bb430c"
 typography:
-  display: { fontFamily: "DM Sans, sans-serif", fontSize: "clamp(3rem, 5.75vw, 4.85rem)", fontWeight: 740, lineHeight: 1.04, letterSpacing: "-.04em" }
-  headline: { fontFamily: "DM Sans, sans-serif", fontSize: "clamp(2rem, 3.25vw, 2.7rem)", fontWeight: 740, lineHeight: 1.12, letterSpacing: "-.04em" }
-  title: { fontFamily: "DM Sans, sans-serif", fontSize: "1.32rem", fontWeight: 740, lineHeight: 1.12, letterSpacing: "-.025em" }
-  body: { fontFamily: "DM Sans, sans-serif", fontSize: "1rem", fontWeight: 400, lineHeight: 1.55 }
-  label: { fontFamily: "DM Sans, sans-serif", fontSize: ".94rem", fontWeight: 600 }
-rounded: { button: ".6rem", option: ".5rem", switch: ".75rem" }
-spacing: { steps: "clamp(1.5rem, 4vw, 3.6rem)", actions: ".9rem" }
+  display: { fontFamily: "DM Sans, sans-serif", fontSize: "clamp(42px, 4.9vw, 65px)", fontWeight: 570, lineHeight: 1.06, letterSpacing: "-.04em" }
+  headline: { fontFamily: "DM Sans, sans-serif", fontSize: "28px", fontWeight: 600, lineHeight: 1.2, letterSpacing: "-.035em" }
+  body: { fontFamily: "DM Sans, sans-serif", fontSize: "15px", fontWeight: 400, lineHeight: 1.55 }
+  label: { fontFamily: "DM Sans, sans-serif", fontSize: "14px", fontWeight: 620 }
+  code: { fontFamily: "SFMono-Regular, SF Mono, Menlo, Consolas, Liberation Mono, monospace", fontSize: "13px", lineHeight: 1.75 }
+rounded: { button: "6px", task: "7px", editor: "9px" }
+spacing: { inset: "clamp(24px, 4vw, 54px)", actions: "12px" }
 components:
-  button-primary: { backgroundColor: "{colors.action}", textColor: "{colors.paper}", rounded: "{rounded.button}", padding: "0 1.35rem" }
-  button-secondary: { textColor: "{colors.ink}", rounded: "{rounded.button}", padding: "0 1.35rem" }
-  navigation: { textColor: "{colors.ink}" }
-  flow-option: { typography: "{typography.label}", rounded: "{rounded.option}", padding: ".6rem 1.25rem" }
-  flow-option-selected: { backgroundColor: "{colors.action}", textColor: "{colors.paper}" }
-  example: { textColor: "{colors.ink}", padding: "1.15rem 0" }
+  button-primary: { backgroundColor: "{colors.accent}", textColor: "{colors.on-accent}", typography: "{typography.label}", rounded: "{rounded.button}", padding: "0 17px" }
+  button-secondary: { textColor: "{colors.ink}", typography: "{typography.label}", rounded: "{rounded.button}", padding: "0 17px" }
+  task-selected: { backgroundColor: "{colors.selected}", textColor: "{colors.accent}", rounded: "{rounded.task}", padding: "12px" }
+  editor: { backgroundColor: "{colors.editor}", textColor: "{colors.code}", typography: "{typography.code}", rounded: "{rounded.editor}" }
+  database-selected: { textColor: "{colors.workbench}", padding: "9px 11px" }
+  guide-link-current: { textColor: "{colors.guide}", padding: "8px" }
 ---
 
-# blobgres landing page
+# blobgres landing pages
 
 ## Overview
 
-Follow Acme’s order. Each step pairs a pixel drawing with a caption that explains what changes.
+Keep each task beside its code or query results. Use thin dividers between examples and monospace for customer IDs and code.
 
 ## Colors
 
-Label each database by name. Keep Acme blue, Orbit mint and Bloom gold in both themes. Use the same blue for Acme’s copies.
+The overview opens in dark mode with mint accents. The other layouts open in light mode, with blue for the workbench and burnt orange for the guide. Code blocks keep a dark background in both themes.
 
 ## Layout
 
-Keep the three steps on one tinted background. At 760px and below, stack them with drawings on the left and turn the dashed arrows downward.
-
-## Components
-
-The radio buttons change all three steps together. Use a solid blue fill for the selected example and a separate outline for keyboard focus. With reduced motion, keep the arrows and hide the moving squares.
+- **Overview** labels each layer of the isometric diagram with a customer ID. Selecting a task reveals its explanation and TypeScript example. At 800px and below, the code moves below the tasks.
+- **Workbench** shows orders for the selected database. Only test copies show Ship and Reopen. At 760px and below, the database list moves above the table.
+- **Guide** pairs setup instructions with commands. At 1100px and below, commands move under the instructions. At 760px and below, the sidebar becomes a scrollable row.

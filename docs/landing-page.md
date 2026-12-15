@@ -1,19 +1,17 @@
 # Landing page
 
-<!-- FORM seed:015b3f53178fffb5 -->
+Run `bun site/build.ts` and serve `site/`. Open `compare.html` to compare three layouts. Each landing page works as a standalone HTML file.
 
-Run `bun site/build.ts` to rebuild `site/index.html`. It contains the font, drawings, styles and script. Opening the file makes no network requests.
+## Layouts
 
-## What visitors see
+- `index.html` pairs the product description with a diagram of separate databases. Select a task to see the matching code.
+- `workbench.html` shows an example app. Switch between customers and a test copy to compare the orders each one returns.
+- `guide.html` puts local setup and examples together in a compact developer guide.
 
-Show one app connected to three customers' databases. Keep the blobgres mark and draw the connections on a pixel grid. The customer names are examples. A brief pulse follows the connections unless the reader prefers reduced motion.
-
-Under "How it works", follow Acme's order through three scenarios. Switch between saving it, recovering it from a backup and trying a change on a copy. Each scenario has three drawings with short captions. Keep the drawings legible on a phone and the captions useful without motion.
-
-Keep the README examples under "Get started". Link to the full setup guide and limits. Preserve the theme switch and the project and author links.
+Keep the text about choosing a customer, saving changes, testing a copy and recovering data. Use short examples from the project and keep the details in the README. Preserve the two themes and the repository links.
 
 ## Checks
 
-- [x] Check the customer flows against the README.
-- [x] Build the diagrams, walkthrough and examples.
-- [x] Check both themes, narrow screens, keyboard use and the generated file.
+- [x] Check the examples against the client and README.
+- [x] Build the three pages and comparison view.
+- [x] Verify the code examples, controls, keyboard access and mobile layout.

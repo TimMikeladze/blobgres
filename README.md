@@ -472,12 +472,14 @@ bun site/build.ts
 python3 -m http.server 4321 -d site
 ```
 
-Open [the landing page](http://localhost:4321). The build puts the font, drawings and styles in
-`site/index.html`, so you can also open the file offline.
+Open [the overview](http://localhost:4321/) or [compare the three layouts](http://localhost:4321/compare.html).
+The [interactive example](http://localhost:4321/workbench.html) uses sample orders in the browser.
+Reload to discard the test copies. The [developer guide](http://localhost:4321/guide.html)
+puts commands next to each step.
 
-Rebuild after changing the Docker, Cloudflare, curl, Drizzle or fork examples in this README.
-The page uses the first Docker command and points the curl example at Docker’s port 8080.
-[Design notes](docs/landing-page.md) describe the walkthrough.
+Each page embeds its styles, script and font. Keep the HTML files together for the links and previews.
+Rebuild after editing the Docker, Cloudflare, curl, Drizzle or fork examples in this README.
+The pages use Docker’s port 8080 for the curl example.
 
 ## Costs
 

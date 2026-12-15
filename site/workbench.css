@@ -1,0 +1,91 @@
+.wrap { max-width: 1100px; }
+header nav { min-height: 60px; }
+header .github { font-size: 13px; border: 1px solid var(--outline); border-radius: 6px; padding: 6px 11px; }
+header .github:hover { border-color: var(--accent); }
+.intro { display: flex; gap: 25px; justify-content: space-between; align-items: center; padding: 47px 0 31px; }
+h1 { font-size: clamp(35px, 3.45vw, 48px); }
+.intro p { margin-top: 13px; font-size: 16px; }
+.workspace { border-radius: 10px; border: 1px solid var(--outline); overflow: hidden; font-size: 14px; }
+.workspace-head, .workspace button, .workspace h2, .table-head, .table-head h3, .statement, .status {
+  display: flex; align-items: center; gap: 8px;
+}
+.workspace-head, .table-head { justify-content: space-between; padding: 12px 20px; }
+.workspace-head { background: var(--surface); border-bottom: 1px solid var(--rule); }
+.workspace h2 { font-size: 15px; letter-spacing: -.015em; }
+.workspace h2 svg { color: var(--accent); }
+.workspace button { font-weight: 550; font-size: 13px; border-radius: 5px; }
+.workspace button svg { width: 15px; height: 15px; }
+.workspace-body { display: grid; grid-template-columns: clamp(170px, 18vw, 226px) minmax(0,1fr); }
+.customers { border-right: 1px solid var(--rule); background: var(--surface); padding: 17px 12px; }
+.customers h3 { margin: 0 10px 10px; font-size: 13px; color: var(--muted); font-weight: 560; letter-spacing: 0; }
+#databases { display: grid; gap: 3px; }
+#databases button { font-family: var(--mono); font-weight: 500; padding: 9px 11px; gap: 10px; }
+#databases .test-copy { padding-left: 24px; }
+#databases button[aria-pressed=true] { background: var(--selected); color: var(--accent); }
+#databases button:hover { color: var(--accent); }
+#databases button[aria-pressed=true]::after {
+  content: ""; width: 6px; height: 6px; border-radius: 100%; background: var(--accent); margin-left: auto;
+}
+.orders { min-width: 0; }
+.table-head { min-height: 60px; }
+.table-head h3 { font: 500 14px var(--mono); letter-spacing: 0; }
+.table-head h3 span:nth-child(2) { color: var(--muted); }
+#branch { border: 1px solid var(--outline); color: var(--ink); padding: 6px 10px; }
+#branch:hover { color: var(--accent); border-color: var(--accent); }
+.statement { padding: 8px 12px 8px 20px; color: var(--ink); background: var(--surface); border-block: 1px solid var(--rule); }
+.statement code { font-size: 13px; overflow-wrap: anywhere; }
+.statement span { color: var(--accent); }
+.results { overflow: auto; }
+.results:focus-visible { outline-offset: -3px; }
+table { border-collapse: collapse; width: 100%; text-align: left; white-space: nowrap; }
+th, td { padding: 12px 20px; }
+th { font-size: 12px; font-weight: 550; color: var(--muted); padding-block: 9px; }
+td { color: var(--ink); border-top: 1px solid var(--rule); }
+td:first-child, td:nth-child(3) { font: 13px var(--mono); }
+td:first-child { color: var(--muted); }
+#action, td:nth-child(5) { text-align: right; width: 94px; }
+td button { margin-left: auto; color: var(--accent); }
+td button:hover { text-decoration: underline; }
+.status { gap: 6px; font-size: 13px; }
+.status::before { content: ""; background: #e6a21a; width: 7px; height: 7px; border-radius: 50%; }
+.status.sent::before { background: #14a76c; }
+#hint { padding: 12px 20px; border-top: 1px solid var(--rule); font-size: 13px; }
+.quick { margin-top: 44px; padding-block: 32px 38px; }
+@media (max-width: 950px) {
+  .intro { padding-top: 34px; align-items: flex-start; flex-direction: column; gap: 16px; }
+  th, td { padding-inline: 12px; }
+  .customers { padding-inline: 6px; }
+  #databases .test-copy { padding-left: 16px; }
+}
+@media (max-width: 760px) {
+  .workspace-body { grid-template-columns: minmax(0,1fr); }
+  .customers { border: none; border-bottom: 1px solid var(--rule); padding: 6px; }
+  .customers h3 { display: none; }
+  #databases { display: flex; flex-wrap: wrap; }
+  #databases button, #databases .test-copy { font-size: 12px; padding: 8px; gap: 5px; }
+  #databases button[aria-pressed=true]::after { display: none; }
+  .workspace-head, .table-head, #hint, .statement { padding-inline: 12px; }
+  .table-head { flex-wrap: wrap; }
+  .table-head h3 { font-size: 13px; }
+  .statement code { font-size: 12px; }
+  .statement .copy-code[data-feedback]::before { background: var(--surface); padding: 4px; }
+}
+@media (max-width: 530px) {
+  .workspace { font-size: 13px; }
+  .intro { padding: 24px 0; }
+  h1 { font-size: 33px; }
+  #branch { font-size: 12px; padding: 7px; gap: 4px; }
+  table { white-space: normal; }
+  th, td { padding: 10px 6px; }
+  th:first-child, td:first-child { padding-left: 11px; }
+  #action, td:nth-child(5) { padding-right: 10px; width: 54px; }
+  th:nth-child(3), td:nth-child(3) { display: none; }
+  td:first-child, .status { font-size: 12px; }
+  #databases button { padding: 7px; }
+  #hint { font-size: 12px; }
+}
+@media (max-width: 385px) {
+  th:first-child, td:first-child { display: none; }
+  td:nth-child(2), th:nth-child(2) { padding-left: 10px; }
+  #databases button:not(.test-copy) svg { display: none; }
+}

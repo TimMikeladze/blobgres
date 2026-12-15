@@ -1,9 +1,9 @@
-// Renders site/index.html. Code blocks are pulled from README.md by a unique line, so editing an
-// example in the README without rebuilding fails test/site.test.ts. Design notes: docs/landing-page.md.
+// Builds standalone landing pages. See docs/landing-page.md.
 // Run: bun site/build.ts
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { overview, picture } from "./illustrations";
+import { glyph, type SymbolName } from "./icons";
+import { overview } from "./illustrations";
 
 const root = join(import.meta.dir, "..");
 const readme = readFileSync(join(root, "README.md"), "utf8");
@@ -35,206 +35,279 @@ const links = [
 
 const markSvg = (amber: string, blue: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="2" y="2" width="9" height="9" rx="1.5" fill="${blue}"/><rect x="13" y="2" width="9" height="9" rx="1.5" fill="${blue}"/><rect x="2" y="13" width="9" height="9" rx="1.5" fill="${blue}"/><rect x="13" y="13" width="9" height="9" rx="1.5" fill="${amber}"/></svg>`;
-const mark = markSvg("var(--amber)", "var(--brand)").replace("<svg ", '<svg aria-hidden="true" ');
-const favicon = `data:image/svg+xml,${encodeURIComponent(markSvg("#F2A900", "#3552F2"))}`;
+const mark = markSvg("var(--mark-detail)", "var(--accent)").replace("<svg ", '<svg aria-hidden="true" ');
 
-const subject = "One database";
-const qualifier = "per customer.";
-const claim = subject + " " + qualifier;
-const description =
-  "Your app sends a customer ID. blobgres opens the right Postgres database. Connect your cloud storage for automatic backups.";
 
-const flows = [
+export const layouts = ["index", "workbench", "guide"] as const;
+type Layout = typeof layouts[number];
+
+const description = "Give each customer a separate Postgres database. Back up changes to S3 or R2 and test new code on a copy.";
+const docker = snippet("docker compose up --build").split("#")[0].trim();
+const request = snippet(`-d '{"sql":"select 1 as one"}'`).split("\n#")[0]
+  .replace("localhost:8787", "localhost:8080")
+  .replace(" -H 'content-type", " \\\n  -H 'content-type");
+const drizzle = snippet('import { drizzleTenant, migrateTenant } from "blobgres/client/drizzle";');
+const fork = snippet('main.fork("acme-pr-142")');
+const connect = `import { createClient } from "blobgres/client";
+
+const client = createClient({
+  url: "http://localhost:8080",
+  token: "dev-token",
+});`;
+
+const tasks = [
   {
-    id: "save",
-    label: "Save data",
-    steps: [
-      ["order", "Acme places an order", "Your app sends the order with Acme’s customer ID."],
-      ["database", "Only Acme’s data changes", "blobgres saves the order in Acme’s database before confirming it."],
-      ["backup", "Automatic backup", "A few seconds later, blobgres sends the change to your cloud storage."],
-    ],
+    id: "query", symbol: "database", label: "Select a customer",
+    body: "Send a customer ID with your query. The first request creates the database.",
+    code: `${connect}
+
+const db = client.tenant("acme");
+const result = await db.query("select 1 as one");`,
   },
   {
-    id: "restore",
-    label: "Restore data",
-    steps: [
-      ["history", "Find a backup", "Someone deleted an order. Choose a saved version from before it happened."],
-      ["copy", "Open a copy", "Make a separate copy of Acme’s database from that version."],
-      ["saved", "Put the order back", "Copy the missing order back into Acme’s database. Newer orders stay put."],
-    ],
+    id: "backup", symbol: "cloud", label: "Back up changes",
+    body: "Connect S3 or R2 for automatic backups. You can also save a backup on demand.",
+    code: `const db = client.tenant("acme");
+
+// Save pending changes now.
+await db.replicate();
+
+// List the available backups.
+const { versions } = await db.history();`,
   },
   {
-    id: "test",
-    label: "Test a change",
-    steps: [
-      ["database", "Start with Acme’s data", "You want to try a new way to calculate shipping on existing orders."],
-      ["copy", "Make a test copy", "Create a copy of Acme’s database. Your app keeps using the original."],
-      ["test", "Compare the totals", "Run the new calculation on the copy. Acme’s orders stay the same."],
-    ],
+    id: "branch", symbol: "branch", label: "Test on a copy",
+    body: "Give a preview its own copy of a customer’s data. Changes stay on the copy.",
+    code: `const db = client.tenant("acme");
+const preview = await db.fork("acme-preview");
+
+await preview.exec(
+  "create table drafts (id int primary key)"
+);`,
+  },
+  {
+    id: "restore", symbol: "restore", label: "Recover data",
+    body: "Open an earlier version to recover a deleted order without replacing newer orders.",
+    code: `const db = client.tenant("acme");
+const { versions } = await db.history();
+
+// Open the first available version.
+if (versions.length) {
+  await db.fork("acme-recovery", {
+    at: versions[0].hi,
+  });
+}`,
   },
 ] as const;
 
-const examples = [
-  {
-    title: "Run locally",
-    note: "From the project folder, start blobgres with Docker. It runs on port 8080.",
-    code: snippet("docker compose up --build").split("#")[0].trim(),
-  },
-  {
-    title: "Deploy to Cloudflare",
-    note: "Requires Workers Paid. Save the access token when it appears on the first run.",
-    code: snippet("bun run deploy"),
-  },
-  {
-    title: "Send a request",
-    note: "With Docker running, send Acme’s first request. blobgres creates the database for you.",
-    code: snippet(`-d '{"sql":"select 1 as one"}'`).replace("localhost:8787", "localhost:8080"),
-  },
-  {
-    title: "Use Drizzle",
-    note: "Choose a database by customer ID and read that customer’s users.",
-    code: snippet('import { drizzleTenant, migrateTenant } from "blobgres/client/drizzle";'),
-  },
-  {
-    title: "Make a test copy",
-    note: "Use the latest data or choose an earlier version from the available backups.",
-    code: snippet('main.fork("acme-pr-142")'),
-  },
-];
+const recipes = [
+  { id: "local", label: "Run locally", symbol: "terminal", note: "Run Docker Compose from the project folder. This starts blobgres and local backup storage.", code: docker, file: "Shell" },
+  { id: "request", label: "Send a query", symbol: "code", note: "In another terminal, send a query to Acme’s database on port 8080.", code: request, file: "curl" },
+  { id: "drizzle", label: "Use Drizzle", symbol: "file", note: "Use your app’s schema to read Acme’s users. Set the server URL and token in your environment.", code: drizzle, file: "app.ts" },
+  { id: "history", label: "Choose a saved version", symbol: "branch", note: "Use the current database or choose a version from its history. This example needs at least four saved versions.", code: fork, file: "preview.ts" },
+  { id: "deploy", label: "Deploy to Cloudflare", symbol: "cloud", note: "Requires Workers Paid. Save the access token printed on the first deploy.", code: snippet("bun run deploy"), file: "Shell" },
+] as const;
 
-function stroke(path: string) {
-  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+const read = (name: string) => readFileSync(join(import.meta.dir, name), "utf8");
+const font = readFileSync(join(import.meta.dir, "fonts/dm-sans-latin.woff2")).toString("base64");
+const brand = `<a class="brand" href="#top">${mark}blobgres</a><span class="version">v${pkg.version}</span>`;
+const logo = (path: string) => `<svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${path}</svg>`;
+const theme = `<button type="button" id="theme" aria-label="Switch theme">${glyph("sun")}${glyph("moon")}</button>`;
+const github = `<a class="github" href="${repo}">${logo(icon.github)}GitHub${glyph("external")}</a>`;
+const copy = `<button type="button" class="copy-code" aria-label="Copy code" title="Copy code">${glyph("copy")}${glyph("check")}</button>`;
+const docs = `<a href="${repo}#readme">README${glyph("external")}</a>`;
+
+function highlight(source: string) {
+  const token = /(\/\/[^\n]*|#[^\n]*|"(?:\\.|[^"\\])*"|'[^']*'|\b(?:async|await|const|from|import|export|function|return|as|new)\b|\b\w+(?=\()|\b\d+\b)/g;
+  return source.split(token).map((part, i) => {
+    if (i % 2 === 0) return esc(part);
+    const type = /^[#/]/.test(part) ? "comment" : /^["']/.test(part) ? "string" :
+      /^(async|await|const|from|import|export|function|return|as|new)$/.test(part) ? "keyword" : "fn";
+    return `<span class="${type}">${esc(part)}</span>`;
+  }).join("");
 }
 
-const arrow = stroke('<path d="M4 12h16m-7-7 7 7-7 7"/>');
-const external = stroke('<path d="M5 19 19 5M6 5h13v13"/>');
-const book = stroke('<path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14"/>');
-const plus = stroke('<path d="M4 12h16M12 4v16"/>');
-const moon = stroke('<path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/>');
-const sun = stroke('<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>');
-const logo = (path: string) => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${path}</svg>`;
+function editor(file: string, code: string) {
+  const isTS = file.endsWith(".ts");
+  const content = isTS ? code.split("\n").map(line => `<span class="line">${highlight(line)}</span>`).join("\n") : esc(code);
+  return `<div class="editor">
+    <div class="bar">${isTS ? '<span class="ts">TS</span>' : glyph("terminal")}${file}${copy}</div>
+    <pre tabindex="0" aria-label="${file} example"><code${isTS ? ' class="numbered"' : ""}>${content}</code></pre>
+  </div>`;
+}
 
-const css = readFileSync(join(import.meta.dir, "style.css"), "utf8");
-const font = readFileSync(join(import.meta.dir, "fonts/dm-sans-latin.woff2")).toString("base64");
-const license = readFileSync(join(import.meta.dir, "fonts/OFL.txt"), "utf8");
+function header(section: string) {
+  return `<header><nav class="wrap" aria-label="Main">${brand}
+    <a class="local" href="#how-it-works">${section}</a>
+    <a class="local" href="#examples">Quickstart</a>
+    <a href="./guide.html">Docs</a>${github}${theme}
+  </nav></header>`;
+}
 
-// Resolve the theme before paint, including when local storage is disabled.
-const boot = `(() => {
-  const root = document.documentElement;
-  const media = matchMedia("(prefers-color-scheme: dark)");
-  const key = "blobgres-theme";
-  let theme;
-  try { theme = localStorage.getItem(key); } catch {}
-  function apply() {
-    const system = media.matches ? "dark" : "light";
-    root.dataset.theme = theme === "light" || theme === "dark" ? theme : system;
-    const button = document.getElementById("theme");
-    if (button) {
-      button.title = "Switch to " + (root.dataset.theme === "light" ? "dark" : "light") + " mode";
-      button.setAttribute("aria-label", button.title);
-    }
-  }
-  apply();
-  media.addEventListener("change", apply);
-  addEventListener("DOMContentLoaded", () => {
-    apply();
-    document.getElementById("theme").onclick = () => {
-      theme = root.dataset.theme === "light" ? "dark" : "light";
-      apply();
-      try { localStorage.setItem(key, theme); } catch {}
-    };
-  });
-})();`;
+const cta = `<a class="primary" href="#examples">Get started${glyph("arrow")}</a>`;
+const spec = [
+  ["database", "Database", "Postgres 19"],
+  ["server", "Deploy", "Cloudflare / AWS / Fly.io"],
+  ["storage", "Backups", "S3 / R2"],
+  ["code", "Connect", "HTTP / TypeScript / Drizzle"],
+] as const;
 
-export function render(): string {
+function topology() {
+  return `${header("How it works")}
+  <main class="wrap">
+    <section class="hero frame">
+      <div class="pitch">
+        <h1>Postgres for<br>every customer<span>.</span></h1>
+        <p>Give each customer their own database. Back up changes to S3 or R2 and test new code on a copy.</p>
+        <div class="actions">${cta}<a class="secondary" href="./guide.html">${glyph("book")}Read docs</a></div>
+      </div>
+      ${overview}
+    </section>
+    <dl class="spec frame">${spec.map(([symbol, label, value]) =>
+       `<div><dt>${glyph(symbol)}${label}</dt><dd>${value}</dd></div>`).join("")}</dl>
+    <section class="flows frame" id="how-it-works">
+      <div>
+        <h2>How it works</h2>
+        <div class="choices" role="radiogroup" aria-label="Code examples">
+          ${tasks.map(({id, symbol, label, body}, i) => `<label>
+            <input type="radio" name="flow" value="${id}" aria-controls="${id}"${!i ? " checked" : ""}>
+            <span>${glyph(symbol)}<strong>${label}</strong>${glyph("next")}<small>${body}</small></span>
+          </label>`).join("\n")}
+        </div>
+      </div>
+      <div class="samples">
+        ${tasks.map(({id, code, label}) => `<div id="${id}" class="sample" aria-label="${label}">${editor(id + ".ts", code)}</div>`).join("\n")}
+      </div>
+    </section>
+    ${quickstart()}
+  </main>`;
+}
+
+const customers = ["acme", "orbit", "northwind"];
+
+function workbench() {
+  return `${header("Example")}
+  <main class="wrap">
+    <section class="intro">
+      <div><h1>One Postgres database per customer.</h1>
+        <p>Test changes on a copy. With S3 or R2 connected, blobgres backs up new data after a few seconds.</p></div>
+      ${cta}
+    </section>
+    <section class="workspace" id="how-it-works" aria-label="Example workspace">
+      <div class="workspace-head">
+        <h2>${glyph("grid")}Example workspace</h2>
+        <button id="reset">${glyph("reset")}Reset</button>
+      </div>
+      <div class="workspace-body">
+        <div class="customers">
+          <h3>Databases</h3>
+          <div id="databases">${customers.map((name,i) => `<button data-name="${name}" aria-pressed="${!i}">${glyph("database")}${name}</button>`).join("")}</div>
+        </div>
+        <div class="orders">
+          <div class="table-head">
+            <h3><span id="customer">acme</span><span>/</span>orders</h3>
+            <button id="branch">${glyph("branch")}Create test copy</button>
+          </div>
+          <div class="statement"><code>client.tenant(<span id="account">"acme"</span>).query(<span>"select * from orders"</span>)</code>${copy}</div>
+          <div class="results" tabindex="0" aria-label="Example orders">
+            <table><thead><tr><th>Order</th><th>Item</th><th>Total</th><th>Status</th><th id="action" hidden>Action</th></tr></thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <p id="hint" role="status">Create a test copy, mark an order as shipped and compare it with the original.</p>
+    </section>
+    ${quickstart()}
+  </main>`;
+}
+
+function quickstart() {
+  return `<section id="examples" class="quick frame">
+    <div>
+      <h2>Quickstart</h2>
+      <p>Start with Docker, then send your first query.</p>
+      <a href="${repo}#setup">Setup guide${glyph("external")}</a>
+      <a href="${repo}#limits-and-caveats">Current limits${glyph("external")}</a>
+    </div>
+    <div class="recipes">
+      ${recipes.map(({ label, note, code, file }, i) => `<details${!i ? " open" : ""}>
+        <summary>${label}${glyph("down")}</summary>
+        <p>${note}</p>
+        ${editor(file, code)}
+      </details>`).join("\n")}
+    </div>
+  </section>`;
+}
+
+function guide() {
+  const [local, curl, drizzle, , deploy] = recipes;
+  const contents = [
+    local, curl,
+    ...tasks.map(t => ({...t, file: t.id + ".ts", note: t.body})),
+    drizzle, deploy,
+  ];
+  return `<main class="manual wrap">
+    <nav aria-label="Guide">
+      <div class="masthead">${brand}</div>
+      <div class="toc">
+        ${contents.map(({id, symbol, label}) => `<a href="#${id}">${glyph(symbol)}${label}</a>`).join("")}
+      </div>
+      <div class="resources">${docs}${github}${theme}</div>
+    </nav>
+    <article>
+      <div class="manual-title">
+        <h1>Postgres per customer</h1><p>${description}</p>
+        <a href="${repo}#setup">Setup guide${glyph("external")}</a>
+        <a href="${repo}#limits-and-caveats">Current limits${glyph("external")}</a>
+      </div>
+      ${contents.map(({id, label, note, file, code}) => `<section id="${id}">
+        <div><h2>${label}</h2><p>${note}</p></div>${editor(file, code)}
+      </section>`).join("\n")}
+    </article>
+  </main>`;
+}
+
+export function render(layout: Layout = "index"): string {
+  const defaults = { index: ["dark", "#66edbb"], workbench: ["light", "#315be4"], guide: ["light", "#c14610"] };
+  const [theme, accent] = defaults[layout];
+  const title = "blobgres | Postgres for every customer";
+  const favicon = encodeURIComponent(markSvg(accent, accent));
+  const content = { index: topology, workbench, guide };
+  const css = [read("style.css"), read(layout + ".css")].join("\n");
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-layout="${layout}" data-theme="${theme}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>blobgres | ${claim}</title>
+<title>${title}</title>
 <meta name="description" content="${description}">
 <meta property="og:type" content="website">
-<meta property="og:title" content="blobgres | ${claim}">
+<meta property="og:title" content="${title}">
 <meta property="og:description" content="${description}">
-<link rel="icon" href="${favicon}">
-<script>${boot}</script>
+<link rel="icon" href="data:image/svg+xml,${favicon}">
 <style>
 /* DM Sans Latin, via Fontsource
-${license}*/
+${read("fonts/OFL.txt")}*/
 @font-face{font-family:"DM Sans";font-style:normal;font-weight:100 1000;font-display:swap;src:url(data:font/woff2;base64,${font}) format("woff2")}
-${css}</style>
+${css}
+</style>
+<script>${read("page.js")}${layout === "workbench" ? read("workbench.js") : ""}</script>
 </head>
 <body id="top">
-<header>
-  <nav class="shell" aria-label="Main">
-    <a class="brand" href="#top">${mark}blobgres</a>
-    <a class="section-link" href="#how-it-works">How it works</a>
-    <a class="section-link" href="#examples">Examples</a>
-    <a class="github" href="${repo}">${logo(icon.github)}GitHub${external}</a>
-    <button type="button" id="theme" aria-label="Switch color theme">${sun}${moon}</button>
-  </nav>
-</header>
-<main>
-  <section class="shell hero">
-    <div>
-      <h1>${subject} <span>${qualifier}</span></h1>
-      <p>${description}</p>
-      <div class="actions">
-        <a class="button primary" href="#examples">Get started${arrow}</a>
-        <a class="button" href="${repo}#readme">${book}Read docs</a>
-      </div>
-    </div>
-    ${overview}
-  </section>
-
-  <section id="how-it-works" class="walkthrough" aria-labelledby="how-title">
-    <div class="shell">
-      <div class="section-head">
-        <h2 id="how-title">How it works</h2>
-        <div class="switch" role="radiogroup" aria-label="Choose an example">
-          ${flows.map(({ id, label }, i) => `<label><input type="radio" name="flow" value="${id}" aria-controls="${id}"${i === 0 ? " checked" : ""}><span>${label}</span></label>`).join("\n          ")}
-        </div>
-      </div>
-      ${flows.map(({ id, label, steps }) => `<ol class="steps" id="${id}" aria-label="${label}">
-        ${steps.map(([image, heading, text]) => `<li>
-          ${picture(image)}
-          <h3>${heading}</h3>
-          <p>${text}</p>
-        </li>`).join("\n        ")}
-      </ol>`).join("\n      ")}
-    </div>
-  </section>
-
-  <section id="examples" class="shell examples" aria-labelledby="start-title">
-    <div>
-      <h2 id="start-title">Get started</h2>
-      <p>Try blobgres on your computer or run it on Cloudflare or AWS.</p>
-      <a href="${repo}#setup">Setup guide${external}</a>
-      <a href="${repo}#limits-and-caveats">Current limits${external}</a>
-    </div>
-    <div>
-      ${examples.map(({ title, note, code }, i) => `<details name="example"${!i ? " open" : ""}>
-        <summary>${title}${plus}</summary>
-        <p>${note}</p>
-        <pre tabindex="0" aria-label="${title} example"><code>${esc(code)}</code></pre>
-      </details>`).join("\n      ")}
-    </div>
-  </section>
-</main>
-<footer>
-  <div class="shell">
-    <span>${mark}blobgres v${pkg.version}</span>
-    <span>By <a href="https://x.com/linesofcode">linesofcode</a> · Built with <a href="https://pglite.dev">PGlite</a></span>
-    <div>${links.map(l => `<a href="${l.href}" aria-label="${l.label}">${logo(l.icon)}</a>`).join("")}</div>
-  </div>
-</footer>
+${content[layout]()}
+<footer><div class="wrap">
+  <span>Built by <a href="https://x.com/linesofcode">linesofcode</a> with <a href="https://pglite.dev">PGlite</a></span>
+  ${links.map(l => `<a href="${l.href}" aria-label="${l.label}">${logo(l.icon)}</a>`).join("")}
+</div></footer>
 </body>
 </html>
 `;
 }
 
 if (import.meta.main) {
-  writeFileSync(join(import.meta.dir, "index.html"), render());
-  console.log("wrote site/index.html");
+  for (const layout of layouts) {
+    writeFileSync(join(import.meta.dir, layout + ".html"), render(layout));
+    console.log("wrote site/" + layout + ".html");
+  }
 }

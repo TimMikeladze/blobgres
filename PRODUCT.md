@@ -16,4 +16,4 @@ An app sends a customer ID with a request. blobgres opens that customer's Postgr
 
 ## Constraints
 
-The landing page is a single file that works offline. Use plain language for the customer flows. Keep setup instructions and limits in the README.
+Each layout works offline. Developers should be able to see how a request works and copy the code without first reading about storage internals. Keep the full setup instructions and limits in the README.

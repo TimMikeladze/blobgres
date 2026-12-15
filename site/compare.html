@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Compare blobgres landing pages</title>
+<style>
+  * { box-sizing: border-box; }
+  body { background: #eff1f4; color: #181c24; font: 14px/1.4 system-ui, sans-serif; margin: 0 auto; padding: 0 2.4vw 2rem; max-width: 1900px; }
+  header, h2, .options { display: flex; justify-content: space-between; align-items: center; }
+  header { padding: 24px 0; border-bottom: 1px solid #d4d8df; }
+  h1 { margin: 0; font-size: 20px; letter-spacing: -.04em; }
+  h1 span { font-weight: 450; color: #626b7e; margin-left: 10px; }
+  .options { background: #e1e5eb; padding: 4px; border-radius: 8px; }
+  button { font: 550 13px system-ui, sans-serif; border: 0; background: none; color: #485367; padding: 8px 14px; border-radius: 5px; cursor: pointer; }
+  button[aria-pressed=true] { background: white; color: #151821; }
+  main { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1.7vw; }
+  a { display: block; min-width: 0; color: inherit; text-decoration: none; }
+  h2 { font-size: 17px; margin: 21px 0 12px; letter-spacing: -.02em; font-weight: 600; }
+  h2 span { color: #465164; font-size: 13px; font-weight: 500; display: flex; gap: 8px; align-items: center; }
+  .screen { position: relative; overflow: hidden; border: 1px solid #cfd4db; border-radius: 8px; margin: auto; background: white; aspect-ratio: 1280/1180; }
+  .mobile .screen { max-width: 390px; aspect-ratio: 390/844; }
+  a:hover h2 span { color: #1644bc; }
+  a:hover .screen { border-color: #1644bc; }
+  iframe { position: absolute; inset: 0; border: 0; pointer-events: none; transform-origin: left top; display: block; }
+  @media(max-width: 900px) {
+    main { grid-template-columns: minmax(0,1fr); }
+    body { max-width: 690px; padding-inline: 16px; }
+    header { padding-block: 16px; }
+    h1 span { display: none; }
+    button { padding-inline: 11px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>blobgres <span>Landing pages</span></h1>
+  <div class="options" role="group" aria-label="Preview size">
+    <button aria-pressed="true">Desktop</button>
+    <button aria-pressed="false">Mobile</button>
+  </div>
+</header>
+<main>
+  <a href="index.html"><h2>Overview</h2></a>
+  <a href="workbench.html"><h2>Interactive example</h2></a>
+  <a href="guide.html"><h2>Developer guide</h2></a>
+</main>
+<script>
+  const buttons = document.querySelectorAll("button");
+  const resize = new ResizeObserver(entries => {
+    const width = document.body.classList.contains("mobile") ? 390 : 1280;
+    for (const {target, contentRect} of entries) {
+      const scale = contentRect.width / width;
+      const frame = target.firstChild;
+      frame.width = width;
+      frame.height = Math.ceil(contentRect.height / scale);
+      frame.style.transform = "scale(" + scale + ")";
+    }
+  });
+  for (const link of document.querySelectorAll("main a")) {
+    const frame = document.createElement("iframe");
+    frame.title = link.textContent;
+    frame.src = link.href;
+    frame.tabIndex = -1;
+    frame.inert = true;
+    const screen = document.createElement("div");
+    screen.className = "screen";
+    screen.append(frame);
+    link.append(screen);
+    link.querySelector("h2").insertAdjacentHTML("beforeend", '<span>Open <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 13 13 3M3 3h10v10"/></svg></span>');
+    resize.observe(screen);
+  }
+  for (const button of buttons) button.onclick = () => {
+    buttons.forEach(b => b.setAttribute("aria-pressed", String(b === button)));
+    document.body.classList.toggle("mobile", button === buttons[1]);
+  };
+</script>
+</body>
+</html>

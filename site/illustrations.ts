@@ -1,106 +1,69 @@
-// One drawing unit is one pixel on the illustration grid.
-const disk = `<path fill="var(--rim)" d="M12 0h16v1h5v1h3v1h2v2h2v8h-1v2h-1v1h1v1h1v7h-1v2h-1v1h1v1h1v7h-1v2h-2v1h-2v1h-4v1h-5v1H14v-1H9v-1H5v-1H3v-1H1v-2H0v-7h1v-1h1v-1H1v-2H0v-7h1v-1h1v-1H1v-2H0V5h2V3h2V2h3V1h5Z"/>
-  ${[22, 11, 0].map(y => `<g transform="translate(0 ${y})">
-    <path fill="var(--shade)" d="M2 7h36v6h-2v1h-2v1h-3v1h-5v1H14v-1H9v-1H6v-1H4v-1H2Z"/>
-    <path fill="var(--color)" d="M2 7h29v7h-4v1H13v-1H8v-1H5v-1H2Z"/>
-    <path fill="var(--lit)" d="M3 8h4v5H5v-1H3Zm6 2h2v4H9Z"/>
-    <path fill="var(--rim)" d="M2 6h36v2h-2v1h-3v1h-4v1h-6v1h-6v-1h-6v-1H7V9H4V8H2Z"/>
-    <path fill="var(--white)" d="M29 12h2v2h-2Zm4-1h2v2h-2Z"/>
-  </g>`).join("")}
-  <path fill="var(--lit)" d="M13 2h14v1h6v1h3v1h2v1h-3v1h-3v1h-4v1h-5v1h-6V9h-5V8H8V7H5V6H2V5h2V4h3V3h6Z"/>
-  <path fill="var(--white)" d="M7 5h3V4h6v1h-5v1H7Zm11-1h3v1h-3Z"/>
-  <path fill="var(--color)" d="M22 8h5V7h4V6h3V5h2v1h-1v1h-3v1h-4v1h-6Z"/>`;
+// Project a square database layer onto the same grid as the connection paths.
+const face = "M0 -71 148 0 0 71 -148 0Z";
+const sides = "M-148 0 0 71 148 0v16L0 87 -148 16Z";
 
-const cloud = `<path fill="var(--cloud-edge)" d="M17 0h10v1h3v2h2v3h2v3h4v2h2v2h2v6h-2v2H2v-2H0v-6h2v-2h2V9h4V6h3V5h2V3h2V1h2Z"/>
-  <path fill="var(--cloud-shadow)" d="M17 2h11v2h2v3h2v4h5v2h2v1h1v4h-2v1H4v-1H2v-4h2v-2h2v-1h4V8h4V6h1V4h2Z"/>
-  <path fill="var(--cloud)" d="M17 2h10v2h2v4h1v4h5v2h2v2h-6v1H2v-3h2v-2h2v-1h4V8h4V6h1V4h2Z"/>`;
-
-const cursor = `<path fill="var(--rim)" d="M0 0h3v2h3v2h3v2h3v2h3v2h3v3h-6v2h1v2h1v2h1v2h-2v1h-2v1H8v-2H7v-2H6v-2H5v-1H4v2H2v2H0Z"/>
-  <path fill="var(--white)" d="M2 3h1v1h3v2h3v2h3v2h3v1H9v2h1v2h1v2h1v2h1v1h-2v1h-1v-1H9v-2H8v-2H7v-2H4v1H3v1H2Z"/>`;
-
-const windowFrame = `<path fill="var(--rim)" d="M4 0h68v2h2v2h2v32h-2v2h-2v2H4v-2H2v-2H0V4h2V2h2Z"/>
-  <path fill="var(--white)" d="M2 11h72v24h-2v2h-2v1H6v-1H4v-2H2Z"/>
-  <path fill="#dce5ff" d="M2 32h2v2h2v1h64v-2h2V11h2v24h-2v2h-2v1H6v-1H4v-2H2Z"/>
-  <path fill="#4165ff" d="M2 9V4h2V2h68v2h2v5Z"/>
-  <path fill="#90acff" d="M4 2h68v1H4Z"/>
-  <path fill="#fff" d="M5 4h3v3H5Zm6 0h3v3h-3Zm6 0h3v3h-3Z"/>`;
-
-const star = (x: number, y: number, size: number, color: string) =>
-  `<path transform="translate(${x} ${y}) scale(${size})" fill="${color}" d="M-1-5h2v3h1v1h3v2H2v1H1v3h-2V2h-1V1h-3v-2h3v-1h1Z"/>`;
-
-const customers = [
-  { name: "Acme", x: 40, color: "blue" },
-  { name: "Orbit", x: 108, color: "mint" },
-  { name: "Bloom", x: 176, color: "gold" },
-];
-
-export const overview = `<svg class="overview" viewBox="0 0 216 156" role="img" aria-label="One app connects to a separate database for each example customer. The examples are Acme, Orbit and Bloom.">
-  <defs>
-    <pattern id="dots" width="6" height="6" patternUnits="userSpaceOnUse">
-      <circle cx="3" cy="3" r=".34" fill="var(--dot)"/>
-    </pattern>
-    <radialGradient id="fade"><stop offset="46%" stop-color="white"/><stop offset="100%" stop-color="white" stop-opacity="0"/></radialGradient>
-    <mask id="sky"><ellipse cx="108" cy="78" rx="125" ry="98" fill="url(#fade)"/></mask>
-  </defs>
-  <path fill="url(#dots)" mask="url(#sky)" d="M0 0h216v156H0Z"/>
-  <g fill="none" stroke="var(--line)" stroke-width="1.3" stroke-dasharray="3.8 2.4">
-    <path id="left-route" d="M108 52V70H46q-6 0-6 6v11"/>
-    <path id="right-route" d="M108 52V70h62q6 0 6 6v11"/>
-    <path id="center-route" d="M108 52v35"/>
-  </g>
-  <g shape-rendering="crispEdges">
-    <g transform="translate(4 34) scale(.91)">${cloud}</g>
-    <g transform="translate(171 19) scale(.78)">${cloud}</g>
-    ${star(55, 21, .94, "var(--line)")}${star(25, 72, .55, "var(--line)")}
-    ${star(164, 50, 1, "#ffb128")}${star(192, 66, .56, "var(--line)")}
-    ${star(76, 111, .76, "#ffb128")}${star(143, 128, .54, "var(--line)")}
-    <path fill="var(--line)" d="M105 67h6v6h-6Z"/>
-    <g transform="translate(70 11)">
-      <path fill="var(--shadow)" d="M5 5h75v35h-2v2h-2v2H7v-2H5Z"/>
-      ${windowFrame}
-      <text x="38" y="27" fill="#101936" font-size="8.5">Your app</text>
-      <g transform="translate(65 27)">${cursor}</g>
+function layer(name: string, y: number, i: number) {
+  const active = i === 0;
+  const contacts = Array.from({ length: 50 }, (_, n) => {
+    const x = 3 + 2.9 * n;
+    return `M${x} ${(71 - x * 71 / 148).toFixed(1)}v16`;
+  }).join("");
+  return `<g transform="translate(262 ${y})" class="layer${active ? " active" : ""}">
+    <path d="${sides}" fill="var(--slab)"/>
+    <path d="M0 71 148 0v16L0 87Z" fill="url(#edge)"/>
+    <path d="M-148 0 0 71v16L-148 16Z" fill="url(#rim)"/>
+    <g opacity=".46" stroke-width=".8">
+      <path d="${contacts}"/><path d="${contacts}" transform="scale(-1 1)"/>
     </g>
-    ${customers.map(({ name, x, color }) => `<g transform="translate(${x} 91)" class="${color}">
-      <path fill="var(--line)" d="M-5-9h2v2h2v2h2v-2h2v-2h2v3H3v2H1v2h-2v-2h-2v-2h-2Z"/>
-      <path fill="var(--shadow)" d="M-18 38h36v2h4v2h-5v1h-6v1h-22v-1h-6v-1h-5v-2h4Z"/>
-      <g transform="translate(-20 2)">${disk}</g>
-      <text y="55" font-size="7.5" fill="var(--ink)">${name}</text>
-    </g>`).join("")}
-  </g>
-  ${["left", "center", "right"].map((route, i) => {
-    const timing = `begin="${0.4 + i * 1.25}s" dur="${i === 1 ? 0.65 : 1.1}s"`;
-    return `<rect width="4" height="4" x="-2" y="-2" fill="var(--line)" class="delivery" opacity="0">
-    <set attributeName="opacity" to="1" ${timing}/>
-    <animateMotion ${timing}><mpath href="#${route}-route"/></animateMotion>
-  </rect>`;
-  }).join("")}
-</svg>`;
-
-const receipt = `<path fill="var(--rim)" d="M0 0h32v40h-4v-2h-4v2h-6v-2h-4v2H8v-2H4v2H0Z"/>
-  <path fill="#dce5ff" d="M2 2h28v35h-1v-1h-6v1h-4v-1h-6v1H9v-1H3v1H2Z"/>
-  <path fill="#fff" d="M2 2h24v31H2Z"/>
-  <path fill="#4466fc" d="M6 7h12v4H6Zm0 9h20v2H6Zm0 5h20v2H6Zm0 7h11v2H6Z"/>`;
-const check = `<path fill="var(--rim)" d="M4 0h14v2h2v2h2v14h-2v2h-2v2H4v-2H2v-2H0V4h2V2h2Z"/>
-  <path fill="#5ce6b9" d="M5 2h12v2h2v2h1v10h-1v2h-2v2H5v-2H3v-2H2V6h1V4h2Z"/>
-  <path fill="var(--rim)" d="M4 10h3v2h2v1h1v-2h2V9h2V7h2V6h2v4h-2v2h-2v2h-2v2h-2v1H8v-2H6v-2H4Z"/>`;
-
-const drawings = {
-  order: `<g transform="translate(10 4)">${receipt}</g><g transform="translate(33 23) scale(.95)">${cursor}</g>`,
-  database: `<g class="blue" transform="translate(7 4)">${disk}</g>`,
-  backup: `<g transform="translate(2 9) scale(1.2)">${cloud}</g><g transform="translate(30 24)">${check}</g>`,
-  saved: `<g transform="translate(9 4)">${receipt}</g><g transform="translate(29 24)">${check}</g>`,
-  history: `<g transform="translate(2 9) scale(1.2)">${cloud}</g>
-    <path fill="var(--rim)" d="M27 22h16v2h3v3h2v14h-2v3h-3v2H27v-2h-3v-3h-2V27h2v-3h3Z"/>
-    <path fill="#ffce57" d="M28 24h14v2h2v3h2v10h-2v3h-2v2H28v-2h-2v-3h-2V29h2v-3h2Z"/>
-    <path fill="var(--rim)" d="M34 27h3v7h5v3h-8Z"/>`,
-  copy: `<g class="blue">
-    <g transform="translate(1 1) scale(.84)">${disk}</g>
-    <g transform="translate(19 14) scale(.84)">${disk}</g>
-  </g>`,
-  test: `<g transform="translate(2 10) scale(.63)">${windowFrame}</g><g transform="translate(30 24)">${check}</g>`,
-};
-
-export function picture(name: keyof typeof drawings) {
-  return `<svg viewBox="0 0 54 50" aria-hidden="true" shape-rendering="crispEdges">${drawings[name]}</svg>`;
+    <path d="${face}" fill="var(--slab)"/>
+    <path d="${face}" fill="url(#surface)"/>
+    <path d="${face}" fill="url(#cells)" opacity=".62"/>
+    <path d="${face}" transform="scale(.94)" opacity=".5" fill="none"/>
+    <path d="M-134 12l46 22m5 2 4 2m5 2 4 2" stroke-width="2.5" stroke="var(--accent)"/>
+    <path d="M73 37v18l36-17V20Z" stroke="none" fill="var(--slab)"/>
+    <path d="M78 44l25-12" stroke="var(--accent)" stroke-width="3"/>
+    <path d="M111 19l63-30h28" fill="none" stroke="var(--muted)"/>
+    <circle cx="111" cy="19" r="2.7" fill="var(--accent)" stroke="none"/>
+    <text x="212" y="-7" stroke="none" fill="var(--ink)">${name}</text>
+  </g>`;
 }
+
+export const overview = `<svg class="topology" role="img" aria-label="Three example customers, acme, orbit and northwind, each have their own Postgres database." viewBox="0 0 580 370">
+  <defs>
+    <pattern id="layout" width="48" height="23.03" patternUnits="userSpaceOnUse">
+      <path fill="none" stroke="var(--trace)" stroke-width=".65" d="M0 0 48 23.03M0 23.03 48 0"/>
+    </pattern>
+    <pattern id="cells" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="matrix(1 .48 -1 .48 0 0)">
+      <path d="M0 .4h14M.4 0v14" fill="none" stroke="var(--wire)" stroke-width=".5"/>
+      <circle cx="1" cy="1" r="1.3" fill="var(--wire)"/>
+    </pattern>
+    <radialGradient id="vignette"><stop offset=".38" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+    <mask id="fade"><rect width="580" height="370" fill="url(#vignette)"/></mask>
+    <linearGradient id="edge"><stop stop-color="var(--wire)" stop-opacity=".7"/><stop offset=".5" stop-color="var(--wire)" stop-opacity=".12"/><stop offset="1" stop-color="var(--wire)" stop-opacity=".45"/></linearGradient>
+    <linearGradient id="rim"><stop stop-color="var(--wire)" stop-opacity=".5"/><stop offset=".65" stop-color="var(--wire)" stop-opacity=".08"/><stop offset="1" stop-color="var(--wire)" stop-opacity=".38"/></linearGradient>
+    <linearGradient id="surface" x1="0" y1="0" x2=".75" y2="1"><stop stop-color="var(--wire)" stop-opacity=".48"/><stop offset=".55" stop-color="var(--wire)" stop-opacity=".03"/><stop offset="1" stop-color="var(--wire)" stop-opacity=".23"/></linearGradient>
+  </defs>
+  <g mask="url(#fade)">
+    <rect width="580" height="370" fill="url(#layout)"/>
+    <g stroke="var(--wire)" stroke-width=".9" fill="none" opacity=".7">
+      <path d="M-10 122l103 49v29l60 29 M6 56l114 55v17l65 31 M3 92l75 36v15l69 33 M-5 331l83-40v-20l86-41 M69 380l110-53h26l50-24 M295 362l87-42v-14l55-26h36l83-40 M327 340l75-36v-5l60-29h43l89-43 M254 94l110-53h45l69-33 M328 96l78-37h21l66-32 M352 102l67-32h43l118-57"/>
+    </g>
+    <g stroke="var(--accent)" stroke-width="1.1" fill="none">
+      <path id="path-in" d="M-5 248l91-44v-58l68-33 M-5 232l74-36v-34l-69-33"/>
+      <path id="path-out" d="M321 250l90 43h23l156 75 M347 226l103 49h29l65 31"/>
+      <path d="M260 111l172-83h41l66-32"/>
+      <g fill="var(--accent)">
+        <circle cx="86" cy="204" r="2.8"/><circle cx="69" cy="162" r="2"/><circle cx="434" cy="293" r="2.6"/><circle cx="432" cy="28" r="2.4"/>
+      </g>
+    </g>
+  </g>
+  <g stroke="var(--wire)" stroke-linejoin="round">
+    ${layer("northwind", 240, 2)}
+    ${layer("orbit", 166, 1)}
+    ${layer("acme", 92, 0)}
+    <g transform="translate(262 92) matrix(1 .48 -1 .48 0 0)" fill="var(--accent)" stroke="none">
+      <path d="M-28-28h25v25h-25ZM3-28h25v25H3ZM-28 3h25v25h-25Z"/>
+      <path d="M3 3h25v25H3Z" opacity=".48"/>
+    </g>
+  </g>
+</svg>`;
