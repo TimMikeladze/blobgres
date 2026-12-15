@@ -9,17 +9,17 @@ The previous interactive example and comparison stay in `site/` for design revie
 
 ## Copy
 
-The hero says what blobgres is: serverless Postgres on object storage. The pitch names WASM, S3, R2 and Tigris, and the idle cost on Cloudflare. The strip under it lists the database, storage, pgvector version, deploy targets and the smallest host price from the README. Take every number from the README; don't quote `COSTS.md` redesign figures.
+The hero says what blobgres is: serverless Postgres on object storage. The pitch names WASM, S3, R2 and Tigris, and the idle cost on Cloudflare. Don't describe it as a database per customer. The strip under it lists the database, storage, pgvector version, deploy targets and the smallest host price from the README. Take every number from the README; don't quote `COSTS.md` redesign figures.
 
-How it works covers querying a customer, vector search, backups, forks and recovery. Each task body is also the intro of its section in `guide.html`.
+How it works covers opening a database, vector search, backups, forks and recovery. Each task body is also the intro of its section in `guide.html`.
 
 ## Hero diagram
 
-Show a request from the app to Acme, with the other customers on separate paths. Let readers switch deployments without leaving the page. Match the Worker, host and router implementations and their deployment settings.
+Show a request from the app to the acme database, with the other databases on separate paths. Let readers switch deployments without leaving the page. Match the Worker, host and router implementations and their deployment settings.
 
-- Cloudflare routes through a Worker to one Durable Object per customer. Writes persist there before background backups to R2 or S3.
+- Cloudflare routes through a Worker to one Durable Object per database. Writes persist there before background backups to R2 or S3.
 - AWS on EC2 or Fargate runs separate databases on one host. S3 records commits and stores snapshots.
-- AWS with MicroVMs uses a router and one VM per customer. Show the S3 owner registry, S3 Express journal and S3 snapshots.
+- AWS with MicroVMs uses a router and one VM per database. Show the S3 owner registry, S3 Express journal and S3 snapshots.
 - Fly.io runs separate databases on a single Machine with a volume. Tigris records commits and stores snapshots.
 
 ## Checks

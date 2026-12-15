@@ -41,7 +41,7 @@ export const pages = ["index", "guide"] as const;
 export const layouts = [...pages, "workbench"] as const;
 type Layout = typeof layouts[number];
 
-const description = "Serverless Postgres on object storage. Each customer gets a Postgres 19 database compiled to WASM, backed by S3, R2 or Tigris.";
+const description = "Serverless Postgres on object storage. Postgres 19 compiled to WASM, with its data in S3, R2 or Tigris.";
 const docker = snippet("docker compose up --build").split("#")[0].trim();
 const request = snippet(`-d '{"sql":"select 1 as one"}'`).split("\n#")[0]
   .replace("localhost:8787", "localhost:8080")
@@ -57,8 +57,8 @@ const client = createClient({
 
 const tasks = [
   {
-    id: "query", symbol: "database", label: "Query a customer",
-    body: "Send a customer ID with each query. The first request creates that customer’s database. An idle one boots again in one to two seconds.",
+    id: "query", symbol: "database", label: "Open a database",
+    body: "Name the database in each query. The first request creates it. An idle database boots again in one to two seconds.",
     code: `${connect}
 
 const db = client.tenant("acme");
@@ -114,8 +114,8 @@ if (versions.length) {
 
 const recipes = [
   { id: "local", label: "Run locally", symbol: "terminal", note: "Run it from the repository root. It starts the API on port 8080 and RustFS as the bucket.", code: docker, file: "Shell" },
-  { id: "request", label: "Send a query", symbol: "code", note: "In another terminal, query Acme’s database. The first request creates it.", code: request, file: "curl" },
-  { id: "drizzle", label: "Use Drizzle", symbol: "file", note: "Apply your Drizzle migrations to Acme, then read with your schema. Set the server URL and token in your environment.", code: drizzle, file: "app.ts" },
+  { id: "request", label: "Send a query", symbol: "code", note: "In another terminal, query the acme database. The first request creates it.", code: request, file: "curl" },
+  { id: "drizzle", label: "Use Drizzle", symbol: "file", note: "Apply your Drizzle migrations to the acme database, then read with your schema. Set the server URL and token in your environment.", code: drizzle, file: "app.ts" },
   { id: "history", label: "Choose a saved version", symbol: "branch", note: "Fork the current database, or a version from its history. This example needs at least four saved versions.", code: fork, file: "preview.ts" },
   { id: "deploy", label: "Deploy to Cloudflare", symbol: "cloud", note: "Needs Workers Paid, since the bundle is about 7.3MB gzipped. The first deploy prints the access token once.", code: snippet("bun run deploy"), file: "Shell" },
 ] as const;
@@ -170,7 +170,7 @@ function topology() {
     <section class="hero frame">
       <div class="pitch">
         <h1>Serverless<br>Postgres on<br>object storage<span>.</span></h1>
-        <p>One Postgres database per customer, compiled to WASM and backed by S3, R2 or Tigris. On Cloudflare, an idle database costs only its storage.</p>
+        <p>Postgres 19 compiled to WASM, with its data in S3, R2 or Tigris. Create as many databases as you need. On Cloudflare, an idle database costs only its storage.</p>
         <div class="actions">${cta}<a class="secondary" href="./guide.html">${glyph("book")}Read docs</a></div>
       </div>
       ${overview}
@@ -201,7 +201,7 @@ function workbench() {
   return `${header("Example")}
   <main class="wrap">
     <section class="intro">
-      <div><h1>One Postgres database per customer.</h1>
+      <div><h1>Serverless Postgres on object storage.</h1>
         <p>Test changes on a copy. With S3 or R2 connected, blobgres backs up new data after a few seconds.</p></div>
       ${cta}
     </section>
@@ -270,7 +270,7 @@ function guide() {
     </nav>
     <article>
       <div class="manual-title">
-        <h1>Postgres per customer</h1><p>${description}</p>
+        <h1>Serverless Postgres</h1><p>${description}</p>
         <a href="#local">Run locally${glyph("down")}</a>
         <a href="#deploy">Deploy to Cloudflare${glyph("down")}</a>
       </div>
@@ -280,7 +280,7 @@ function guide() {
       <section id="limits">
         <h2>Current limits</h2>
         <ul>
-          <li>Each customer’s database handles one write at a time.</li>
+          <li>Each database handles one write at a time.</li>
           <li>Cloudflare backs up changes after a few seconds. The default EC2, Fargate and Fly.io setups log each write and save snapshots every five minutes.</li>
           <li>The Lambda MicroVM deployment is experimental. It hasn’t been tested on AWS yet.</li>
           <li>You can recover versions back to the last full backup.</li>

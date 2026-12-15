@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>blobgres | Serverless Postgres on object storage</title>
-<meta name="description" content="Serverless Postgres on object storage. Each customer gets a Postgres 19 database compiled to WASM, backed by S3, R2 or Tigris.">
+<meta name="description" content="Serverless Postgres on object storage. Postgres 19 compiled to WASM, with its data in S3, R2 or Tigris.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="blobgres | Serverless Postgres on object storage">
-<meta property="og:description" content="Serverless Postgres on object storage. Each customer gets a Postgres 19 database compiled to WASM, backed by S3, R2 or Tigris.">
+<meta property="og:description" content="Serverless Postgres on object storage. Postgres 19 compiled to WASM, with its data in S3, R2 or Tigris.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%236af3bd%22%2F%3E%3Crect%20x%3D%2213%22%20y%3D%222%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%236af3bd%22%2F%3E%3Crect%20x%3D%222%22%20y%3D%2213%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%236af3bd%22%2F%3E%3Crect%20x%3D%2213%22%20y%3D%2213%22%20width%3D%229%22%20height%3D%229%22%20rx%3D%221.5%22%20fill%3D%22%236af3bd%22%2F%3E%3C%2Fsvg%3E">
 <style>
 /* DM Sans Latin, via Fontsource
@@ -463,7 +463,7 @@ h1 span { color: var(--accent); }
     <section class="hero frame">
       <div class="pitch">
         <h1>Serverless<br>Postgres on<br>object storage<span>.</span></h1>
-        <p>One Postgres database per customer, compiled to WASM and backed by S3, R2 or Tigris. On Cloudflare, an idle database costs only its storage.</p>
+        <p>Postgres 19 compiled to WASM, with its data in S3, R2 or Tigris. Create as many databases as you need. On Cloudflare, an idle database costs only its storage.</p>
         <div class="actions"><a class="primary" href="#examples">Get started<svg viewBox="0 0 24 24" class="icon arrow" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a><a class="secondary" href="./guide.html"><svg viewBox="0 0 24 24" class="icon book" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14"/></svg>Read docs</a></div>
       </div>
       <figure class="topology">
@@ -539,7 +539,7 @@ h1 span { color: var(--accent); }
   </g>
 </defs>
     <rect mask="url(#fade)" width="600" height="360" fill="url(#layout)"/>
-    <g id="view-cloudflare" class="deployment" role="img" aria-label="Your app sends an HTTP request for Acme. A Cloudflare Worker checks access and routes it to Acme’s Durable Object. Each object runs Postgres and saves writes locally before replying. Backups go to R2 or S3 in the background." aria-hidden="false">
+    <g id="view-cloudflare" class="deployment" role="img" aria-label="Your app sends an HTTP request for the acme database. A Cloudflare Worker checks access and routes it to that database’s Durable Object. Each object runs Postgres and saves writes locally before replying. Backups go to R2 or S3 in the background." aria-hidden="false">
     <text x="370" y="22" class="heading">Durable Objects</text>
     <text x="370" y="41" class="detail">Postgres + local storage</text>
     <path class="route" d="M108 190H142"/>
@@ -573,7 +573,7 @@ h1 span { color: var(--accent); }
     <text y="58">R2 or S3</text>
     <text y="78" class="detail">Backups</text>
   </g>
-  </g><g id="view-aws" class="deployment" role="img" aria-label="Your app connects over HTTP to one Bun host on EC2 or Fargate. The host runs a separate Postgres database for each customer. It logs writes to S3 before replying and saves snapshots in the background." aria-hidden="true"><rect class="host" x="123" width="320" y="17" height="335" rx="12"/>
+  </g><g id="view-aws" class="deployment" role="img" aria-label="Your app connects over HTTP to one Bun host on EC2 or Fargate. The host runs each Postgres database separately. It logs writes to S3 before replying and saves snapshots in the background." aria-hidden="true"><rect class="host" x="123" width="320" y="17" height="335" rx="12"/>
     <text x="285" y="22" class="heading">One EC2 instance or Fargate task</text>
     <text x="285" y="41" class="detail">Separate Postgres databases</text>
     <path class="route" d="M108 190H142"/>
@@ -609,7 +609,7 @@ h1 span { color: var(--accent); }
     <text y="78" class="detail">Write log</text>
   </g>
     <text x="540" y="286" class="detail extra">+ snapshots</text>
-  </g><g id="view-microvm" class="deployment" role="img" aria-label="A router looks up Acme’s host in the S3 registry and starts a Lambda MicroVM if needed. Each customer has their own Postgres VM. It logs writes to S3 Express before replying and saves snapshots to S3 in the background." aria-hidden="true">
+  </g><g id="view-microvm" class="deployment" role="img" aria-label="A router looks up the acme database’s host in the S3 registry and starts a Lambda MicroVM if needed. Each database runs in its own VM. It logs writes to S3 Express before replying and saves snapshots to S3 in the background." aria-hidden="true">
     <text x="370" y="22" class="heading">Lambda MicroVMs</text>
     <text x="370" y="41" class="detail">Postgres per VM</text>
     <path class="route" d="M108 190H142"/>
@@ -650,7 +650,7 @@ h1 span { color: var(--accent); }
       <path d="M203 144V99" class="lookup"/>
       <use href="#bucket" transform="translate(203 73) scale(.57)"/>
       <text x="203" y="24">S3 registry</text>
-  </g><g id="view-fly" class="deployment" role="img" aria-label="Your app connects over HTTP to one Fly Machine. Its Bun host keeps a separate Postgres database per customer on the volume. It logs writes to Tigris before replying and saves snapshots there in the background." aria-hidden="true"><rect class="host" x="123" width="320" y="17" height="335" rx="12"/>
+  </g><g id="view-fly" class="deployment" role="img" aria-label="Your app connects over HTTP to one Fly Machine. Its Bun host keeps each Postgres database separately on the volume. It logs writes to Tigris before replying and saves snapshots there in the background." aria-hidden="true"><rect class="host" x="123" width="320" y="17" height="335" rx="12"/>
     <text x="285" y="22" class="heading">One Fly Machine + volume</text>
     <text x="285" y="41" class="detail">Separate Postgres databases</text>
     <path class="route" d="M108 190H142"/>
@@ -700,7 +700,7 @@ h1 span { color: var(--accent); }
         <div class="choices" role="radiogroup" aria-label="Code examples">
           <label>
             <input type="radio" name="flow" value="query" aria-controls="query" checked>
-            <span><svg viewBox="0 0 24 24" class="icon database" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5c0 4-16 4-16 0s16-4 16 0Zm0 0v14c0 4-16 4-16 0V5m0 7c0 4 16 4 16 0"/></svg><strong>Query a customer</strong><svg viewBox="0 0 24 24" class="icon next" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><small>Send a customer ID with each query. The first request creates that customer’s database. An idle one boots again in one to two seconds.</small></span>
+            <span><svg viewBox="0 0 24 24" class="icon database" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5c0 4-16 4-16 0s16-4 16 0Zm0 0v14c0 4-16 4-16 0V5m0 7c0 4 16 4 16 0"/></svg><strong>Open a database</strong><svg viewBox="0 0 24 24" class="icon next" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><small>Name the database in each query. The first request creates it. An idle database boots again in one to two seconds.</small></span>
           </label>
 <label>
             <input type="radio" name="flow" value="vectors" aria-controls="vectors">
@@ -721,7 +721,7 @@ h1 span { color: var(--accent); }
         </div>
       </div>
       <div class="samples">
-        <div id="query" class="sample" aria-label="Query a customer"><div class="editor">
+        <div id="query" class="sample" aria-label="Open a database"><div class="editor">
     <div class="bar"><span class="ts">TS</span>query.ts<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
     <pre tabindex="0" aria-label="query.ts example"><code class="numbered"><span class="line"><span class="keyword">import</span> { createClient } <span class="keyword">from</span> <span class="string">"blobgres/client"</span>;</span>
 <span class="line"></span>
@@ -795,7 +795,7 @@ h1 span { color: var(--accent); }
       </details>
 <details>
         <summary>Send a query<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <p>In another terminal, query Acme’s database. The first request creates it.</p>
+        <p>In another terminal, query the acme database. The first request creates it.</p>
         <div class="editor">
     <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>curl<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
     <pre tabindex="0" aria-label="curl example"><code>curl -X POST localhost:8080/v1/tenants/acme/query \
@@ -806,7 +806,7 @@ h1 span { color: var(--accent); }
       </details>
 <details>
         <summary>Use Drizzle<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <p>Apply your Drizzle migrations to Acme, then read with your schema. Set the server URL and token in your environment.</p>
+        <p>Apply your Drizzle migrations to the acme database, then read with your schema. Set the server URL and token in your environment.</p>
         <div class="editor">
     <div class="bar"><span class="ts">TS</span>app.ts<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
     <pre tabindex="0" aria-label="app.ts example"><code class="numbered"><span class="line"><span class="keyword">import</span> { createClient } <span class="keyword">from</span> <span class="string">"blobgres/client"</span>;</span>
