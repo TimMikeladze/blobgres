@@ -162,10 +162,22 @@ export class TenantHost {
         slot.timer = null;
         slot.storage.db.close();
         this.slots.delete(tenant);
+        this.refitCaches();
       })();
       await slot.closing;
       slot.closing = null;
     }
+  }
+
+  /** BLOBGRES_MEMORY_MB is the process's budget: each open tenant gets an equal share. */
+  private memoryShareMB(): number | undefined {
+    const total = Number(this.env.BLOBGRES_MEMORY_MB);
+    return total > 0 ? Math.floor(total / Math.max(1, this.slots.size)) : undefined;
+  }
+
+  /** Shrink or grow every open tenant's chunk cache to its share after a tenant opens or closes. */
+  private refitCaches() {
+    for (const s of this.slots.values()) s.engine.refitCache();
   }
 
   private slot(tenant: string): Slot {
@@ -217,10 +229,12 @@ export class TenantHost {
             extensions: pickExtensions(this.env.BLOBGRES_EXTENSIONS),
           }),
         template: this.template,
+        memoryBudgetMB: () => this.memoryShareMB(),
       },
       this.env,
     );
     this.slots.set(tenant, slot);
+    this.refitCaches();
     return slot;
   }
 

@@ -37,6 +37,11 @@ export interface EngineHost {
    * and without a commit journal (template chunks aren't journaled).
    */
   template?: Uint8Array;
+  /**
+   * This tenant's current share of memory in MB, in place of BLOBGRES_MEMORY_MB. A host running
+   * many tenants in one process divides its budget by the tenants open (src/node/host.ts).
+   */
+  memoryBudgetMB?: () => number | undefined;
 }
 
 /** Settings, read from Worker vars or process environment variables. */
@@ -58,7 +63,8 @@ export interface EngineEnv {
    * the heap leaves (at least 16MB, at most BLOBGRES_CACHE_MB if that is set), re-checked after
    * every request: the heap grows during big sorts and index builds and never shrinks. A third
    * goes to shared_buffers unless BLOBGRES_POSTGRESQL_CONF sets it.
-   * Default 96 on Cloudflare (128MB per isolate), unset on the Bun host.
+   * Default 96 on Cloudflare (128MB per isolate). On the Bun host it is the whole process's
+   * budget, split evenly between the tenants open at the time.
    */
   BLOBGRES_MEMORY_MB?: string;
   /**
@@ -282,7 +288,7 @@ export class TenantEngine {
       if ((this.env.BLOBGRES_COMPRESSION ?? "zstd") === "zstd") codec = await createZstdCodec(1, this.host.zstdWasm);
       // With a memory budget the cache shrinks as the heap grows; dirty chunks can't be dropped, so
       // keep their share small.
-      const maxDirtyBytes = this.env.BLOBGRES_MEMORY_MB ? Math.min(cacheBytes / 2, 8 * MB) : cacheBytes / 2;
+      const maxDirtyBytes = this.budgetMB() ? Math.min(cacheBytes / 2, 8 * MB) : cacheBytes / 2;
       const fs = new DOStorageFS(storage, { cacheBytes, maxDirtyBytes, codec, onFlush: () => this.scheduleReplication() });
       const bound = fs.getMeta("tenant");
       if (bound && bound !== tenant) throw new Error(`this object holds tenant "${bound}", not "${tenant}"`);
@@ -576,21 +582,35 @@ export class TenantEngine {
     }
   }
 
-  /** shared_buffers set from BLOBGRES_MEMORY_MB (0 without a budget or when the conf sets it). */
+  private budgetMB(): number | undefined {
+    const mb = this.host.memoryBudgetMB ? this.host.memoryBudgetMB() : Number(this.env.BLOBGRES_MEMORY_MB);
+    return mb && mb > 0 ? mb : undefined;
+  }
+
+  /** shared_buffers set from the memory budget at boot (0 without a budget or when the conf sets it). */
   private sharedBuffersMB(): number {
-    if (!this.env.BLOBGRES_MEMORY_MB || /(^|,)\s*shared_buffers/.test(this.env.BLOBGRES_POSTGRESQL_CONF ?? "")) return 0;
-    return Math.floor(Number(this.env.BLOBGRES_MEMORY_MB) / 3);
+    const budget = this.budgetMB();
+    if (!budget || /(^|,)\s*shared_buffers/.test(this.env.BLOBGRES_POSTGRESQL_CONF ?? "")) return 0;
+    return Math.floor(budget / 3);
+  }
+
+  /** Resize the chunk cache to the current memory share (the host calls this when tenants open or close). */
+  refitCache() {
+    if (!this.fs || !this.budgetMB()) return;
+    if (this.pg) this.fitCache(this.pg);
+    else this.fs.setCacheBytes(this.cacheBudget(32 * MB + this.sharedBuffersMB() * MB));
   }
 
   /** Chunk cache size for a WASM heap of `heap` bytes. */
   private cacheBudget(heap: number): number {
     const cap = this.env.BLOBGRES_CACHE_MB ? Number(this.env.BLOBGRES_CACHE_MB) * MB : Infinity;
-    if (!this.env.BLOBGRES_MEMORY_MB) return Number.isFinite(cap) ? cap : 16 * MB;
-    return Math.min(cap, Math.max(16 * MB, Number(this.env.BLOBGRES_MEMORY_MB) * MB - heap));
+    const budget = this.budgetMB();
+    if (!budget) return Number.isFinite(cap) ? cap : 16 * MB;
+    return Math.min(cap, Math.max(16 * MB, budget * MB - heap));
   }
 
   private fitCache(pg: PGlite) {
-    if (!this.env.BLOBGRES_MEMORY_MB) return;
+    if (!this.budgetMB()) return;
     const heap = (pg as any)?.mod?.HEAPU8?.byteLength;
     if (!heap) return;
     const want = this.cacheBudget(heap);

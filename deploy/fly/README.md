@@ -63,6 +63,11 @@ usage a month once a card is on the account.
   first tenant's boot runs the Machine out of memory and the host stops answering. A tenant is closed
   after 60 s without requests (`BLOBGRES_TENANT_IDLE_MS`); one with changes not yet in a snapshot
   ships them first. Use `BLOBGRES_FLY_MEMORY=2048` for about 10.
+- `deploy:fly` sets `BLOBGRES_MEMORY_MB` to 60% of the Machine (614 on 1GB), shared by the tenants
+  open at once, for `shared_buffers` and chunk caches. With it, the hobby workload in
+  `docs/workloads.md` went from 53 to 231 req/s.
+- shared-cpu Machines run at a fraction of a core once their burst balance is spent: a long bulk load
+  (20k vector inserts) measured 95% steal. Use a performance Machine for sustained load.
 - The first request after a cold start waits for the Machine, Bun and the tenant's Postgres to boot.
   A resume from suspend skips most of that.
 - Tigris buckets are global; reads from another region can briefly be stale. The host only talks to

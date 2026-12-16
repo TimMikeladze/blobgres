@@ -20,6 +20,9 @@ region=${BLOBGRES_FLY_REGION:-iad}
 org=${BLOBGRES_FLY_ORG:-personal}
 memory=${BLOBGRES_FLY_MEMORY:-1024}   # 512 runs out of memory booting the first tenant
 volume_gb=${BLOBGRES_FLY_VOLUME_GB:-1}
+# Shared by the tenants open at once (shared_buffers plus chunk cache); the rest is Bun and Postgres's
+# own memory. 600 of 1024 held a 850MB database; two tenants at 600 each did not.
+memory_budget=${BLOBGRES_MEMORY_MB:-$((memory * 6 / 10))}
 
 log() { printf '\n== %s\n' "$*"; }
 
@@ -69,7 +72,7 @@ fi
 log "deploy"
 fly deploy . -a "$app" -c deploy/fly/fly.toml --dockerfile deploy/fly/Dockerfile \
   --primary-region "$region" --ha=false --vm-memory "$memory" \
-  -e S3_BUCKET="$app" -e S3_REGION=auto --yes
+  -e S3_BUCKET="$app" -e S3_REGION=auto -e BLOBGRES_MEMORY_MB="$memory_budget" --yes
 
 # fly deploy allocates no addresses when fly.toml has a raw TCP service: shared IPv4 (HTTP, free),
 # IPv6 (free, carries 5432), and a dedicated IPv4 only when asked for.

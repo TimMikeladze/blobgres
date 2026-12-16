@@ -125,7 +125,7 @@ Pick extensions at build time to trim the bundle:
 | `BLOBGRES_REPLICATION_DELAY_MS` | `2000` | Batch window before shipping. Each ship costs ~2–3 R2/S3 writes, so a tenant writing nonstop costs ~1–1.5 writes/s |
 | `BLOBGRES_REPLICATION_SLICE_MS` | `300` | Max time per replication alarm (queries wait while an alarm runs) |
 | `BLOBGRES_EXTENSIONS` | all bundled | Extensions to load at boot |
-| `BLOBGRES_MEMORY_MB` | `96` on Cloudflare | Memory for Postgres's WASM heap plus the chunk cache. A third goes to `shared_buffers` (unless `BLOBGRES_POSTGRESQL_CONF` sets it); the cache gets what the heap leaves, at least 16MB, re-checked after every request. Unset on the Bun host |
+| `BLOBGRES_MEMORY_MB` | `96` on Cloudflare, 60% of the Machine on Fly | Memory for Postgres's WASM heap plus the chunk cache. A third goes to `shared_buffers` (unless `BLOBGRES_POSTGRESQL_CONF` sets it); the cache gets what the heap leaves, at least 16MB, re-checked after every request. On the Bun host this is the whole process's budget, split evenly between the tenants open at the time; `shared_buffers` is fixed when a tenant boots, from its share then. Unset: 8MB of `shared_buffers` and a 16MB cache per tenant |
 | `BLOBGRES_CACHE_MB` | `16`, or from `BLOBGRES_MEMORY_MB` | Chunk cache. With a memory budget, the most the cache may take |
 | `BLOBGRES_COMPRESSION` | `zstd` | Chunk compression at rest: `zstd` or `none`. Safe to change any time; each chunk records its encoding |
 | `BLOBGRES_POSTGRESQL_CONF` | — | Extra `postgresql.conf` lines, comma-separated |
@@ -337,7 +337,7 @@ Plain SQL takes a JS array (or `Float32Array`) for a `vector` or `halfvec` param
 
 Size the index against memory. On Cloudflare the defaults are `maintenance_work_mem=16MB`,
 `shared_buffers=32MB` and a chunk cache of about 30MB (`BLOBGRES_MEMORY_MB=96`); on the Bun host
-`shared_buffers=8MB` and a 16MB cache. The measurements below used the Bun host's defaults. Two things
+`shared_buffers=8MB` and a 16MB cache unless `BLOBGRES_MEMORY_MB` is set (`deploy:fly` sets it). The measurements below used the Bun host's defaults. Two things
 happen when a tenant outgrows them:
 
 - **Index builds.** An HNSW graph that doesn't fit `maintenance_work_mem` is built on disk: 20,000 rows
@@ -591,7 +591,7 @@ bun test test/vector.test.ts                                               # pgv
 bun test test/pgwire.test.ts                                               # psql/pg wire protocol, Kysely over HTTP and pgwire
 bun test test/pgwire-transports.test.ts                                    # TLS, WebSocket, pgwire-proxy, router relay, limits
 bun test test/template.test.ts                                             # new databases from the template: no initdb, replicate, restore
-bun test test/memory-budget.test.ts                                        # BLOBGRES_MEMORY_MB: shared_buffers share, cache sized from the heap
+bun test test/memory-budget.test.ts                                        # BLOBGRES_MEMORY_MB: shared_buffers share, cache sized from the heap, split between tenants
 moto_server -p 5055 & bun test test/aws-local.test.ts                     # router + host processes + S3: kill -9, takeover, idle
 npm run dev & bun test test/e2e-client.test.ts                            # full stack in workerd (skips if not running)
 bun test test/site.test.ts                                                 # landing page, deployment diagrams and local guide

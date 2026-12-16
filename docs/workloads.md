@@ -84,6 +84,35 @@ keys in one request, passed 30s and reset; the script now sends one statement pe
 `--finish-seed` resumes after the load. During the index builds the WASM heap grew from 66MB to 95MB and
 the chunk cache shrank from 29MB to 16MB to stay inside the budget.
 
+## Fly.io (Dec 2026)
+
+`bun run deploy:fly` defaults: one shared-cpu-1x Machine with 1GB in `sjc`, commits journaled to Tigris.
+
+Hobby:
+
+| Run | `BLOBGRES_MEMORY_MB` | req/s | server p50 | p95 | p99 |
+|---|---|---|---|---|---|
+| open loop, 5/s | unset | 5 | 2.1ms | 85ms | 136ms |
+| closed, c=16 | unset | 69 | 84ms | 215ms | 300ms |
+| closed, c=64 | unset | 53 | 372ms | 2,075ms | 2,733ms |
+| open loop, 5/s | 600 | 5 | 1.2ms | 82ms | 191ms |
+| closed, c=16 | 600 | 77 | 70ms | 174ms | 212ms |
+| closed, c=64 | 600 | 231 | 130ms | 207ms | 273ms |
+
+No errors. Reads take 1–3ms in the process; a write waits ~80ms for its journal append to Tigris, and a
+read that arrives while an append is in flight waits for it too (it may have seen that write). With
+the budget the chunk cache holds the whole database: 648 chunk reads in a run instead of 12,560.
+
+Medium did not finish on Fly:
+
+- With `BLOBGRES_MEMORY_MB=600` per tenant, opening a second tenant ran the 1GB Machine out of memory
+  (`Out of memory: Killed process (bun)`, anon-rss 885MB). The budget is now the host's, split between
+  open tenants, and `deploy:fly` sets it to 60% of the Machine.
+- The load ran into Fly's shared-CPU quota. Users, posts and comments took 1s, 10s and 33s, then the
+  vector inserts slowed to ~110s per 1,000 (Cloudflare: ~15s). `/proc/stat` over 10s showed 95%
+  steal: the Machine was getting ~9% of a core once its burst balance ran out. I stopped at 14k of
+  20k vectors. A sustained load like this needs a performance Machine; I haven't measured one.
+
 ## What changed
 
 | | Before | After |
@@ -124,3 +153,5 @@ the chunk cache shrank from 29MB to 16MB to stay inside the budget.
 - [x] Medium on Cloudflare: loads within the 30s limit, sustains 50 req/s
 - [ ] Medium p95 under 100ms: needs more memory than a Durable Object has, or a smaller working set
 - [x] Results and limits in README
+- [x] Hobby on Fly, with and without a memory budget
+- [ ] Medium on Fly: rerun on a performance-1x Machine
