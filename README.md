@@ -42,6 +42,10 @@ Vercel / any app ──HTTP──▶ Worker (auth, routing) ──RPC──▶ D
   journal before they are acknowledged, so hosts need no durable disk. Same API, same client.
 - **Stock PGlite, no fork.** A build step precompiles every WASM blob PGlite would compile at runtime (Workers
   forbid that) and lowers the 128MB memory floor baked into `pglite.wasm` to 32MB.
+- **No initdb on Cloudflare.** initdb runs a second Postgres whose heap grows to ~190MB, past a Durable
+  Object's 128MB. `bun run build:wasm` runs it once and saves the result as `template.bin` (2MB: stored
+  chunks, zstd, each distinct chunk once). A new database copies those chunks into its SQLite and boots
+  an existing data directory, at a 32MB heap.
 
 ## Setup
 
@@ -56,7 +60,8 @@ On the first deploy it generates `BLOBGRES_TOKEN`, uploads it as a secret and pr
 deploys keep the existing one. `BLOBGRES_TOKEN=... bun run deploy` sets or rotates it. Extra args go to
 `wrangler deploy`, e.g. `bun run deploy --dry-run` to check the bundle without uploading.
 
-Requires Workers Paid (bundle is ~7.3MB gzipped; free plan limit is 3MB).
+Requires Workers Paid: `example/wrangler.jsonc` raises the CPU limit to 5 minutes (`cpu_ms`), which the free
+plan doesn't allow. The bundle is ~23MB, 9.3MB gzipped.
 
 ### Running locally
 
@@ -291,7 +296,7 @@ in 1MB WebSocket frames.
 
 | Deploy | Connect to | TLS |
 |---|---|---|
-| Cloudflare (`example/`) | `pgwire-proxy https://<worker>`; works under `wrangler dev`. On Cloudflare itself a Durable Object runs out of memory before any query (see Limits) | Cloudflare's |
+| Cloudflare (`bun run deploy`) | `pgwire-proxy https://<worker>.workers.dev` | Cloudflare's |
 | Docker Compose | `127.0.0.1:55432` | none (local port) |
 | EC2 (`deploy:aws`) | `<ip or domain>:5432`, opened in the security group | Caddy's certificate (Let's Encrypt, IP or domain), copied for the host when renewed: `sslmode=verify-full&sslrootcert=system` |
 | Fly.io (`deploy:fly`) | `<app>.fly.dev:5432` over IPv6; `BLOBGRES_FLY_IPV4=1` adds a dedicated IPv4 ($2/month). No IPv6: `pgwire-proxy` | Self-signed, made by the script; it saves the certificate to `deploy/fly/pgwire-cert.pem` for `sslrootcert` |
@@ -462,7 +467,7 @@ index: chunk → pack, offset, length. Locally, `fs_loc` records where every com
   (whole file, bounded) and boot is retried.
 
 **Robustness details.** Open file handles follow renames and writes to unlinked files are discarded (no
-orphaned chunks). A first `initdb` that was interrupted is detected and redone. If the bucket is unreachable
+orphaned chunks). A first `initdb` (or template copy) that was interrupted is detected and redone. If the bucket is unreachable
 at startup the tenant keeps serving from local storage and replication retries; only an *empty* object
 (which must restore) fails. A conditional HEAD write whose response was lost is re-checked, so client
 retries never cause a false fence. A fenced writer closes its open cut so it stops paying copy-on-write.
@@ -550,11 +555,10 @@ PGlite's filesystem during startup. `pglite.wasm`'s imported memory minimum is p
   emulator; S3 Express appends are tested against an emulation of their semantics, and the
   MicroVM spawner follows the documented API but has not run against AWS yet. Each commit costs
   one journal append (an S3 PUT) and its latency.
-- Verified in local workerd (wrangler dev), Bun, and against an S3 emulator (moto). **Does not run on
-  Cloudflare yet**: deployed in Dec 2026, the first query to a new database failed with "Durable
-  Object's isolate exceeded its memory limit and was reset", with or without bundled extensions
-  (`BLOBGRES_EXTENSIONS=`). Local workerd doesn't enforce the 128MB isolate limit, which is why the
-  tests pass.
+- Verified in local workerd (wrangler dev), Bun, against an S3 emulator (moto), and on Cloudflare (Dec
+  2026: HTTP, psql through `pgwire-proxy`, pgvector with an HNSW index over 20k rows at a 48MB WASM heap,
+  replication to R2 and a restore from it). Local workerd doesn't enforce the 128MB isolate limit, so a
+  change that adds memory can pass every local test and still fail on Cloudflare.
 
 ## Tests
 
@@ -568,6 +572,7 @@ bun test test/cut-tracking.test.ts                                         # tra
 bun test test/vector.test.ts                                               # pgvector params, HNSW, replicate + restore
 bun test test/pgwire.test.ts                                               # psql/pg wire protocol, Kysely over HTTP and pgwire
 bun test test/pgwire-transports.test.ts                                    # TLS, WebSocket, pgwire-proxy, router relay, limits
+bun test test/template.test.ts                                             # new databases from the template: no initdb, replicate, restore
 moto_server -p 5055 & bun test test/aws-local.test.ts                     # router + host processes + S3: kill -9, takeover, idle
 npm run dev & bun test test/e2e-client.test.ts                            # full stack in workerd (skips if not running)
 bun test test/site.test.ts                                                 # landing page, deployment diagrams and local guide

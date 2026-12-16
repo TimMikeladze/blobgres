@@ -116,7 +116,7 @@ const recipes = [
   { id: "local", label: "Run locally", symbol: "terminal", note: "Run it from the repository root. It starts the API on port 8080 and RustFS as the bucket.", code: docker, file: "Shell" },
   { id: "request", label: "Send a query", symbol: "code", note: "In another terminal, query the acme database. The first request creates it.", code: request, file: "curl" },
   { id: "history", label: "Choose a saved version", symbol: "branch", note: "Fork the current database, or a version from its history. This example needs at least four saved versions.", code: fork, file: "preview.ts" },
-  { id: "deploy", label: "Deploy to Cloudflare", symbol: "cloud", note: "Needs Workers Paid, since the bundle is about 7.3MB gzipped. The first deploy prints the access token once.", code: snippet("bun run deploy"), file: "Shell" },
+  { id: "deploy", label: "Deploy to Cloudflare", symbol: "cloud", note: "Needs Workers Paid for its 5-minute CPU limit. The first deploy prints the access token once.", code: snippet("bun run deploy"), file: "Shell" },
 ] as const;
 
 const kysely = snippet('import { kyselyTenant } from "blobgres/client/kysely";');

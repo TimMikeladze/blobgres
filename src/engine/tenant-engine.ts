@@ -1,3 +1,4 @@
+import { installTemplate } from "../fs/template";
 import type { PGlite, Results } from "@electric-sql/pglite";
 import { DOStorageFS, type JournalRecord } from "../fs/do-storage-fs";
 import { createZstdCodec, type ChunkCodec } from "../fs/codec";
@@ -30,6 +31,12 @@ export interface EngineHost {
   createPg(fs: DOStorageFS, postgresqlconf: string[]): Promise<PGlite>;
   /** zstd wasm bytes, for runtimes that cannot fetch or compile it themselves. */
   zstdWasm?: Uint8Array;
+  /**
+   * An initialized PGDATA (src/fs/template.ts) copied into new databases instead of running
+   * initdb, which needs more memory than a Durable Object has. Used only with zstd compression
+   * and without a commit journal (template chunks aren't journaled).
+   */
+  template?: Uint8Array;
 }
 
 /** Settings, read from Worker vars or process environment variables. */
@@ -306,6 +313,10 @@ export class TenantEngine {
         console.warn(`[blobgres ${tenant}] discarding partially initialized database`);
         fs.wipe();
         fs.putMeta("tenant", tenant);
+      }
+      if (fs.isEmpty() && this.host.template && codec && !this.journal) {
+        const chunks = await installTemplate(fs, this.host.template);
+        console.log(`[blobgres ${tenant}] new database from template`, { chunks });
       }
       this.fs = fs;
     })().catch((e) => {

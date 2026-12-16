@@ -85,6 +85,8 @@ const ENGINE_METHODS = [
  * appended to S3 before it is acknowledged, so the local disk can be thrown away.
  */
 export class TenantHost {
+  /** Copied into new databases instead of running initdb (see src/fs/template.ts). */
+  template?: Uint8Array;
   private slots = new Map<string, Slot>();
   private lastRequest = Date.now();
   private inflight = 0;
@@ -214,6 +216,7 @@ export class TenantHost {
             postgresqlconf: [...DEFAULT_POSTGRESQL_CONF, ...extra],
             extensions: pickExtensions(this.env.BLOBGRES_EXTENSIONS),
           }),
+        template: this.template,
       },
       this.env,
     );

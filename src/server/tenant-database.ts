@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { PGlite } from "@electric-sql/pglite";
 import * as wasm from "../wasm/generated/index";
 import manifest from "../wasm/generated/manifest.json";
+import template from "../wasm/generated/template";
 import { installWasmShim } from "../wasm/shim";
 import { bundledExtensions } from "../wasm/extensions";
 import { fromDurableObjectStorage } from "../fs/storage";
@@ -75,6 +76,7 @@ export class TenantDatabase extends DurableObject<PgliteEnv> {
           });
         },
         zstdWasm: wasm.zstdWasm,
+        template,
       },
       { ...env, BLOBGRES_JOURNAL: undefined },
     );

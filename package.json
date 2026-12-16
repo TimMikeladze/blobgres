@@ -22,7 +22,7 @@
   },
   "scripts": {
     "build:site": "bun site/build.ts --production",
-    "build:wasm": "node build/build-wasm.mjs",
+    "build:wasm": "node build/build-wasm.mjs && bun build/build-template.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "dev": "npm run build:wasm && cd example && wrangler dev",
