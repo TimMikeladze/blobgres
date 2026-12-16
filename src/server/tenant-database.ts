@@ -78,7 +78,8 @@ export class TenantDatabase extends DurableObject<PgliteEnv> {
         zstdWasm: wasm.zstdWasm,
         template,
       },
-      { ...env, BLOBGRES_JOURNAL: undefined },
+      // 96MB of the isolate's 128MB for the WASM heap and chunk cache.
+      { BLOBGRES_MEMORY_MB: "96", ...env, BLOBGRES_JOURNAL: undefined },
     );
   }
 

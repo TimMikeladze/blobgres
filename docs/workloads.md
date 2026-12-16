@@ -1,0 +1,116 @@
+# Workloads: hobby and medium apps
+
+What load one blobgres database handles on Cloudflare, how it was measured, and what changed because
+of it. One database is one Durable Object: single-threaded Postgres with 128MB of memory.
+
+## Profiles
+
+Schema for both: `users`, `posts` (user_id, title, body, created_at, views), `comments`
+(post_id, user_id, body, created_at), foreign keys, indexes on the foreign keys and `created_at`, a
+pg_trgm index on `posts.title`, and `docs(id, emb vector(384))` with an HNSW cosine index.
+
+| | Hobby | Medium |
+|---|---|---|
+| users / posts / comments | 1k / 10k / 50k | 50k / 500k / 2M |
+| Database size | 42MB | 782MB |
+| Embeddings | 5k × 384-d | 24k × 384-d (50k planned, see Limits) |
+| Peak load | 5 req/s | 50 req/s |
+
+Request mix, each one HTTP request:
+
+| Op | Share | SQL |
+|---|---|---|
+| get post | 35% | post by primary key |
+| user's posts | 20% | `where user_id = $1 order by created_at desc limit 20` |
+| post with comments | 15% | the post's latest 20 comments with author names (join) |
+| feed | 10% | latest 20 posts with author names |
+| add comment | 10% | insert |
+| bump views | 5% | update by primary key |
+| title search | 3% | `title ilike '%word%'` (trigram index) |
+| similar docs | 2% | KNN top 10 on the HNSW index |
+
+## Running it
+
+```bash
+bun bench/workload.ts https://<worker>.workers.dev $BLOBGRES_TOKEN --profile hobby   # or medium, tiny
+#   --db name --keep (don't destroy it after) --skip-seed --seconds 20 --conc 1,4,16 --rate 5
+```
+
+It seeds the database over the HTTP API, runs the mix closed-loop at each concurrency and open-loop at
+the profile's rate, and prints JSON lines: per-op p50/p95/p99 from the client, the same from
+`Server-Timing` (time inside Cloudflare, database included), and the database's `status()` before and
+after. Local `wrangler dev` is fine for debugging it, not for numbers: local workerd doesn't enforce the
+128MB limit or the 30s write limit.
+
+## Results (Cloudflare, Dec 2026)
+
+Client latency from the machine that ran these was ~110ms higher than server time: that is the network
+to Cloudflare's edge (`/healthz`, which touches no database, took ~115ms). An app running near the
+database pays a few ms of that. Server time includes the Worker to Durable Object hop, ~25ms for a
+`select 1` in these runs.
+
+Hobby, final configuration:
+
+| Run | req/s | server p50 | p95 | p99 | errors |
+|---|---|---|---|---|---|
+| open loop, 5/s | 5 | 34ms | 72ms | 94ms | 0 |
+| closed, c=1 | 6.9 | 42ms | 89ms | 106ms | 0 |
+| closed, c=16 | 100 | 51ms | 94ms | 119ms | 0 |
+| closed, c=64 | 264 | 122ms | 203ms | 240ms | 0 |
+
+WASM heap 66MB, chunk cache 30MB. Writes cost ~30ms more server time than reads (the storage commit);
+similar-docs searches 44–56ms.
+
+Medium, final configuration:
+
+| Run | req/s | server p50 | p95 | p99 | errors |
+|---|---|---|---|---|---|
+| open loop, 50/s | 49.7 | 49ms | 812ms | 1,125ms | 0 |
+| closed, c=1 | 8 | 28ms | 60ms | 306ms | 0 |
+| closed, c=16 | 65 | 65ms | 500ms | 714ms | 0 |
+| closed, c=64 | 104 | 501ms | 960ms | 1,074ms | 0 |
+
+It sustains 50 req/s without errors, but the tail misses the 100ms p95 target. The database is 782MB
+against ~62MB of memory, so random lookups miss the caches: 49k chunk reads for 4.6k requests, and the
+Durable Object queues requests behind them. Similar-docs searches take ~400ms (the HNSW index no longer
+fits).
+
+## What changed
+
+| | Before | After |
+|---|---|---|
+| Hobby ceiling (c=64) | 128 req/s | 264 req/s |
+| Hobby similar docs, server p50 at c=16 | 221ms | 56ms |
+| Hobby billed rows written per run | 8,446 | 1,800 |
+| 1,000 HNSW inserts at 12k vectors (Bun, local) | 60s, 9,600 chunk writes | 4s, 170 |
+
+- **`shared_buffers` takes a third of the memory budget** (32MB on Cloudflare, was 8MB). With 8MB,
+  random writes to an index bigger than that (HNSW inserts, foreign-key row locks) evict a dirty page per
+  row, and every eviction rewrites a 64KB chunk. In `shared_buffers` dirty pages coalesce at 8KB until a
+  checkpoint.
+- **The chunk cache is sized from what the heap leaves** (`BLOBGRES_MEMORY_MB`, 96 on Cloudflare), checked
+  after every request. A fixed 16MB cache left hobby's 42MB database missing on a quarter of reads; a
+  fixed large one would run out of memory once the heap grows during an index build.
+- **`Server-Timing` on every response**, so client latency splits into network and server.
+
+## Limits
+
+- **~30s per writing request.** Cloudflare resets the Durable Object when a request has written and is
+  still running after ~30s ("Durable Object storage operation exceeded timeout"). Measured: 500k narrow rows
+  in one `INSERT ... SELECT` took 24.5s and worked; 1M failed at 34s. The first request after a reset
+  replays WAL and can fail the same way once.
+- **Bulk loads.** Load, then add foreign keys: with the keys in place, each inserted child row locks its
+  parent row and rewrites a random parent page. 50k comments into a 200k-row `posts` wrote 49,871 chunks
+  with the key and 206 without.
+- **Vectors.** An HNSW index over 384-d vectors can't be built after loading on Cloudflare once it takes
+  more than ~30s (it's one statement); create it on the empty table and insert in batches. Inserts slow
+  as the graph outgrows memory: 250 per request took 5–8s at 20k vectors and over 30s at ~24k, where
+  loading stopped. 50k 384-d vectors (an ~85MB graph) don't fit one Durable Object; `halfvec` halves it.
+
+## Checklist
+
+- [x] bench/workload.ts
+- [x] Hobby on Cloudflare: baseline, then cache and shared_buffers changes
+- [x] Medium on Cloudflare: loads within the 30s limit, sustains 50 req/s
+- [ ] Medium p95 under 100ms: needs more memory than a Durable Object has, or a smaller working set
+- [x] Results and limits in README

@@ -179,7 +179,7 @@ export class DOStorageFS extends BaseFilesystem {
   /** Version at which the last persisted change happened (chunks or nodes). */
   private changedVer = 0;
   private cowSaved = new Set<number>();
-  private readonly cacheLimit: number;
+  private cacheLimit: number;
   private readonly dirtyLimit: number;
   private readonly deferData: boolean;
   /**
@@ -850,6 +850,16 @@ export class DOStorageFS extends BaseFilesystem {
       e.dirty = true;
       this.dirtyCount++;
     }
+  }
+
+  /** Resize the chunk cache, dropping entries (flushing dirty ones first if needed) to fit. */
+  setCacheBytes(bytes: number) {
+    this.cacheLimit = Math.max(this.dirtyLimit + 1, Math.floor(bytes / CHUNK_SIZE));
+    this.evictCache();
+  }
+
+  get cacheBytes() {
+    return this.cacheLimit * CHUNK_SIZE;
   }
 
   private evictCache(reserve = 0) {

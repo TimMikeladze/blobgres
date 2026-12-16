@@ -51,8 +51,16 @@ export interface EngineEnv {
   BLOBGRES_EXTENSIONS?: string;
   /** Extra postgresql.conf lines, comma-separated. */
   BLOBGRES_POSTGRESQL_CONF?: string;
-  /** Chunk cache size in MB. Default 16. */
+  /** Chunk cache size in MB. Default 16, or sized from BLOBGRES_MEMORY_MB when that is set. */
   BLOBGRES_CACHE_MB?: string;
+  /**
+   * Memory for Postgres's WASM heap plus the chunk cache, in MB. When set, the cache gets what
+   * the heap leaves (at least 16MB, at most BLOBGRES_CACHE_MB if that is set), re-checked after
+   * every request: the heap grows during big sorts and index builds and never shrinks. A third
+   * goes to shared_buffers unless BLOBGRES_POSTGRESQL_CONF sets it.
+   * Default 96 on Cloudflare (128MB per isolate), unset on the Bun host.
+   */
+  BLOBGRES_MEMORY_MB?: string;
   /**
    * Compression of chunks at rest: "zstd" (default) or "none". Measured ~4x smaller on typical row
    * data with no query slowdown. Safe to change at any time: every chunk records its own encoding.
@@ -268,10 +276,14 @@ export class TenantEngine {
     if (!TENANT_RE.test(tenant)) return Promise.reject(new Error(`invalid tenant id "${tenant}"`));
     this.storageReady ??= (async () => {
       const storage = this.host.storage;
-      const cacheBytes = Number(this.env.BLOBGRES_CACHE_MB ?? 16) * 2 ** 20;
+      // Before boot the heap is unknown: assume PGlite's 32MB minimum.
+      const cacheBytes = this.cacheBudget(32 * MB);
       let codec: ChunkCodec | undefined;
       if ((this.env.BLOBGRES_COMPRESSION ?? "zstd") === "zstd") codec = await createZstdCodec(1, this.host.zstdWasm);
-      const fs = new DOStorageFS(storage, { cacheBytes, maxDirtyBytes: cacheBytes / 2, codec, onFlush: () => this.scheduleReplication() });
+      // With a memory budget the cache shrinks as the heap grows; dirty chunks can't be dropped, so
+      // keep their share small.
+      const maxDirtyBytes = this.env.BLOBGRES_MEMORY_MB ? Math.min(cacheBytes / 2, 8 * MB) : cacheBytes / 2;
+      const fs = new DOStorageFS(storage, { cacheBytes, maxDirtyBytes, codec, onFlush: () => this.scheduleReplication() });
       const bound = fs.getMeta("tenant");
       if (bound && bound !== tenant) throw new Error(`this object holds tenant "${bound}", not "${tenant}"`);
       if (!bound) fs.putMeta("tenant", tenant);
@@ -485,6 +497,13 @@ export class TenantEngine {
 
   private async bootPg(): Promise<PGlite> {
     const extra = (this.env.BLOBGRES_POSTGRESQL_CONF ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    // With a memory budget, a third goes to shared_buffers. Postgres keeps dirty pages there at 8KB
+    // granularity; with 8MB, random writes to an index bigger than that (HNSW inserts, foreign-key
+    // locks) evict a page per row and each eviction rewrites a 64KB chunk: 1,000 HNSW inserts at
+    // 12k vectors went from 60s and 9,600 chunk writes to 4s and 170.
+    if (this.env.BLOBGRES_MEMORY_MB && !extra.some((l) => l.startsWith("shared_buffers"))) {
+      extra.unshift(`shared_buffers=${Math.floor(Number(this.env.BLOBGRES_MEMORY_MB) / 3)}MB`);
+    }
     return this.host.createPg(this.fs!, extra);
   }
 
@@ -532,6 +551,7 @@ export class TenantEngine {
           // PGlite skips its sync after the COMMIT of pg.transaction(): without this, a transaction
           // would sit in memory until the next query, and be lost if the object were evicted first.
           this.fs!.flush(true);
+          this.fitCache(pg);
         } finally {
           release();
         }
@@ -554,6 +574,21 @@ export class TenantEngine {
         this.active--;
       }
     }
+  }
+
+  /** Chunk cache size for a WASM heap of `heap` bytes. */
+  private cacheBudget(heap: number): number {
+    const cap = this.env.BLOBGRES_CACHE_MB ? Number(this.env.BLOBGRES_CACHE_MB) * MB : Infinity;
+    if (!this.env.BLOBGRES_MEMORY_MB) return Number.isFinite(cap) ? cap : 16 * MB;
+    return Math.min(cap, Math.max(16 * MB, Number(this.env.BLOBGRES_MEMORY_MB) * MB - heap));
+  }
+
+  private fitCache(pg: PGlite) {
+    if (!this.env.BLOBGRES_MEMORY_MB) return;
+    const heap = (pg as any)?.mod?.HEAPU8?.byteLength;
+    if (!heap) return;
+    const want = this.cacheBudget(heap);
+    if (want !== this.fs!.cacheBytes) this.fs!.setCacheBytes(want);
   }
 
   private async writable(tenant: string) {
@@ -857,6 +892,7 @@ export class TenantEngine {
         tenant,
         booted: !!pg,
         wasmHeapBytes: (pg as any)?.mod?.HEAPU8?.byteLength ?? null,
+        cacheBytes: this.fs?.cacheBytes ?? null,
         bootMs: this.bootMs,
         databaseBytes: dbSize,
         storedBytes: this.fs!.storedBytes(),

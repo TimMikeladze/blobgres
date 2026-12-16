@@ -37,6 +37,8 @@ export interface TenantStatus {
   tenant: string;
   booted: boolean;
   wasmHeapBytes: number | null;
+  /** Chunk cache size in bytes (sized from BLOBGRES_MEMORY_MB when set). */
+  cacheBytes: number | null;
   bootMs: number;
   databaseBytes: number | null;
   storedBytes: number;

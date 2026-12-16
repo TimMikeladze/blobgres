@@ -80,6 +80,14 @@ export function handleRequest(req: Request, env: PgliteEnv): Promise<Response> {
 
 /** The HTTP API over any tenant implementation (shared by the Worker and the Bun host). */
 export async function routeRequest(req: Request, secret: string | undefined, api: (tenant: string) => TenantApi): Promise<Response> {
+  const t0 = performance.now();
+  const res = await route(req, secret, api);
+  // Time spent in the Worker or host, database included: the rest of a client's latency is network.
+  res.headers.set("server-timing", `app;dur=${(performance.now() - t0).toFixed(1)}`);
+  return res;
+}
+
+async function route(req: Request, secret: string | undefined, api: (tenant: string) => TenantApi): Promise<Response> {
   const url = new URL(req.url);
   if (url.pathname === "/healthz") return json({ ok: true });
 

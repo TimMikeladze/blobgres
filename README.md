@@ -125,7 +125,8 @@ Pick extensions at build time to trim the bundle:
 | `BLOBGRES_REPLICATION_DELAY_MS` | `2000` | Batch window before shipping. Each ship costs ~2–3 R2/S3 writes, so a tenant writing nonstop costs ~1–1.5 writes/s |
 | `BLOBGRES_REPLICATION_SLICE_MS` | `300` | Max time per replication alarm (queries wait while an alarm runs) |
 | `BLOBGRES_EXTENSIONS` | all bundled | Extensions to load at boot |
-| `BLOBGRES_CACHE_MB` | `16` | Chunk cache |
+| `BLOBGRES_MEMORY_MB` | `96` on Cloudflare | Memory for Postgres's WASM heap plus the chunk cache. A third goes to `shared_buffers` (unless `BLOBGRES_POSTGRESQL_CONF` sets it); the cache gets what the heap leaves, at least 16MB, re-checked after every request. Unset on the Bun host |
+| `BLOBGRES_CACHE_MB` | `16`, or from `BLOBGRES_MEMORY_MB` | Chunk cache. With a memory budget, the most the cache may take |
 | `BLOBGRES_COMPRESSION` | `zstd` | Chunk compression at rest: `zstd` or `none`. Safe to change any time; each chunk records its encoding |
 | `BLOBGRES_POSTGRESQL_CONF` | — | Extra `postgresql.conf` lines, comma-separated |
 | `BLOBGRES_TIERING` | on with zstd | `on`/`off`. Range-readable packs + location indexes: lazy restores and forks, eviction past the watermark. Default follows compression (tiered packs skip gzip, so uncompressed chunks would ship ~8× larger) |
@@ -334,8 +335,10 @@ Plain SQL takes a JS array (or `Float32Array`) for a `vector` or `halfvec` param
 `'{1:0.5,7:1}/1000'`. Results come back as pgvector text (`"[1,0,0]"`), the same as node-postgres; Drizzle's
 `vector` column turns it into `number[]`.
 
-Size the index against memory. Defaults are tuned for the 128MB Durable Object: `maintenance_work_mem=16MB`,
-`shared_buffers=8MB`, a 16MB chunk cache. Two things happen when a tenant outgrows them:
+Size the index against memory. On Cloudflare the defaults are `maintenance_work_mem=16MB`,
+`shared_buffers=32MB` and a chunk cache of about 30MB (`BLOBGRES_MEMORY_MB=96`); on the Bun host
+`shared_buffers=8MB` and a 16MB cache. The measurements below used the Bun host's defaults. Two things
+happen when a tenant outgrows them:
 
 - **Index builds.** An HNSW graph that doesn't fit `maintenance_work_mem` is built on disk: 20,000 rows
   took 346s instead of 12s. pgvector logs `hnsw graph no longer fits into maintenance_work_mem after 7980 tuples`
@@ -408,6 +411,9 @@ Two kinds of token:
 
 Errors: `{ error: { message, code?, detail?, hint?, position?, fenced? } }` — 400 SQL error, 401, 404,
 409 fenced, 500.
+
+Every response carries `Server-Timing: app;dur=<ms>`, the time spent in the Worker or host with the
+database included. The rest of the latency a client sees is network.
 
 Other Workers can skip HTTP and call the Durable Object over RPC: `tenantStub(env, id).query(id, sql, params)`.
 
@@ -529,7 +535,15 @@ PGlite's filesystem during startup. `pglite.wasm`'s imported memory minimum is p
 - Without a bucket (or with `BLOBGRES_TIERING=off`), a tenant holds at most 10GB of *compressed* data (the
   Durable Object limit; typical row data compresses ~4×, vectors barely).
 - Vector indexes should fit the tenant's caches. Past that, searches page through them; see
-  [Vectors](#vectors-pgvector) for measured sizes.
+  [Vectors](#vectors-pgvector) for measured sizes. On Cloudflare an HNSW index over 384-d vectors stops
+  taking inserts at ~24k rows: 250 inserts then take over 30s (next item). `halfvec` halves the size.
+- **Cloudflare resets a Durable Object when a request writes and runs for more than ~30s** ("Durable
+  Object storage operation exceeded timeout which caused object to be reset"; the request has no effect).
+  Measured: one `INSERT ... SELECT` of 500k narrow rows took 24.5s and worked, 1M failed at 34s. Split bulk
+  loads into requests well under that, add foreign keys after loading (checking each inserted row locks
+  its parent row, which rewrites a random parent page per row), and create a vector index before loading
+  the vectors rather than after. The first request after such a reset replays WAL and can hit the same
+  limit once; the one after it boots. See [docs/workloads.md](docs/workloads.md).
 - With tiering, the working set must fit the watermark. A query whose cold data is large pays network
   fetches: a point lookup on cold data adds roughly one or two R2 round trips per faulting page, and a
   cold scan retries a handful of times while readahead widens. Every fetch is an R2 class B operation.
@@ -556,8 +570,8 @@ PGlite's filesystem during startup. `pglite.wasm`'s imported memory minimum is p
   MicroVM spawner follows the documented API but has not run against AWS yet. Each commit costs
   one journal append (an S3 PUT) and its latency.
 - Verified in local workerd (wrangler dev), Bun, against an S3 emulator (moto), and on Cloudflare (Dec
-  2026: HTTP, psql through `pgwire-proxy`, pgvector with an HNSW index over 20k rows at a 48MB WASM heap,
-  replication to R2 and a restore from it). Local workerd doesn't enforce the 128MB isolate limit, so a
+  2026: HTTP, psql through `pgwire-proxy`, pgvector, replication to R2 and a restore from it, and the
+  hobby and medium workloads in [docs/workloads.md](docs/workloads.md)). Local workerd doesn't enforce the 128MB isolate limit, so a
   change that adds memory can pass every local test and still fail on Cloudflare.
 
 ## Tests
@@ -573,6 +587,7 @@ bun test test/vector.test.ts                                               # pgv
 bun test test/pgwire.test.ts                                               # psql/pg wire protocol, Kysely over HTTP and pgwire
 bun test test/pgwire-transports.test.ts                                    # TLS, WebSocket, pgwire-proxy, router relay, limits
 bun test test/template.test.ts                                             # new databases from the template: no initdb, replicate, restore
+bun test test/memory-budget.test.ts                                        # BLOBGRES_MEMORY_MB: shared_buffers share, cache sized from the heap
 moto_server -p 5055 & bun test test/aws-local.test.ts                     # router + host processes + S3: kill -9, takeover, idle
 npm run dev & bun test test/e2e-client.test.ts                            # full stack in workerd (skips if not running)
 bun test test/site.test.ts                                                 # landing page, deployment diagrams and local guide
