@@ -5,6 +5,9 @@
 #   AWS_REGION=eu-west-1 BLOBGRES_NAME=blobgres-staging bun run deploy:aws:fargate
 #   bun run deploy:aws:fargate --dry-run    # build the image and print the service request, create nothing
 #
+# Postgres wire protocol: Express Mode's load balancer is HTTP only, so pgwire goes over the
+# WebSocket at /v1/tenants/<db>/pgwire; `main.ts pgwire-proxy <url>` gives psql a local port.
+#
 # Every commit is appended to S3 before it is acknowledged (BLOBGRES_JOURNAL=objects), so the task
 # needs no durable disk; a replaced task recovers each tenant from the bucket on first request.
 set -euo pipefail
@@ -169,6 +172,8 @@ fi
 
 echo
 echo "BLOBGRES_URL=$url"
+# Express Mode only offers an Application Load Balancer, so pgwire goes over its WebSocket.
+echo "pgwire: bun src/node/main.ts pgwire-proxy $url, then psql \"postgres://app:\$BLOBGRES_TOKEN@127.0.0.1:55432/<database>\""
 if [[ -n $generated ]]; then
   echo "BLOBGRES_TOKEN=$generated"
   echo "Generated on first deploy, stored in SSM $param. Put both in your app's env."

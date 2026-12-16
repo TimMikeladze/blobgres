@@ -41,6 +41,8 @@ services:
       S3_ACCESS_KEY_ID: rustfsadmin
       S3_SECRET_ACCESS_KEY: rustfsadmin
       BLOBGRES_PGWIRE_PORT: 5432
+      # Bound to 127.0.0.1 below: no TLS on a local port.
+      BLOBGRES_PGWIRE_SSL: "off"
     ports:
       - "127.0.0.1:${PORT:-8080}:8080"
       - "127.0.0.1:${PGWIRE_PORT:-55432}:5432"

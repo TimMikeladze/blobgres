@@ -8,6 +8,8 @@
   # Every commit is appended to Tigris before it is acknowledged; snapshots only bound replay.
   BLOBGRES_JOURNAL = "objects"
   BLOBGRES_REPLICATION_DELAY_MS = "300000"
+  # TLS certificate and key come from the BLOBGRES_PGWIRE_TLS_* secrets set by the script.
+  BLOBGRES_PGWIRE_PORT = "5432"
 
 [[mounts]]
   source = "blobgres_data"
@@ -26,6 +28,19 @@
     type = "requests"
     soft_limit = 200
     hard_limit = 250
+
+# Postgres wire protocol. No handler: the host terminates TLS itself (Fly's pg_tls handler is
+# reported to fail with libpq 17+, which requires the postgresql ALPN protocol). Raw TCP needs a dedicated IP: the app's IPv6 address is free,
+# BLOBGRES_FLY_IPV4=1 allocates a dedicated IPv4. An open connection keeps the Machine running.
+[[services]]
+  internal_port = 5432
+  protocol = "tcp"
+  auto_stop_machines = "suspend"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[services.ports]]
+    port = 5432
 
 [[vm]]
   size = "shared-cpu-1x"

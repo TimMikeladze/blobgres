@@ -4,6 +4,7 @@
 #   bun run deploy:fly
 #   BLOBGRES_FLY_REGION=fra BLOBGRES_FLY_MEMORY=1024 bun run deploy:fly
 #   BLOBGRES_TOKEN=... bun run deploy:fly     # set or rotate the token
+#   BLOBGRES_FLY_IPV4=1 bun run deploy:fly    # dedicated IPv4 for pgwire on 5432 ($2/month); IPv6 is free
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -52,6 +53,19 @@ if [[ -n $token ]]; then
   printf "BLOBGRES_TOKEN='%s'\n" "$token" | fly secrets import -a "$app" --stage >/dev/null
 fi
 
+# pgwire TLS: a self-signed certificate for $app.fly.dev, made once. The certificate is its own
+# root: clients verify with sslrootcert=deploy/fly/pgwire-cert.pem, or use sslmode=require.
+if ! grep -q BLOBGRES_PGWIRE_TLS_KEY <<<"$secrets"; then
+  log "pgwire certificate"
+  tls=$(mktemp -d); trap 'rm -rf "$tls"' EXIT
+  openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$app.fly.dev" \
+    -addext "subjectAltName=DNS:$app.fly.dev" -keyout "$tls/key.pem" -out "$tls/cert.pem" 2>/dev/null
+  cp "$tls/cert.pem" deploy/fly/pgwire-cert.pem
+  printf "BLOBGRES_PGWIRE_TLS_CERT='base64:%s'\nBLOBGRES_PGWIRE_TLS_KEY='base64:%s'\n" \
+    "$(base64 < "$tls/cert.pem" | tr -d '\n')" "$(base64 < "$tls/key.pem" | tr -d '\n')" |
+    fly secrets import -a "$app" --stage >/dev/null
+fi
+
 log "deploy"
 fly deploy . -a "$app" -c deploy/fly/fly.toml --dockerfile deploy/fly/Dockerfile \
   --primary-region "$region" --ha=false --vm-memory "$memory" \
@@ -64,8 +78,17 @@ for _ in $(seq 1 30); do
 done
 [[ -n $ok ]] || { echo "https://$app.fly.dev/healthz is not answering; see: fly logs -a $app"; exit 1; }
 
+ips=$(fly ips list -a "$app" --json)
+if [[ -n ${BLOBGRES_FLY_IPV4:-} ]] && ! grep -q '"v4"' <<<"$ips"; then
+  log "dedicated IPv4"
+  fly ips allocate-v4 -a "$app" --yes >/dev/null
+fi
+grep -q '"v6"' <<<"$ips" || fly ips allocate-v6 -a "$app" >/dev/null
+
 echo
 echo "BLOBGRES_URL=https://$app.fly.dev"
+echo "pgwire: psql \"postgres://app:\$BLOBGRES_TOKEN@$app.fly.dev:5432/<database>?sslmode=require\""
+[[ -n ${BLOBGRES_FLY_IPV4:-} ]] || echo "  (IPv6 only; without IPv6, set BLOBGRES_FLY_IPV4=1 or use: bun src/node/main.ts pgwire-proxy https://$app.fly.dev)"
 if [[ -n $generated ]]; then
   echo "BLOBGRES_TOKEN=$generated"
   echo "Generated on first deploy and stored as a Fly secret. Put both in your app's env."

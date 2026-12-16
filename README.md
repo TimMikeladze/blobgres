@@ -171,7 +171,9 @@ Tigris bucket for the journal. You pay for the Machine only while it runs ($3.69
 | `BLOBGRES_HOST_TENANT` | — | Serve one tenant only (set by the router per MicroVM) |
 | `BLOBGRES_IDLE_EXIT_MS` | — | Exit when idle; the router starts a new host on the next request |
 | `S3_VIRTUAL_HOSTED` | on for `*.tigris.dev` | `1`: bucket as a subdomain, `0`: as a path. Without `S3_ENDPOINT`, `AWS_ENDPOINT_URL_S3` and `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` are used (what `fly storage create` sets) |
-| `BLOBGRES_PGWIRE_PORT` | — | Also listen for Postgres wire protocol connections on this port. Off when unset |
+| `BLOBGRES_PGWIRE_PORT` | — | Also listen for Postgres wire protocol connections on this TCP port. Off when unset (pgwire over WebSocket is always on) |
+| `BLOBGRES_PGWIRE_SSL` | `require` | `require`: refuse password auth without TLS, and refuse to listen without a certificate. `prefer`: allow plaintext. `off`: never offer TLS |
+| `BLOBGRES_PGWIRE_TLS_CERT` / `BLOBGRES_PGWIRE_TLS_KEY` | — | PEM text, `base64:` + base64 PEM, or file paths. Files are re-read when they change |
 | `BLOBGRES_PGWIRE_IDLE_TX_MS` | `30000` | Roll back and close a pgwire connection idle inside a transaction for this long |
 | `BLOBGRES_TENANT_IDLE_MS` | `60000` | Close a tenant's Postgres after this long without requests (`0`: never). Ships pending changes first. Needs `BLOBGRES_DATA_DIR` or a journal to reopen from; in-memory tenants without one, and one-tenant hosts (MicroVMs), stay open |
 
@@ -224,7 +226,7 @@ Kysely's `Migrator` wraps migrations in a transaction, so over HTTP it needs `di
 
 With `BLOBGRES_PGWIRE_PORT` set, the Bun host accepts Postgres connections. The database name picks the
 database (created on first use) and the password is `BLOBGRES_TOKEN` or a tenant token for that database.
-`docker compose up` listens on 55432 (`PGWIRE_PORT` changes it):
+`docker compose up` listens on 55432 without TLS (`PGWIRE_PORT` changes it):
 
 ```bash
 psql "postgres://app:dev-token@127.0.0.1:55432/acme"
@@ -249,13 +251,53 @@ PGlite's protocol handler; replies wait until the commit is durable, as on the H
 - Session settings (`set`) and prepared statement names are shared by every connection to a database.
   Named prepared statements are deallocated when the connection that made them closes; two connections
   preparing the same name at once collide. postgres.js names statements by default; pass `prepare: false`.
-- Cleartext password, no TLS: keep the port on a private network or behind a tunnel.
-- Cloudflare has no pgwire (Workers and Durable Objects can't accept inbound TCP), and neither does the
-  router, so MicroVM deployments are HTTP only. The EC2, Fargate and Fly.io deploy scripts don't set
-  `BLOBGRES_PGWIRE_PORT` or open a TCP port; Docker Compose does.
-- `COPY ... FROM STDIN` is refused: PGlite exits when Postgres asks the client for COPY data.
-  `COPY ... TO STDOUT` works.
-- Tested with `psql`, `pg`, Kysely's `PostgresDialect` and `drizzle-orm/node-postgres`.
+- When Postgres restarts under a connection (cold data eviction, takeover), a connection inside a
+  transaction or with named prepared statements gets FATAL `57P01` and is closed; pools reconnect.
+- `COPY ... FROM STDIN` is refused, here and over HTTP: Postgres asking PGlite for COPY data hangs the
+  process. `COPY ... TO STDOUT` works.
+- Cloudflare has no pgwire: Workers and Durable Objects can't accept inbound TCP.
+- Tested with `psql` 18, `pg`, Kysely's `PostgresDialect` and `drizzle-orm/node-postgres`.
+
+#### TLS
+
+The password is sent in clear, so off a private network the TCP port needs TLS. With
+`BLOBGRES_PGWIRE_TLS_CERT` and `BLOBGRES_PGWIRE_TLS_KEY` set, the host answers `SSLRequest` and
+upgrades the connection; with the default `BLOBGRES_PGWIRE_SSL=require`, a plaintext login is
+refused. Direct TLS (`sslnegotiation=direct`, libpq 17+) isn't supported; the default negotiation is.
+
+```bash
+psql "postgres://app:$BLOBGRES_TOKEN@db.example.com:5432/acme?sslmode=verify-full&sslrootcert=system"
+```
+
+#### Over a WebSocket
+
+Every host also serves pgwire as a WebSocket at `/v1/tenants/<database>/pgwire` on its HTTP port, so it
+goes wherever the HTTP API goes: through Caddy, an ALB or the router. The WebSocket URL fixes the
+database, and it is only as private as the endpoint (use `https://`). `pgwire-proxy` gives `psql` and
+drivers a local TCP port for it:
+
+```bash
+bun src/node/main.ts pgwire-proxy https://blobgres.example.com   # PORT, default 55432
+psql "postgres://app:$BLOBGRES_TOKEN@127.0.0.1:55432/acme"
+```
+
+The server pings every 25s, so load balancers with a 60s idle timeout keep quiet connections open.
+
+#### On each deploy
+
+| Deploy | Connect to | TLS |
+|---|---|---|
+| Docker Compose | `127.0.0.1:55432` | none (local port) |
+| EC2 (`deploy:aws`) | `<ip or domain>:5432`, opened in the security group | Caddy's certificate (Let's Encrypt, IP or domain), copied for the host when renewed: `sslmode=verify-full&sslrootcert=system` |
+| Fly.io (`deploy:fly`) | `<app>.fly.dev:5432` over IPv6; `BLOBGRES_FLY_IPV4=1` adds a dedicated IPv4 ($2/month). No IPv6: `pgwire-proxy` | Self-signed, made by the script; it saves the certificate to `deploy/fly/pgwire-cert.pem` for `sslrootcert` |
+| Fargate (`deploy:aws:fargate`) | `pgwire-proxy <url>`: Express Mode's load balancer is HTTP only | The load balancer's |
+| MicroVMs (router) | `pgwire-proxy <router url>`: the router checks the password, starts the database's MicroVM and relays the WebSocket to it | The router endpoint's |
+
+Fly's own `pg_tls` handler isn't used: a report on Fly's forum (Oct 2026) says it fails the handshake with
+libpq 17+, which always asks for the `postgresql` ALPN protocol. I haven't reproduced that. An open
+connection keeps a Fly Machine or MicroVM from suspending. The EC2 and Fly.io setups were rehearsed
+locally with their Docker images (`up.sh` with Caddy's internal CA; the Fly image with base64
+secrets), not deployed; the router relay was tested with local host processes. `BLOBGRES_PGWIRE_PORT=off bun run deploy:aws` leaves 5432 closed on EC2.
 
 ### Vectors (pgvector)
 
@@ -517,6 +559,7 @@ bun test test/deferred-writes.test.ts                                      # cra
 bun test test/cut-tracking.test.ts                                         # tracked cuts read exactly what a scan reads
 bun test test/vector.test.ts                                               # pgvector params, HNSW, replicate + restore
 bun test test/pgwire.test.ts                                               # psql/pg wire protocol, Kysely over HTTP and pgwire
+bun test test/pgwire-transports.test.ts                                    # TLS, WebSocket, pgwire-proxy, router relay, limits
 moto_server -p 5055 & bun test test/aws-local.test.ts                     # router + host processes + S3: kill -9, takeover, idle
 npm run dev & bun test test/e2e-client.test.ts                            # full stack in workerd (skips if not running)
 bun test test/site.test.ts                                                 # landing page, deployment diagrams and local guide

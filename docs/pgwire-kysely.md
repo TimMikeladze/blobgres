@@ -1,32 +1,54 @@
 # pgwire and Kysely
 
-Two more ways to reach a database, then list Drizzle, Kysely and pgwire on the landing page.
+Ways to reach a database besides the HTTP API: a Kysely dialect over HTTP, and the Postgres wire protocol (pgwire) on the Bun host, over TCP with TLS or tunnelled through a WebSocket.
 
 ## Kysely (`blobgres/client/kysely`)
 
-A Kysely dialect over the HTTP client: Kysely's Postgres adapter, query compiler and introspector, with a driver that sends each compiled query through `tenant.query`. Works anywhere the HTTP client works, Cloudflare included.
+A Kysely dialect over the HTTP client: Kysely's Postgres adapter, query compiler and introspector, with a driver that sends each compiled query through `tenant.query`. Works anywhere the HTTP client works, Cloudflare included. No interactive transactions over HTTP: `db.transaction()` and streaming throw. Kysely's `Migrator` needs `disableTransactions: true`.
 
-Same limit as Drizzle's `pg-proxy`: no interactive transactions over HTTP. `db.transaction()` and streaming throw and point at `tenant.transaction([...])`. For interactive transactions on a Bun host, use Kysely's own `PostgresDialect` over pgwire.
+## pgwire protocol handling
 
-## pgwire on the Bun host
+`PgWireConnection` is transport-neutral: it takes bytes and writes bytes. Transports:
 
-`BLOBGRES_PGWIRE_PORT` starts a Postgres wire-protocol listener next to the HTTP API (off when unset). The startup `database` parameter names the database; the password is `BLOBGRES_TOKEN` or a tenant token for that database. Cleartext password auth, no TLS: keep the port on a private network.
+- **TCP** (`BLOBGRES_PGWIRE_PORT`): `node:net`, upgraded to TLS with `node:tls` after an SSLRequest. Bun's `Bun.listen` can't upgrade a server socket.
+- **WebSocket** (`GET /v1/tenants/:db/pgwire` on the HTTP port): the raw Postgres byte stream in binary frames. The endpoint is already TLS where the HTTP API is (Caddy, ALB, MicroVM endpoint), so an SSLRequest gets `N`.
 
-Not available on Cloudflare: Workers and Durable Objects can't accept inbound TCP. Not through the router either (HTTP only), so not on MicroVMs.
+After startup, auth (cleartext password: `BLOBGRES_TOKEN` or the database's tenant token) and ParameterStatus, cycles (up to a Sync, a simple Query or a Flush) go to the database's PGlite through `execProtocolRaw` under the engine's session lock:
 
-How a connection runs:
+- The lock is held until a reply ends in ReadyForQuery `I`, so nothing runs between a Flush and its Sync or inside a transaction. A connection holding it idle for `BLOBGRES_PGWIRE_IDLE_TX_MS` (30s) is closed.
+- Replies wait for the journal append.
+- A cycle that failed on cold data fetches it, drops the named statements it prepared, and is replayed when it is one statement outside a transaction.
+- When Postgres restarts under a connection (eviction, fencing, crash), the connection's next message gets FATAL 57P01 and it is closed; pools reconnect.
+- `COPY FROM STDIN` makes Postgres wait for COPY data PGlite can't send, which spins the WASM and hangs the whole process, so the engine refuses it on every path (HTTP, Cloudflare, pgwire).
 
-- The listener handles startup, SSL refusal and auth itself, then forwards protocol messages to the database's PGlite with `execProtocolRaw`, one cycle at a time (messages up to a Sync, a simple Query, or a Flush).
-- Each database has one Postgres session. An engine lock serializes every HTTP request and wire cycle. While a wire client has a transaction open (ReadyForQuery status `T` or `E`) it keeps the lock, so HTTP requests and other connections wait. An idle open transaction is rolled back and the connection closed after `BLOBGRES_PGWIRE_IDLE_TX_MS` (default 30000).
-- After each cycle the engine flushes and waits for the journal append, as HTTP requests do, before the reply goes out.
-- Cold data: a cycle that faulted on chunks only in object storage fetches them. It is replayed only when it started and ended outside a transaction and holds one statement (a replayable simple Query, or one Execute). Otherwise the client gets the error.
-- Named prepared statements a connection creates are deallocated when it closes. Names are shared across connections to the same database (one session), so two connections preparing the same name collide.
-- Eviction and idle close skip a database while a wire transaction is open or a connection is attached.
+Pre-auth limits: 10KB startup and password messages, 15s to finish startup, bytes pipelined after an SSLRequest are refused. TCP keepalive on.
+
+## TLS
+
+- `BLOBGRES_PGWIRE_TLS_CERT` / `BLOBGRES_PGWIRE_TLS_KEY`: PEM, `base64:` PEM, or a file path. Files are re-read when they change (Caddy renews its 6-day IP certificates); a pair that doesn't load keeps the last good one, and before any loads, TLS is declined. ALPN `postgresql`. Direct TLS (`sslnegotiation=direct`) isn't supported.
+- `BLOBGRES_PGWIRE_SSL`: `require` (default) refuses password auth on a plaintext TCP connection; `prefer` allows it; `off` never offers TLS. With no certificate configured, `require` doesn't start the TCP listener (the host logs it and keeps serving HTTP). Docker Compose sets `off` (local only).
+
+## Deploys
+
+| Deploy | pgwire | TLS |
+|---|---|---|
+| Docker Compose | TCP 55432 on 127.0.0.1 | off |
+| EC2 (`deploy:aws`) | TCP 5432 opened in the security group | Caddy's certificate for the domain or IP, copied by a `blobgres-certs` container (Caddy's keys are root-only) |
+| Fly.io (`deploy:fly`) | TCP 5432 service with no proxy handler (`pg_tls` is reported on Fly's forum to fail with libpq 17+; not reproduced). Shared IPv4 can't carry raw TCP: IPv6 by default, `BLOBGRES_FLY_IPV4=1` allocates a dedicated IPv4 ($2/month) | self-signed certificate made by the script, stored as base64 Fly secrets, saved to `deploy/fly/pgwire-cert.pem` for `sslrootcert` |
+| Fargate (`deploy:aws:fargate`) | WebSocket through the Express Mode ALB (ALB only, no raw TCP) | the ALB's |
+| MicroVMs (router) | WebSocket: the router proxies `/v1/tenants/:db/pgwire` to the database's host (MicroVM ingress is HTTPS and WebSockets only) | the router's endpoint |
+
+`bun src/node/main.ts pgwire-proxy <url>` listens on localhost and tunnels each connection over the WebSocket endpoint, for `psql` and drivers that need TCP. Over a WebSocket the server pings every 25s so ALB idle timeouts don't drop quiet connections.
 
 ## Checklist
 
 - [x] Kysely dialect, export, test, README
 - [x] Engine lock and wire cycles
 - [x] Host listener, env, docker-compose port, test with `pg` and psql
-- [x] Landing page: Connect strip item and a Connect section with HTTP, Drizzle, Kysely, pgwire
-- [x] PRODUCT.md positioning
+- [x] Landing page Connect section
+- [x] Review fixes: lock leak on fenced writable, COPY FROM STDIN refused in the engine (it hangs the process over HTTP too), restart under a connection, COPY regex, pre-auth limits
+- [x] Transport-neutral connection; TCP with STARTTLS; WebSocket endpoint
+- [x] Router WebSocket proxy; pgwire-proxy command
+- [x] EC2, Fly, Fargate scripts; local rehearsals and dry runs
+- [x] Docs, site, tests
+- [ ] Live deploys (cost: ask first)

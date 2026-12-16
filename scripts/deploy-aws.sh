@@ -5,6 +5,7 @@
 #   BLOBGRES_DOMAIN=db.example.com bun run deploy:aws   # your own domain (A record -> the printed IP)
 #   BLOBGRES_SPOT=1 BLOBGRES_INSTANCE_TYPE=t4g.micro bun run deploy:aws   # cheapest: spot, 1GB
 #   bun run deploy:aws --dry-run                      # build the image, check the launch request, create nothing
+#   BLOBGRES_PGWIRE_PORT=off bun run deploy:aws        # no Postgres wire protocol port (default 5432, TLS)
 #
 # Without BLOBGRES_DOMAIN the endpoint is https://<elastic-ip> with a 6-day Let's Encrypt IP
 # certificate that Caddy renews. Every commit is appended to S3 before it is acknowledged
@@ -27,6 +28,7 @@ type=${BLOBGRES_INSTANCE_TYPE:-t4g.small}
 journal=${BLOBGRES_JOURNAL:-objects}
 [[ $journal == off ]] && journal=""
 domain=${BLOBGRES_DOMAIN:-}
+pgwire_port=${BLOBGRES_PGWIRE_PORT:-5432}   # "off": no Postgres wire protocol port
 # With the journal, snapshots only bound recovery time: ship every 5 minutes, not every 2 seconds
 # (3-4 PUTs each). Without it, snapshots are the off-box copy: keep the default.
 ship_ms=${BLOBGRES_REPLICATION_DELAY_MS:-$([[ -n $journal ]] && echo 300000 || echo 2000)}
@@ -139,11 +141,14 @@ fi
 sg=$(aws ec2 describe-security-groups --filters Name=vpc-id,Values="$vpc" Name=group-name,Values="$name" --query 'SecurityGroups[0].GroupId' --output text)
 if [[ $sg == None ]]; then
   sg=$(aws ec2 create-security-group --vpc-id "$vpc" --group-name "$name" --description "$name: HTTP and HTTPS" --query GroupId --output text)
-  for port in 80 443; do
-    aws ec2 authorize-security-group-ingress --group-id "$sg" --ip-permissions \
-      "IpProtocol=tcp,FromPort=$port,ToPort=$port,IpRanges=[{CidrIp=0.0.0.0/0}],Ipv6Ranges=[{CidrIpv6=::/0}]" >/dev/null
-  done
 fi
+# Checked on every run, so a group made before pgwire existed gets 5432 too.
+for port in 80 443 $([[ $pgwire_port == off ]] || echo "$pgwire_port"); do
+  open=$(aws ec2 describe-security-groups --group-ids "$sg" \
+    --query "SecurityGroups[0].IpPermissions[?FromPort==\`$port\` && ToPort==\`$port\`] | length(@)" --output text)
+  [[ $open == 0 ]] && aws ec2 authorize-security-group-ingress --group-id "$sg" --ip-permissions \
+    "IpProtocol=tcp,FromPort=$port,ToPort=$port,IpRanges=[{CidrIp=0.0.0.0/0}],Ipv6Ranges=[{CidrIpv6=::/0}]" >/dev/null
+done
 alloc=$(aws ec2 describe-addresses --filters Name=tag:Name,Values="$name" --query 'Addresses[0].AllocationId' --output text)
 if [[ $alloc == None ]]; then
   alloc=$(aws ec2 allocate-address --domain vpc --tag-specifications "ResourceType=elastic-ip,Tags=[{Key=Name,Value=$name}]" --query AllocationId --output text)
@@ -163,6 +168,7 @@ S3_REGION=$region
 BLOBGRES_JOURNAL=$journal
 BLOBGRES_REPLICATION_DELAY_MS=$ship_ms
 MEMORY=$container_mem
+PGWIRE_PORT=$pgwire_port
 ENV
 )
 up=$(base64 < deploy/aws/ec2/up.sh | tr -d '\n')
@@ -238,6 +244,7 @@ fi
 
 echo
 echo "BLOBGRES_URL=https://$host"
+[[ $pgwire_port == off ]] || echo "pgwire: psql \"postgres://app:\$BLOBGRES_TOKEN@$host:$pgwire_port/<database>?sslmode=verify-full&sslrootcert=system\""
 if [[ -n $generated ]]; then
   echo "BLOBGRES_TOKEN=$generated"
   echo "Generated on first deploy, stored in SSM /$name/token. Put both in your app's env."

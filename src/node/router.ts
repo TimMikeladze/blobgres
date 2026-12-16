@@ -1,6 +1,18 @@
 import type { BlobStore } from "../replication/blobstore";
 import { TENANT_RE } from "../engine/tenant-engine";
-import { tenantToken } from "../server/worker";
+import { safeEqual, tenantToken } from "../server/worker";
+import { AUTH_CLEARTEXT, StartupReader, WS_PING_MS, errorResponse, pgwireTenant } from "./pgwire";
+
+type Relay = {
+  tenant: string;
+  reader?: StartupReader;
+  phase: "auth" | "connecting" | "open" | "closed";
+  queue: Uint8Array[];
+  upstream?: WebSocket;
+  /** Bytes of the host's own password request still to drop: the router already asked. */
+  strip: number;
+  ping?: ReturnType<typeof setInterval>;
+};
 
 /**
  * Routes tenant requests to one host per tenant (one Lambda MicroVM each, or one local process
@@ -126,10 +138,116 @@ export class Router {
 
   private async authorized(req: Request, tenant: string) {
     const auth = req.headers.get("authorization") ?? "";
-    const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+    return this.tokenOk(auth.startsWith("Bearer ") ? auth.slice(7) : "", tenant);
+  }
+
+  private async tokenOk(token: string, tenant: string) {
     if (!token) return false;
-    if (token === this.o.secret) return true;
-    return token.startsWith("t1.") && token === (await tenantToken(this.o.secret, tenant));
+    if (await safeEqual(token, this.o.secret)) return true;
+    return token.startsWith("t1.") && (await safeEqual(token, await tenantToken(this.o.secret, tenant)));
+  }
+
+  /**
+   * Bun.serve options: the HTTP API, plus pgwire over a WebSocket at /v1/tenants/:db/pgwire. The
+   * router reads the startup and password itself, so no host is started for a bad password,
+   * then opens the same WebSocket to the database's host and relays bytes both ways.
+   */
+  serve() {
+    return {
+      fetch: (req: Request, server: Bun.Server<Relay>): Response | Promise<Response> | undefined => {
+        const tenant = pgwireTenant(req);
+        if (tenant) {
+          const data: Relay = { tenant, phase: "auth", queue: [], strip: AUTH_CLEARTEXT.length };
+          return server.upgrade(req, { data }) ? undefined : new Response("websocket upgrade failed", { status: 400 });
+        }
+        return this.fetch(req);
+      },
+      websocket: {
+        open: (ws: Bun.ServerWebSocket<Relay>) => {
+          ws.data.reader = new StartupReader((b) => void ws.sendBinary(b));
+          ws.data.ping = setInterval(() => ws.ping(), WS_PING_MS);
+        },
+        message: (ws: Bun.ServerWebSocket<Relay>, m: string | Buffer) => {
+          const r = ws.data;
+          const chunk = typeof m === "string" ? new TextEncoder().encode(m) : new Uint8Array(m);
+          if (r.phase === "open") return void r.upstream!.send(chunk);
+          if (r.phase === "connecting") return void r.queue.push(chunk);
+          if (r.phase !== "auth") return;
+          const got = r.reader!.feed(chunk);
+          if (got === null) return;
+          const fail = (message: string, code: string) => {
+            ws.sendBinary(errorResponse(message, code));
+            ws.close();
+          };
+          if (typeof got === "string") return fail(got, "08P01");
+          if (r.reader!.database !== r.tenant) return fail(`this endpoint serves database "${r.tenant}" only`, "3D000");
+          r.phase = "connecting";
+          if (got.rest.length) r.queue.push(got.rest);
+          void (async () => {
+            if (!(await this.tokenOk(got.password, r.tenant))) return fail(`password authentication failed for database "${r.tenant}"`, "28P01");
+            await this.relay(ws, [got.startup, got.passwordMsg]);
+          })().catch((e) => fail(String(e?.message ?? e), "57P03"));
+        },
+        close: (ws: Bun.ServerWebSocket<Relay>) => {
+          clearInterval(ws.data.ping);
+          ws.data.phase = "closed";
+          ws.data.upstream?.close();
+        },
+      },
+    };
+  }
+
+  private async relay(ws: Bun.ServerWebSocket<Relay>, first: Uint8Array[]) {
+    const r = ws.data;
+    let owner = await this.owner(r.tenant);
+    for (let attempt = 0; ; attempt++) {
+      const url = `${owner.ref.endpoint.replace(/\/+$/, "").replace(/^http/, "ws")}/v1/tenants/${encodeURIComponent(r.tenant)}/pgwire`;
+      const headers = (await this.o.spawner.headers?.(owner.ref)) ?? {};
+      const up = new WebSocket(url, { headers } as any);
+      up.binaryType = "arraybuffer";
+      const opened = await new Promise<boolean>((resolve) => {
+        up.onopen = () => resolve(true);
+        up.onerror = () => resolve(false);
+        up.onclose = () => resolve(false);
+      });
+      if (r.phase === "closed") return void up.close();
+      if (!opened) {
+        // Could not connect: nothing ran, so a replacement host can take the connection.
+        this.log("host unreachable (pgwire)", { tenant: r.tenant, id: owner.ref.id });
+        if (attempt >= 1) throw new Error("tenant host unavailable");
+        this.cache.delete(r.tenant);
+        owner = await this.owner(r.tenant, owner.ref);
+        continue;
+      }
+      r.upstream = up;
+      up.onmessage = (e) => {
+        let b = new Uint8Array(e.data as ArrayBuffer);
+        if (r.strip) {
+          // The host's own password request, already sent by the router. Anything else (a host
+          // refusing the startup) is passed on whole, and the route is looked up again next time.
+          const at = AUTH_CLEARTEXT.length - r.strip;
+          const n = Math.min(r.strip, b.length);
+          if (b.subarray(0, n).every((x, i) => x === AUTH_CLEARTEXT[at + i])) {
+            r.strip -= n;
+            b = b.subarray(n);
+          } else {
+            r.strip = 0;
+            this.cache.delete(r.tenant);
+          }
+        }
+        // A fenced host ends the connection; the next one is routed to its successor.
+        if (b.length && new TextDecoder().decode(b).includes("database is fenced")) this.cache.delete(r.tenant);
+        if (b.length && ws.sendBinary(b) === 0) ws.close(1011, "backpressure");
+      };
+      up.onclose = () => ws.close();
+      up.onerror = () => ws.close();
+      for (const b of first) up.send(b);
+      for (const b of r.queue) up.send(b);
+      r.queue = [];
+      r.phase = "open";
+      this.stats.forwarded++;
+      return;
+    }
   }
 
   fetch = async (req: Request): Promise<Response> => {

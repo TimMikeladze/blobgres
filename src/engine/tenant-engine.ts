@@ -88,6 +88,21 @@ const TX_CONTROL = /(^|;)\s*(begin|commit|end|rollback|abort|savepoint|release|p
  * implicit transaction), and yes for exactly one BEGIN ... COMMIT block around everything (the
  * fault aborts it, and it is rolled back). Anything else may have committed part of itself.
  */
+/** SQL with comments and quoted text blanked out, for spotting statements by keyword. */
+export function sqlKeywords(sql: string) {
+  return sql.replace(/\/\*[\s\S]*?\*\/|--[^\n]*|'(?:[^']|'')*'|"(?:[^"]|"")*"|\$(\w*)\$[\s\S]*?\$\1\$/g, " ");
+}
+
+/**
+ * PGlite has no client to send COPY data: Postgres asking for it spins the WASM forever and
+ * hangs the whole process. COPY ... TO STDOUT works.
+ */
+export const copiesFromStdin = (sql: string) => /\bcopy\b[^;]*\bfrom\s+stdin\b/i.test(sqlKeywords(sql));
+export const COPY_FROM_STDIN_MESSAGE = "COPY FROM STDIN is not supported; use INSERT";
+function refuseCopyFromStdin(...sqls: string[]) {
+  if (sqls.some(copiesFromStdin)) throw new Error(COPY_FROM_STDIN_MESSAGE);
+}
+
 export function replayable(sql: string): boolean {
   const ctl = [...sql.matchAll(TX_CONTROL)].map((m) => m[2].toLowerCase().replace(/\s+/g, " "));
   if (!ctl.length) return true;
@@ -102,7 +117,13 @@ export interface WireSession {
   release: (() => void) | null;
   /** Transaction status from the last ReadyForQuery: I idle, T in a transaction, E failed transaction. */
   status: "I" | "T" | "E";
+  /** The Postgres instance the connection's session lives in; a different one means it restarted. */
+  pg?: unknown;
 }
+
+/** Postgres restarted under a pgwire connection: its session (prepared statements, settings) is gone. */
+export class SessionLostError extends Error {}
+
 
 /** A simple Query protocol message. */
 export function simpleQuery(sql: string): Uint8Array {
@@ -487,13 +508,15 @@ export class TenantEngine {
    */
   private async withFaults<T>(tenant: string, fn: (pg: PGlite) => Promise<T>, o: { replay?: boolean } = {}): Promise<T> {
     for (let attempt = 0; ; attempt++) {
-      const pg = await this.writable(tenant);
-      this.fs!.takeMisses();
       this.active++;
       try {
+        // Lock first: a pgwire transaction may hold the session, and Postgres must not be swapped
+        // between taking a reference to it and using it.
         const release = await this.lock.acquire();
         let v: T;
         try {
+          const pg = await this.writable(tenant);
+          this.fs!.takeMisses();
           v = await fn(pg);
           // PGlite skips its sync after the COMMIT of pg.transaction(): without this, a transaction
           // would sit in memory until the next query, and be lost if the object were evicted first.
@@ -656,6 +679,7 @@ export class TenantEngine {
 
   query(tenant: string, sql: string, params: unknown[] = [], opts: { rowMode?: RowMode } = {}) {
     return this.run(async () => {
+      refuseCopyFromStdin(sql);
       // Read in its own withFaults: a fault there must not replay the statement.
       const serializers = await this.vectorParams(params, () => this.withFaults(tenant, vectorSerializers));
       try {
@@ -673,8 +697,9 @@ export class TenantEngine {
     // transaction control; only then is replaying it after a fault unsafe.
     const replay = replayable(sql);
     const hasTxControl = [...sql.matchAll(TX_CONTROL)].length > 0;
-    return this.run(() =>
-      this.withFaults(
+    return this.run(() => {
+      refuseCopyFromStdin(sql);
+      return this.withFaults(
         tenant,
         async (pg) => {
           try {
@@ -688,13 +713,14 @@ export class TenantEngine {
           }
         },
         { replay },
-      ),
-    );
+      );
+    });
   }
 
   transaction(tenant: string, statements: Statement[], opts: { rowMode?: RowMode } = {}) {
     return this.run(() =>
       this.withFaults(tenant, async (pg) => {
+        refuseCopyFromStdin(...statements.map((s) => s.sql));
         try {
           return await pg.transaction(async (tx) => {
             const out: QueryResult[] = [];
@@ -722,15 +748,30 @@ export class TenantEngine {
    * transaction. Replies only once the commit is durable. A cycle that failed on cold data
    * fetches it, drops the named statements it prepared, and runs again when `o.replay` says it
    * is one statement and it started and ended outside a transaction; otherwise the client gets
-   * the error and the data is there for its retry.
+   * the error and the data is there for its retry. When Postgres restarted since the last
+   * cycle and the connection prepared named statements (`stateful`), throws SessionLostError.
    */
-  async wire(tenant: string, s: WireSession, bytes: Uint8Array, o: { replay: boolean; named: string[] }): Promise<Uint8Array> {
+  async wire(tenant: string, s: WireSession, bytes: Uint8Array, o: { replay: boolean; named: string[]; stateful?: boolean }): Promise<Uint8Array> {
     for (let attempt = 0; ; attempt++) {
-      const pg = await this.writable(tenant);
+      const inTransaction = !!s.release;
       if (!s.release) {
         s.release = await this.lock.acquire();
         this.active++;
       }
+      let pg: PGlite;
+      try {
+        pg = await this.writable(tenant);
+      } catch (e) {
+        this.endWire(s);
+        throw e;
+      }
+      // A connection inside a transaction or with named statements would find them gone; one
+      // without carries on.
+      if (s.pg && s.pg !== pg && (o.stateful || inTransaction)) {
+        this.endWire(s);
+        throw new SessionLostError("terminating connection: Postgres restarted and this session's state is gone; reconnect");
+      }
+      s.pg = pg;
       const before = s.status;
       this.fs!.takeMisses();
       // A throw leaves the session in an unknown state: keep the lock; the connection is closed
@@ -759,13 +800,15 @@ export class TenantEngine {
    * cycle, a transaction), drop its named statements, and free the session.
    */
   async wireClose(tenant: string, s: WireSession, statements: string[]) {
-    if (!s.release && !statements.length) return;
-    const pg = await this.writable(tenant);
+    if (!s.release && (!statements.length || !s.pg || s.pg !== this.pg)) return;
     if (!s.release) {
       s.release = await this.lock.acquire();
       this.active++;
     }
     try {
+      const pg = await this.writable(tenant);
+      // Statements prepared in an instance that has since stopped are already gone.
+      if (s.pg !== pg) statements = [];
       // Executing a portal that doesn't exist errors, so the Sync after it aborts an implicit
       // transaction left by a Flush without its Sync; an explicit one then needs ROLLBACK.
       const ready = readyStatus(await pg.execProtocolRaw(CLOSE_CYCLE).catch(() => new Uint8Array()));

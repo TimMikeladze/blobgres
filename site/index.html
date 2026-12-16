@@ -797,7 +797,7 @@ h1 span { color: var(--accent); }
           </label>
 <label>
             <input type="radio" name="connection" value="pgwire" aria-controls="pgwire">
-            <span><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg><strong>pgwire</strong><svg viewBox="0 0 24 24" class="icon next" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><small>The Bun host speaks the Postgres wire protocol when BLOBGRES_PGWIRE_PORT is set, and Docker Compose sets it. psql and pg connect with interactive transactions. Cloudflare is HTTP only.</small></span>
+            <span><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg><strong>pgwire</strong><svg viewBox="0 0 24 24" class="icon next" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><small>The Bun host speaks the Postgres wire protocol: on a TLS port on EC2 and Fly.io, on a local port in Docker Compose, and over a WebSocket on Fargate and MicroVMs. psql and pg connect with interactive transactions. Cloudflare is HTTP only.</small></span>
           </label>
         </div>
       </div>

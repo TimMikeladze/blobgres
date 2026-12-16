@@ -8,7 +8,7 @@ import { createClient } from "../src/client/index";
 import { kyselyTenant } from "../src/client/kysely";
 
 const host = new TenantHost({ BLOBGRES_TOKEN: "secret", BLOBGRES_TENANT_IDLE_MS: "0" }, { store: null });
-const wire = listenPgWire(host, { port: 0, hostname: "127.0.0.1", idleInTransactionMs: 1500 });
+const wire = await listenPgWire(host, { port: 0, hostname: "127.0.0.1", ssl: "off", idleInTransactionMs: 1500 });
 const client = createClient({ url: "http://blobgres.test", token: "secret", fetch: ((req: any, init: any) => host.fetch(new Request(req, init))) as typeof fetch });
 const connect = async (database: string, password = "secret") => {
   const c = new pg.Client({ host: "127.0.0.1", port: wire.port, database, user: "app", password });
@@ -16,7 +16,7 @@ const connect = async (database: string, password = "secret") => {
   return c;
 };
 afterAll(() => {
-  wire.stop(true);
+  wire.stop();
   void host.shutdown();
 });
 
@@ -179,7 +179,7 @@ test("Kysely over HTTP, and over pgwire with a transaction", async () => {
 test("a query on evicted data is fetched and run again", async () => {
   const { MemoryStore } = await import("../src/replication/blobstore");
   const h = new TenantHost({ BLOBGRES_TOKEN: "secret", BLOBGRES_TENANT_IDLE_MS: "0", BLOBGRES_REPLICATION_DELAY_MS: "600000" }, { store: new MemoryStore() });
-  const w = listenPgWire(h, { port: 0, hostname: "127.0.0.1" });
+  const w = await listenPgWire(h, { port: 0, hostname: "127.0.0.1", ssl: "off" });
   try {
     const t = h.api("cold");
     const ok = async (p: Promise<any>) => {
@@ -201,7 +201,7 @@ test("a query on evicted data is fetched and run again", async () => {
     expect((await c.query({ ...named, values: [31000] })).rows[0].pad).toHaveLength(256);
     await c.end();
   } finally {
-    w.stop(true);
+    w.stop();
     await h.shutdown();
   }
 }, 120_000);
@@ -259,7 +259,7 @@ test("with a journal, a commit over pgwire survives losing the host", async () =
   const store = new MemoryStore();
   const env = { BLOBGRES_TOKEN: "secret", BLOBGRES_TENANT_IDLE_MS: "0", BLOBGRES_REPLICATION_DELAY_MS: "600000", BLOBGRES_JOURNAL: "objects" };
   const h1 = new TenantHost(env, { store });
-  const w1 = listenPgWire(h1, { port: 0, hostname: "127.0.0.1" });
+  const w1 = await listenPgWire(h1, { port: 0, hostname: "127.0.0.1", ssl: "off" });
   const c = new pg.Client({ host: "127.0.0.1", port: w1.port, database: "j", user: "app", password: "secret" });
   await c.connect();
   await c.query("create table t(n int)");
@@ -268,7 +268,7 @@ test("with a journal, a commit over pgwire survives losing the host", async () =
   await c.query("commit");
   await c.end();
   // No snapshot was shipped (10-minute delay): the rows can only come from the journal.
-  w1.stop(true);
+  w1.stop();
   await h1.shutdown();
   const h2 = new TenantHost(env, { store });
   const r = await h2.api("j").query("j", "select count(*)::int c from t");

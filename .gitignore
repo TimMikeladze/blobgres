@@ -6,3 +6,4 @@ example/.dev.vars
 *.log
 .data/
 deploy/fly/.app
+deploy/fly/pgwire-cert.pem

@@ -67,6 +67,13 @@ bun src/node/main.ts router
 
 Clients use the same API and client library as on Cloudflare (`createClient({ url: <router> })`).
 
+Postgres wire protocol goes over a WebSocket, since MicroVM ingress is HTTPS only:
+`bun src/node/main.ts pgwire-proxy https://<router>` gives `psql` a local port. The router reads the
+startup and password itself, so a wrong password never starts a MicroVM, then opens
+`/v1/tenants/<db>/pgwire` on the database's MicroVM (with its auth token) and relays bytes. If the
+MicroVM can't be reached, the router starts a replacement and connects to that. Tested locally with
+`LocalProcessSpawner` (test/pgwire-transports.test.ts), not yet on AWS.
+
 ## Without MicroVMs
 
 ### One EC2 instance (`bun run deploy:aws`)
@@ -87,8 +94,8 @@ bun run deploy:aws --dry-run                         # build the image, check th
 `<name>-<account>-<region>`, the SSM parameters `/<name>/token` and `/<name>/image`, the role and
 instance profile `<name>-ec2` (S3 on that bucket, `/<name>/*` parameters, pulls from that repository,
 the SSM agent's own calls; not the managed policies, which read every parameter and repository), the ECR
-repository, the security group `<name>` (80 and 443), an Elastic IP and, if the region has none, a
-default VPC. A re-run pushes the new image and runs `deploy/aws/ec2/up.sh` on the instance over SSM,
+repository, the security group `<name>` (80, 443 and 5432, added on every run if missing), an Elastic IP
+and, if the region has none, a default VPC. A re-run pushes the new image and runs `deploy/aws/ec2/up.sh` on the instance over SSM,
 which removes the old container before starting the new one.
 
 Fixed monthly cost, us-east-1, Elastic IP ($3.65) and disk ($0.08/GB-month) included. Spot prices were
@@ -111,6 +118,16 @@ Spot uses a persistent request that stops the instance on interruption. The disk
 EC2 starts the same instance when capacity returns, and Docker brings the containers back; requests
 fail until then. To delete a spot instance, cancel its spot request first, or EC2 launches a
 replacement.
+
+Postgres wire protocol listens on 5432 (`BLOBGRES_PGWIRE_PORT`, `off` to close it) with TLS from Caddy's
+certificate: the `blobgres-certs` container copies it to `/var/lib/blobgres/pgwire-tls` when Caddy
+obtains or renews it (Caddy keeps keys readable by root only), and the host re-reads the files. Until
+the first certificate exists, TLS is declined and logins are refused. Rehearsed locally (`up.sh` with
+`CADDY_TLS=internal`), not yet on an instance. The script prints the URL:
+
+```bash
+psql "postgres://app:$BLOBGRES_TOKEN@<ip>:5432/acme?sslmode=verify-full&sslrootcert=system"
+```
 
 `BLOBGRES_JOURNAL=off bun run deploy:aws` drops the per-commit PUT; commits are then durable on the EBS
 volume only, and snapshots still ship every few seconds.
@@ -142,6 +159,9 @@ task. Express Mode deploys canary by default, which would run the old and new ta
 have them fence each other's tenants, so the script sets the service to a rolling deployment that
 stops the old task first (`minimumHealthyPercent=0, maximumPercent=100`): each deploy has a short
 outage instead. I haven't run this against Express Mode, so check the first deploy.
+
+Express Mode's load balancer is HTTP only, so there's no Postgres port. pgwire goes over the WebSocket on
+the HTTPS endpoint: `bun src/node/main.ts pgwire-proxy <url>`, then connect to `127.0.0.1:55432`.
 
 Without the script:
 

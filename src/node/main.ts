@@ -2,27 +2,36 @@
 /**
  *   bun src/node/main.ts host     serve tenants (PORT, default 8080; BLOBGRES_PGWIRE_PORT adds pgwire)
  *   bun src/node/main.ts router   route tenants to one host each (PORT, default 8787)
+ *   bun src/node/main.ts pgwire-proxy <url>   tunnel local Postgres connections over <url>'s
+ *                                             WebSocket endpoint (PORT, default 55432)
  *
  * Configuration is read from environment variables; see README ("Running on AWS").
  */
 import { TenantHost, storesFromEnv, type HostEnv } from "./host";
 import { Router } from "./router";
 import { LocalProcessSpawner, MicrovmSpawner } from "./spawners";
-import { listenPgWire } from "./pgwire";
+import { hostServe, listenPgWire, type SslMode } from "./pgwire";
 
 const env = process.env as HostEnv & Record<string, string | undefined>;
 const mode = process.argv[2];
 
 if (mode === "host") {
   const host = new TenantHost(env, undefined, () => process.exit(0));
-  const server = Bun.serve({ port: Number(env.PORT ?? 8080), fetch: host.fetch, idleTimeout: 255 });
+  const idleInTransactionMs = env.BLOBGRES_PGWIRE_IDLE_TX_MS ? Number(env.BLOBGRES_PGWIRE_IDLE_TX_MS) : undefined;
+  const server = Bun.serve({ port: Number(env.PORT ?? 8080), idleTimeout: 255, ...hostServe(host, { idleInTransactionMs }) });
   console.log(`LISTENING ${server.port}`);
   if (env.BLOBGRES_PGWIRE_PORT) {
-    const wire = listenPgWire(host, {
+    // A pgwire misconfiguration leaves the HTTP API (and pgwire over WebSocket) up.
+    await listenPgWire(host, {
       port: Number(env.BLOBGRES_PGWIRE_PORT),
-      idleInTransactionMs: env.BLOBGRES_PGWIRE_IDLE_TX_MS ? Number(env.BLOBGRES_PGWIRE_IDLE_TX_MS) : undefined,
-    });
-    console.log(`PGWIRE ${wire.port}`);
+      idleInTransactionMs,
+      ssl: (env.BLOBGRES_PGWIRE_SSL as SslMode | undefined) ?? "require",
+      tlsCert: env.BLOBGRES_PGWIRE_TLS_CERT,
+      tlsKey: env.BLOBGRES_PGWIRE_TLS_KEY,
+    }).then(
+      (wire) => console.log(`PGWIRE ${wire.port}`),
+      (e) => console.error(`[pgwire] not listening: ${e?.message ?? e}`),
+    );
   }
 } else if (mode === "router") {
   const { store } = storesFromEnv(env);
@@ -41,9 +50,13 @@ if (mode === "host") {
         })
       : new LocalProcessSpawner({ entry: import.meta.path, env: {} });
   const router = new Router({ store, spawner, prefix: env.BLOBGRES_PREFIX, secret: env.BLOBGRES_TOKEN, log: (m, x) => console.log(`[router] ${m}`, x ?? "") });
-  const server = Bun.serve({ port: Number(env.PORT ?? 8787), fetch: router.fetch, idleTimeout: 255 });
+  const server = Bun.serve({ port: Number(env.PORT ?? 8787), idleTimeout: 255, ...router.serve() });
   console.log(`LISTENING ${server.port}`);
+} else if (mode === "pgwire-proxy" && process.argv[3]) {
+  const { proxyPgWire } = await import("./pgwire-proxy");
+  const p = await proxyPgWire({ url: process.argv[3], port: Number(env.PORT ?? 55432) });
+  console.log(`PGWIRE ${p.port} -> ${process.argv[3]}`);
 } else {
-  console.error("usage: main.ts host | router");
+  console.error("usage: main.ts host | router | pgwire-proxy <url>");
   process.exit(2);
 }
