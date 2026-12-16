@@ -51,4 +51,5 @@ Pre-auth limits: 10KB startup and password messages, 15s to finish startup, byte
 - [x] Router WebSocket proxy; pgwire-proxy command
 - [x] EC2, Fly, Fargate scripts; local rehearsals and dry runs
 - [x] Docs, site, tests
-- [ ] Live deploys (cost: ask first)
+- [x] Live deploy on Fly: TCP 5432 with TLS over a dedicated IPv4, WebSocket via pgwire-proxy. Found and fixed: listener on `::` (Fly's proxy connects over IPv6), IPs allocated by the script, 512MB too small (1GB default)
+- [ ] Live deploys on EC2, Fargate, MicroVMs (not run)

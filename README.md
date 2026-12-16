@@ -160,7 +160,7 @@ it as one Fargate task behind a load balancer instead, about $65–70/month. Bot
 and prices: `deploy/aws/README.md`.
 
 On Fly.io, `bun run deploy:fly` runs the same host on one Machine that suspends when idle, with a volume and a
-Tigris bucket for the journal. You pay for the Machine only while it runs ($3.69/month if it never sleeps):
+Tigris bucket for the journal. You pay for the Machine only while it runs ($6.70/month if it never sleeps):
 `deploy/fly/README.md`.
 
 | Var (host) | Default | |
@@ -295,9 +295,9 @@ The server pings every 25s, so load balancers with a 60s idle timeout keep quiet
 
 Fly's own `pg_tls` handler isn't used: a report on Fly's forum (Oct 2026) says it fails the handshake with
 libpq 17+, which always asks for the `postgresql` ALPN protocol. I haven't reproduced that. An open
-connection keeps a Fly Machine or MicroVM from suspending. The EC2 and Fly.io setups were rehearsed
-locally with their Docker images (`up.sh` with Caddy's internal CA; the Fly image with base64
-secrets), not deployed; the router relay was tested with local host processes. `BLOBGRES_PGWIRE_PORT=off bun run deploy:aws` leaves 5432 closed on EC2.
+connection keeps a Fly Machine or MicroVM from suspending. Fly.io was verified on a live deploy (TCP
+with TLS, and the WebSocket). EC2 was rehearsed locally with `up.sh` and Caddy's internal CA, not
+deployed; Fargate and the router relay to MicroVMs have run only locally. `BLOBGRES_PGWIRE_PORT=off bun run deploy:aws` leaves 5432 closed on EC2.
 
 ### Vectors (pgvector)
 

@@ -2,7 +2,7 @@
 
 ```bash
 bun run deploy:fly                                   # app, volume, Tigris bucket, token; prints BLOBGRES_URL
-BLOBGRES_FLY_REGION=fra BLOBGRES_FLY_MEMORY=1024 bun run deploy:fly
+BLOBGRES_FLY_REGION=fra BLOBGRES_FLY_MEMORY=2048 bun run deploy:fly
 BLOBGRES_TOKEN=... bun run deploy:fly                  # set or rotate the token
 ```
 
@@ -33,7 +33,9 @@ Fly's shared IPv4 only carries HTTP, so raw TCP needs the app's IPv6 address (fr
 (`BLOBGRES_FLY_IPV4=1`, $2/month). Without either, tunnel over the HTTPS endpoint:
 `bun src/node/main.ts pgwire-proxy https://<app>.fly.dev`, then connect to `127.0.0.1:55432`. Fly's
 `pg_tls` handler isn't used: a report on Fly's forum says it fails the handshake with libpq 17+ (I
-haven't reproduced it). I've run the Fly image locally with these secrets, not on Fly yet. A pool holding connections open keeps the
+haven't reproduced it). Verified on Fly in Dec 2026 with psql 18 over a dedicated IPv4: `verify-full`
+against the saved certificate, a transaction, plaintext and wrong-password logins refused, and the same
+database through `pgwire-proxy` with a 20MB result. A pool holding connections open keeps the
 Machine from suspending.
 
 ## Cost
@@ -42,7 +44,7 @@ From Fly's pricing page (Dec 2026), `iad`:
 
 | | Monthly |
 |---|---|
-| shared-cpu-1x, 512MB (default), if it ran all month | $3.69 |
+| shared-cpu-1x, 1GB (default), if it ran all month | $6.70 |
 | Same, suspended (rootfs only, $0.15/GB) | about $0.10 |
 | 1GB volume | $0.15 |
 | Shared IPv4, IPv6, `fly.dev` certificate | $0 |
@@ -56,9 +58,11 @@ usage a month once a card is on the account.
 ## Limits
 
 - One Machine. Tenants are single-writer; don't `fly scale count` past 1.
-- 512MB fits about 4 tenants active at once. A tenant is closed after 60 s without requests
-  (`BLOBGRES_TENANT_IDLE_MS`); one with changes not yet in a snapshot ships them first.
-  Use `BLOBGRES_FLY_MEMORY=1024` for about 9.
+- 1GB is the smallest size that works. On a Fly Machine the host used 635MB with one tenant open, and
+  each further tenant adds about 130MB, so 1GB fits about 3 tenants active at once. With 512MB the
+  first tenant's boot runs the Machine out of memory and the host stops answering. A tenant is closed
+  after 60 s without requests (`BLOBGRES_TENANT_IDLE_MS`); one with changes not yet in a snapshot
+  ships them first. Use `BLOBGRES_FLY_MEMORY=2048` for about 10.
 - The first request after a cold start waits for the Machine, Bun and the tenant's Postgres to boot.
   A resume from suspend skips most of that.
 - Tigris buckets are global; reads from another region can briefly be stale. The host only talks to

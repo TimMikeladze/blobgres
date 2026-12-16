@@ -371,10 +371,14 @@ export async function listenPgWire(host: TenantHost, o: PgWireOptions): Promise<
       conn.closed();
     });
   });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(o.port, o.hostname ?? "0.0.0.0", () => resolve());
-  });
+  const listen = (hostname: string) =>
+    new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(o.port, hostname, () => (server.off("error", reject), resolve()));
+    });
+  // "::" takes IPv4 too, and Fly's proxy reaches Machines over IPv6. Hosts without IPv6 get 0.0.0.0.
+  if (o.hostname) await listen(o.hostname);
+  else await listen("::").catch((e) => (e?.code === "EAFNOSUPPORT" || e?.code === "EADDRNOTAVAIL" ? listen("0.0.0.0") : Promise.reject(e)));
   return {
     port: (server.address() as net.AddressInfo).port,
     stop() {

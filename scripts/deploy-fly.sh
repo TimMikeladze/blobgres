@@ -2,7 +2,7 @@
 # Deploys the Bun host to one Fly Machine that suspends when idle, with a volume for local
 # SQLite files and a Tigris bucket for the journal and snapshots. Safe to re-run.
 #   bun run deploy:fly
-#   BLOBGRES_FLY_REGION=fra BLOBGRES_FLY_MEMORY=1024 bun run deploy:fly
+#   BLOBGRES_FLY_REGION=fra BLOBGRES_FLY_MEMORY=2048 bun run deploy:fly
 #   BLOBGRES_TOKEN=... bun run deploy:fly     # set or rotate the token
 #   BLOBGRES_FLY_IPV4=1 bun run deploy:fly    # dedicated IPv4 for pgwire on 5432 ($2/month); IPv6 is free
 set -euo pipefail
@@ -18,7 +18,7 @@ if [[ -z $app ]]; then
 fi
 region=${BLOBGRES_FLY_REGION:-iad}
 org=${BLOBGRES_FLY_ORG:-personal}
-memory=${BLOBGRES_FLY_MEMORY:-512}
+memory=${BLOBGRES_FLY_MEMORY:-1024}   # 512 runs out of memory booting the first tenant
 volume_gb=${BLOBGRES_FLY_VOLUME_GB:-1}
 
 log() { printf '\n== %s\n' "$*"; }
@@ -71,19 +71,22 @@ fly deploy . -a "$app" -c deploy/fly/fly.toml --dockerfile deploy/fly/Dockerfile
   --primary-region "$region" --ha=false --vm-memory "$memory" \
   -e S3_BUCKET="$app" -e S3_REGION=auto --yes
 
+# fly deploy allocates no addresses when fly.toml has a raw TCP service: shared IPv4 (HTTP, free),
+# IPv6 (free, carries 5432), and a dedicated IPv4 only when asked for.
+ips=$(fly ips list -a "$app" --json)
+grep -q '"shared_v4"\|"v4"' <<<"$ips" || fly ips allocate-v4 --shared -a "$app" >/dev/null
+grep -q '"v6"' <<<"$ips" || fly ips allocate-v6 -a "$app" >/dev/null
+if [[ -n ${BLOBGRES_FLY_IPV4:-} ]] && ! grep -q '"v4"' <<<"$ips"; then
+  log "dedicated IPv4"
+  fly ips allocate-v4 -a "$app" --yes >/dev/null
+fi
+
 ok=""
 for _ in $(seq 1 30); do
   curl -sf -m 20 "https://$app.fly.dev/healthz" >/dev/null && { ok=1; break; }
   sleep 5
 done
 [[ -n $ok ]] || { echo "https://$app.fly.dev/healthz is not answering; see: fly logs -a $app"; exit 1; }
-
-ips=$(fly ips list -a "$app" --json)
-if [[ -n ${BLOBGRES_FLY_IPV4:-} ]] && ! grep -q '"v4"' <<<"$ips"; then
-  log "dedicated IPv4"
-  fly ips allocate-v4 -a "$app" --yes >/dev/null
-fi
-grep -q '"v6"' <<<"$ips" || fly ips allocate-v6 -a "$app" >/dev/null
 
 echo
 echo "BLOBGRES_URL=https://$app.fly.dev"
