@@ -34,8 +34,7 @@ test("the overview shows each way to connect, with pgwire limited to the Bun hos
   expect(html).toContain('href="#connect"');
   expect(html).toContain("blobgres/client/kysely");
   expect(html).toContain("postgres://app:dev-token@127.0.0.1:55432/acme");
-  expect(html).toContain("Cloudflare is HTTP only.");
-  expect(html).toContain("over a WebSocket on Fargate and MicroVMs");
+  expect(html).toContain("over a WebSocket on Cloudflare, Fargate and MicroVMs, through pgwire-proxy");
 });
 
 test("the production build ships the dark overview and its local guide", () => {

@@ -9,6 +9,7 @@ import { R2Store, S3Store, type BlobStore, type R2BucketLike } from "../replicat
 import { DEFAULT_POSTGRESQL_CONF, INITIAL_MEMORY } from "../config";
 import { TenantEngine, type EngineEnv } from "../engine/tenant-engine";
 import type { RowMode, Statement } from "../types";
+import { PgWireConnection, pgwireTenant, type WireBackend } from "./pgwire";
 
 export interface PgliteEnv extends EngineEnv {
   /** Durable Object namespace bound to TenantDatabase. */
@@ -21,6 +22,8 @@ export interface PgliteEnv extends EngineEnv {
   S3_REGION?: string;
   S3_ACCESS_KEY_ID?: string;
   S3_SECRET_ACCESS_KEY?: string;
+  /** Close a pgwire connection idle inside a transaction for this long. Default 30000. */
+  BLOBGRES_PGWIRE_IDLE_TX_MS?: string;
 }
 
 export function storeFromEnv(env: PgliteEnv): BlobStore | null {
@@ -79,6 +82,61 @@ export class TenantDatabase extends DurableObject<PgliteEnv> {
 
   alarm() {
     return this.engine.tick();
+  }
+
+  /**
+   * pgwire over a WebSocket (the Worker forwards /v1/tenants/:db/pgwire upgrades here). The
+   * connection authenticates itself with the Postgres password. Not hibernatable: a connection's
+   * session lives in this object's memory, so the object stays awake while one is open.
+   */
+  async fetch(req: Request): Promise<Response> {
+    const tenant = pgwireTenant(req);
+    if (!tenant) return new Response("expected a pgwire WebSocket upgrade", { status: 426 });
+    const engine = this.engine;
+    const backend: WireBackend = {
+      env: this.env,
+      openWire: async (db, session) => {
+        let closed = false;
+        return {
+          cycle: (bytes, o) => engine.wire(db, session, bytes, o),
+          close: async (statements) => {
+            if (closed) return;
+            closed = true;
+            await engine.wireClose(db, session, statements);
+          },
+        };
+      },
+      query: (db, sql) => engine.query(db, sql, [], { rowMode: "object" }),
+    };
+    const pair = new WebSocketPair();
+    const [client, server] = [pair[0], pair[1]];
+    server.accept();
+    const conn = new PgWireConnection(
+      backend,
+      {
+        secure: true,
+        // The Postgres byte stream can be cut anywhere; keep frames well under the message limit.
+        write: (b) => {
+          for (let i = 0; i < b.length; i += 1 << 20) server.send(b.subarray(i, i + (1 << 20)));
+        },
+        end: () => server.close(1000, "closed"),
+      },
+      {
+        database: tenant,
+        idleInTransactionMs: this.env.BLOBGRES_PGWIRE_IDLE_TX_MS ? Number(this.env.BLOBGRES_PGWIRE_IDLE_TX_MS) : undefined,
+      },
+    );
+    // Binary frames can arrive as Blobs; read them in order.
+    let inbox: Promise<void> = Promise.resolve();
+    server.addEventListener("message", (e) => {
+      const d = e.data as string | ArrayBuffer | Blob;
+      inbox = inbox.then(async () =>
+        conn.feed(typeof d === "string" ? new TextEncoder().encode(d) : new Uint8Array(d instanceof Blob ? await d.arrayBuffer() : d)),
+      );
+    });
+    server.addEventListener("close", () => void inbox.then(() => conn.closed()));
+    server.addEventListener("error", () => void inbox.then(() => conn.closed()));
+    return new Response(null, { status: 101, webSocket: client });
   }
 
   query(tenant: string, sql: string, params: unknown[] = [], opts: { rowMode?: RowMode } = {}) {

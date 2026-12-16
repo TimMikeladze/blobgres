@@ -204,3 +204,41 @@ test.skipIf(!up)("tiering in workerd: evict to R2, fault back in, lazy fork and 
   expect((await child.query(`select v from t where id = 9999999`)).rows[0].v).toBe("child");
   await child.destroy();
 }, 600_000);
+
+test.skipIf(!up)("psql-style pgwire through the Worker's WebSocket and pgwire-proxy", async () => {
+  const pg = (await import("pg")).default;
+  const { proxyPgWire } = await import("../src/node/pgwire-proxy");
+  const proxy = await proxyPgWire({ url, port: 0 });
+  const db = `wire-${Date.now()}`;
+  const opts = { host: "127.0.0.1", port: proxy.port, database: db, user: "app" };
+  try {
+    const bad = new pg.Client({ ...opts, password: "nope" });
+    await expect(bad.connect()).rejects.toThrow(/password authentication failed/);
+
+    const pool = new pg.Pool({ ...opts, password: "dev-token", max: 2 });
+    await pool.query("create table t(n int)");
+    const c = await pool.connect();
+    await c.query("begin");
+    await c.query("insert into t values (1)");
+    // HTTP waits while the connection's transaction is open.
+    let done = false;
+    const http = client.tenant(db).query<{ c: number }>("select count(*)::int c from t").then((r) => ((done = true), r));
+    await Bun.sleep(300);
+    expect(done).toBe(false);
+    await c.query("commit");
+    expect((await http).rows[0].c).toBe(1);
+    c.release();
+    // Several 1MB WebSocket frames.
+    const big = await pool.query("select repeat('x', 1000) s from generate_series(1, 5000)");
+    expect(big.rows.length).toBe(5000);
+    // A connection closed mid-transaction is rolled back.
+    const d = await pool.connect();
+    await d.query("begin");
+    await d.query("insert into t values (2)");
+    d.release(true);
+    expect((await client.tenant(db).query<{ c: number }>("select count(*)::int c from t")).rows[0].c).toBe(1);
+    await pool.end();
+  } finally {
+    proxy.stop();
+  }
+}, 120_000);

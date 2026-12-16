@@ -34,12 +34,16 @@ export async function proxyPgWire(o: { url: string; port: number; hostname?: str
         ws = new WebSocket(`${base}/v1/tenants/${encodeURIComponent(db)}/pgwire`);
         ws.binaryType = "arraybuffer";
         queue = [new Uint8Array(packet), ...(buf.length ? [new Uint8Array(buf)] : [])];
+        // A Cloudflare Worker can't ping; pinging from here keeps idle connections open behind
+        // proxies that drop quiet WebSockets.
+        let ping: ReturnType<typeof setInterval> | undefined;
         ws.onopen = () => {
           for (const b of queue) ws!.send(b);
           queue = [];
+          ping = setInterval(() => (ws as any)?.ping?.(), 25_000);
         };
         ws.onmessage = (e) => void sock.write(new Uint8Array(e.data as ArrayBuffer));
-        ws.onclose = () => sock.end();
+        ws.onclose = () => (clearInterval(ping), sock.end());
         ws.onerror = () => sock.destroy();
         return;
       }

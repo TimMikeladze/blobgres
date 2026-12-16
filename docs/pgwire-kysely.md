@@ -11,7 +11,7 @@ A Kysely dialect over the HTTP client: Kysely's Postgres adapter, query compiler
 `PgWireConnection` is transport-neutral: it takes bytes and writes bytes. Transports:
 
 - **TCP** (`BLOBGRES_PGWIRE_PORT`): `node:net`, upgraded to TLS with `node:tls` after an SSLRequest. Bun's `Bun.listen` can't upgrade a server socket.
-- **WebSocket** (`GET /v1/tenants/:db/pgwire` on the HTTP port): the raw Postgres byte stream in binary frames. The endpoint is already TLS where the HTTP API is (Caddy, ALB, MicroVM endpoint), so an SSLRequest gets `N`.
+- **WebSocket** (`GET /v1/tenants/:db/pgwire` on the HTTP port; on Cloudflare the Worker forwards it to the database's Durable Object, which runs `PgWireConnection` from `src/server/pgwire.ts`, the runtime-neutral part): the raw Postgres byte stream in binary frames. The endpoint is already TLS where the HTTP API is (Caddy, ALB, MicroVM endpoint), so an SSLRequest gets `N`.
 
 After startup, auth (cleartext password: `BLOBGRES_TOKEN` or the database's tenant token) and ParameterStatus, cycles (up to a Sync, a simple Query or a Flush) go to the database's PGlite through `execProtocolRaw` under the engine's session lock:
 
@@ -52,4 +52,5 @@ Pre-auth limits: 10KB startup and password messages, 15s to finish startup, byte
 - [x] EC2, Fly, Fargate scripts; local rehearsals and dry runs
 - [x] Docs, site, tests
 - [x] Live deploy on Fly: TCP 5432 with TLS over a dedicated IPv4, WebSocket via pgwire-proxy. Found and fixed: listener on `::` (Fly's proxy connects over IPv6), IPs allocated by the script, 512MB too small (1GB default)
-- [ ] Live deploys on EC2, Fargate, MicroVMs (not run)
+- [x] Cloudflare: Worker forwards the WebSocket to the Durable Object; e2e test under `wrangler dev` (Blob frames, 1MB outgoing frames, proxy pings)
+- [ ] Live deploys on Cloudflare, EC2, Fargate, MicroVMs (not run)

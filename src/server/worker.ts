@@ -1,5 +1,6 @@
 import type { PgliteEnv, TenantDatabase } from "./tenant-database";
 import type { RpcResult } from "../types";
+import { pgwireTenant } from "./pgwire";
 
 /**
  * HTTP API (all JSON, all require `Authorization: Bearer <BLOBGRES_TOKEN>`):
@@ -71,6 +72,9 @@ export type TenantApi = Pick<
 >;
 
 export function handleRequest(req: Request, env: PgliteEnv): Promise<Response> {
+  // pgwire over a WebSocket: the database's Durable Object runs the connection and checks the password.
+  const wire = pgwireTenant(req);
+  if (wire) return tenantStub(env, wire).fetch(req) as unknown as Promise<Response>;
   return routeRequest(req, env.BLOBGRES_TOKEN, (tenant) => tenantStub(env, tenant) as unknown as TenantApi);
 }
 

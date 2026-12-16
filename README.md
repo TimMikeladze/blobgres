@@ -2,8 +2,8 @@
 
 Multi-tenant Postgres on Cloudflare: one [PGlite](https://pglite.dev) database per Durable Object, data
 paged from Durable Object storage, continuously replicated to R2 or any S3-compatible bucket.
-Apps on Vercel (or anywhere) talk to it over HTTP, with Drizzle and Kysely adapters. The Bun host also speaks the
-Postgres wire protocol, so `psql` and `pg` connect directly.
+Apps on Vercel (or anywhere) talk to it over HTTP, with Drizzle and Kysely adapters. `psql` and `pg` connect
+over the Postgres wire protocol: directly to a Bun host, or through `pgwire-proxy` to the Worker.
 
 ```
 Vercel / any app ──HTTP──▶ Worker (auth, routing) ──RPC──▶ Durable Object "tenant:acme"
@@ -222,7 +222,7 @@ Use `tenant.transaction([...])` for an atomic batch, or Kysely's `PostgresDialec
 Kysely's `Migrator` wraps migrations in a transaction, so over HTTP it needs `disableTransactions: true`
 (each migration then runs statement by statement).
 
-### Postgres wire protocol (Bun host)
+### Postgres wire protocol (psql)
 
 With `BLOBGRES_PGWIRE_PORT` set, the Bun host accepts Postgres connections. The database name picks the
 database (created on first use) and the password is `BLOBGRES_TOKEN` or a tenant token for that database.
@@ -255,7 +255,6 @@ PGlite's protocol handler; replies wait until the commit is durable, as on the H
   transaction or with named prepared statements gets FATAL `57P01` and is closed; pools reconnect.
 - `COPY ... FROM STDIN` is refused, here and over HTTP: Postgres asking PGlite for COPY data hangs the
   process. `COPY ... TO STDOUT` works.
-- Cloudflare has no pgwire: Workers and Durable Objects can't accept inbound TCP.
 - Tested with `psql` 18, `pg`, Kysely's `PostgresDialect` and `drizzle-orm/node-postgres`.
 
 #### TLS
@@ -269,24 +268,30 @@ refused. Direct TLS (`sslnegotiation=direct`, libpq 17+) isn't supported; the de
 psql "postgres://app:$BLOBGRES_TOKEN@db.example.com:5432/acme?sslmode=verify-full&sslrootcert=system"
 ```
 
-#### Over a WebSocket
+#### Over a WebSocket (Cloudflare included)
 
 Every host also serves pgwire as a WebSocket at `/v1/tenants/<database>/pgwire` on its HTTP port, so it
-goes wherever the HTTP API goes: through Caddy, an ALB or the router. The WebSocket URL fixes the
+goes wherever the HTTP API goes: through Caddy, an ALB or the router. On Cloudflare the Worker hands the
+upgrade to the database's Durable Object, which runs the connection; Workers can't accept TCP, so this
+is the only way in there. The WebSocket URL fixes the
 database, and it is only as private as the endpoint (use `https://`). `pgwire-proxy` gives `psql` and
 drivers a local TCP port for it:
 
 ```bash
-bun src/node/main.ts pgwire-proxy https://blobgres.example.com   # PORT, default 55432
+bun src/node/main.ts pgwire-proxy https://blobgres.<you>.workers.dev   # PORT, default 55432
 psql "postgres://app:$BLOBGRES_TOKEN@127.0.0.1:55432/acme"
 ```
 
-The server pings every 25s, so load balancers with a 60s idle timeout keep quiet connections open.
+The Bun host pings every 25s, and so does the proxy, so proxies that drop quiet WebSockets keep idle
+connections open. On Cloudflare a Durable Object with a connection open stays awake (and billed for
+duration) until it closes; it can't hibernate, because the session lives in its memory. Replies go out
+in 1MB WebSocket frames.
 
 #### On each deploy
 
 | Deploy | Connect to | TLS |
 |---|---|---|
+| Cloudflare (`example/`) | `pgwire-proxy https://<worker>`; tested under `wrangler dev`, not on Cloudflare | Cloudflare's |
 | Docker Compose | `127.0.0.1:55432` | none (local port) |
 | EC2 (`deploy:aws`) | `<ip or domain>:5432`, opened in the security group | Caddy's certificate (Let's Encrypt, IP or domain), copied for the host when renewed: `sslmode=verify-full&sslrootcert=system` |
 | Fly.io (`deploy:fly`) | `<app>.fly.dev:5432` over IPv6; `BLOBGRES_FLY_IPV4=1` adds a dedicated IPv4 ($2/month). No IPv6: `pgwire-proxy` | Self-signed, made by the script; it saves the certificate to `deploy/fly/pgwire-cert.pem` for `sslrootcert` |

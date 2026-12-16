@@ -150,7 +150,7 @@ await db.transaction([
   },
   {
     id: "pgwire", symbol: "terminal", label: "pgwire",
-    body: "The Bun host speaks the Postgres wire protocol: on a TLS port on EC2 and Fly.io, on a local port in Docker Compose, and over a WebSocket on Fargate and MicroVMs. psql and pg connect with interactive transactions. Cloudflare is HTTP only.",
+    body: "The Bun host speaks the Postgres wire protocol: on a TLS port on EC2 and Fly.io, on a local port in Docker Compose, and over a WebSocket on Cloudflare, Fargate and MicroVMs, through pgwire-proxy. psql and pg connect with interactive transactions.",
     file: "pgwire.ts",
     code: `// ${psql}
 
