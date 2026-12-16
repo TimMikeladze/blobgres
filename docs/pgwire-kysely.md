@@ -53,4 +53,5 @@ Pre-auth limits: 10KB startup and password messages, 15s to finish startup, byte
 - [x] Docs, site, tests
 - [x] Live deploy on Fly: TCP 5432 with TLS over a dedicated IPv4, WebSocket via pgwire-proxy. Found and fixed: listener on `::` (Fly's proxy connects over IPv6), IPs allocated by the script, 512MB too small (1GB default)
 - [x] Cloudflare: Worker forwards the WebSocket to the Durable Object; e2e test under `wrangler dev` (Blob frames, 1MB outgoing frames, proxy pings)
-- [ ] Live deploys on Cloudflare, EC2, Fargate, MicroVMs (not run)
+- [ ] Cloudflare live: blocked. Deployed Dec 2026, the Durable Object exceeded its 128MB isolate limit on a database's first HTTP query (pgwire or not, extensions or not). Torn down.
+- [ ] Live deploys on EC2, Fargate, MicroVMs (not run)

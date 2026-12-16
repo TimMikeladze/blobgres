@@ -291,7 +291,7 @@ in 1MB WebSocket frames.
 
 | Deploy | Connect to | TLS |
 |---|---|---|
-| Cloudflare (`example/`) | `pgwire-proxy https://<worker>`; tested under `wrangler dev`, not on Cloudflare | Cloudflare's |
+| Cloudflare (`example/`) | `pgwire-proxy https://<worker>`; works under `wrangler dev`. On Cloudflare itself a Durable Object runs out of memory before any query (see Limits) | Cloudflare's |
 | Docker Compose | `127.0.0.1:55432` | none (local port) |
 | EC2 (`deploy:aws`) | `<ip or domain>:5432`, opened in the security group | Caddy's certificate (Let's Encrypt, IP or domain), copied for the host when renewed: `sslmode=verify-full&sslrootcert=system` |
 | Fly.io (`deploy:fly`) | `<app>.fly.dev:5432` over IPv6; `BLOBGRES_FLY_IPV4=1` adds a dedicated IPv4 ($2/month). No IPv6: `pgwire-proxy` | Self-signed, made by the script; it saves the certificate to `deploy/fly/pgwire-cert.pem` for `sslrootcert` |
@@ -550,8 +550,11 @@ PGlite's filesystem during startup. `pglite.wasm`'s imported memory minimum is p
   emulator; S3 Express appends are tested against an emulation of their semantics, and the
   MicroVM spawner follows the documented API but has not run against AWS yet. Each commit costs
   one journal append (an S3 PUT) and its latency.
-- Verified in local workerd (wrangler dev), Bun, and against an S3 emulator (moto). Not yet verified on a
-  real Cloudflare deploy — in particular, local workerd does not enforce the 128MB isolate limit.
+- Verified in local workerd (wrangler dev), Bun, and against an S3 emulator (moto). **Does not run on
+  Cloudflare yet**: deployed in Dec 2026, the first query to a new database failed with "Durable
+  Object's isolate exceeded its memory limit and was reset", with or without bundled extensions
+  (`BLOBGRES_EXTENSIONS=`). Local workerd doesn't enforce the 128MB isolate limit, which is why the
+  tests pass.
 
 ## Tests
 
