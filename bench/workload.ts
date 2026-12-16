@@ -1,8 +1,8 @@
 /**
  * An app's load on one database: seed a users/posts/comments/docs schema, then run a request mix
  * closed-loop at a few concurrencies and open-loop at the profile's peak rate. See docs/workloads.md.
- *   bun bench/workload.ts <url> <token> [--profile hobby|medium] [--db name] [--keep] [--skip-seed]
- *     [--seconds 20] [--conc 1,4,16] [--rate 5]
+ *   bun bench/workload.ts <url> <token> [--profile hobby|medium] [--db name] [--keep] [--skip-seed | --finish-seed]
+ *     [--seconds 20] [--conc 1,4,16] [--rate 5] [--docs N]
  */
 import { createClient, BlobgresError } from "../src/client/index";
 
@@ -15,11 +15,13 @@ const [url = "http://127.0.0.1:8787", token = "dev-token"] = argv.filter((a, i) 
 
 const PROFILES = {
   hobby: { users: 1_000, posts: 10_000, comments: 50_000, docs: 5_000, dim: 384, rate: 5 },
-  medium: { users: 50_000, posts: 500_000, comments: 2_000_000, docs: 50_000, dim: 384, rate: 50 },
+  // On Cloudflare HNSW inserts over 384-d vectors pass 30s per 250 near 24k rows (docs/workloads.md).
+  medium: { users: 50_000, posts: 500_000, comments: 2_000_000, docs: 20_000, dim: 384, rate: 50 },
   tiny: { users: 100, posts: 1_000, comments: 5_000, docs: 500, dim: 384, rate: 5 },
 };
 const profileName = (flag("profile", "hobby") ?? "hobby") as keyof typeof PROFILES;
-const p = PROFILES[profileName];
+const p = { ...PROFILES[profileName] };
+if (flag("docs")) p.docs = Number(flag("docs"));
 const seconds = Number(flag("seconds", "20"));
 const concs = (flag("conc", "1,4,16") ?? "").split(",").filter(Boolean).map(Number);
 const rate = Number(flag("rate", String(p.rate)));
@@ -30,10 +32,26 @@ const log = (o: Record<string, unknown>) => console.log(JSON.stringify(o));
 const WORDS = ["postgres", "wasm", "vector", "replica", "object", "storage", "durable", "worker", "index", "query", "bucket", "tenant"];
 const word = (g: string) => `(array[${WORDS.map((w) => `'${w}'`).join(",")}])[1 + (${g}) % ${WORDS.length}]`;
 
+/** Runs each statement in its own request, retrying once after a Durable Object reset. */
+function steps(name: string, sqls: string[]) {
+  return timed(name, async () => {
+    for (const sql of sqls) {
+      try {
+        await t.exec(sql);
+      } catch (e: any) {
+        if (!/reset|overloaded/i.test(String(e?.message))) throw e;
+        log({ seed: name, retry: e.message });
+        await t.exec(sql);
+      }
+    }
+  });
+}
+
 async function timed<T>(name: string, fn: () => Promise<T>): Promise<T> {
   const t0 = performance.now();
   const r = await fn();
-  log({ seed: name, s: +((performance.now() - t0) / 1000).toFixed(1) });
+  const s: any = await t.status();
+  log({ seed: name, s: +((performance.now() - t0) / 1000).toFixed(1), heapMB: s.wasmHeapBytes >> 20, cacheMB: s.cacheBytes >> 20 });
   return r;
 }
 
@@ -70,18 +88,29 @@ async function seed() {
   await batches("docs", p.docs, 250, (lo, hi) =>
     `insert into docs(emb) select (select array_agg(random() + d * 0 + g * 0) from generate_series(1, ${p.dim}) d)::vector
      from generate_series(${lo}, ${hi}) g`);
+  await finish();
+}
+
+/** Constraints, indexes and statistics; `--finish-seed` runs only this, after a load that stopped. */
+async function finish() {
   // Foreign keys go on after the load: checking each inserted row locks its parent row, which
-  // rewrites a random parent page per row (see README, "Bulk loads").
-  await timed("foreign keys", () => t.exec(`
-    alter table posts add foreign key (user_id) references users;
-    alter table comments add foreign key (post_id) references posts;
-    alter table comments add foreign key (user_id) references users;`));
-  await timed("btree indexes", () => t.exec(`
-    create index on posts(user_id, created_at desc);
-    create index on posts(created_at desc);
-    create index on comments(post_id, created_at desc);`));
-  await timed("trigram index", () => t.exec(`create index on posts using gin (title gin_trgm_ops)`));
-  await timed("analyze + checkpoint", () => t.exec(`analyze; checkpoint`));
+  // rewrites a random parent page per row (see README, "Bulk loads"). One statement per request,
+  // each safe to re-run: a request that writes past ~30s resets the Durable Object.
+  const fk = (name: string, table: string, col: string, ref: string) =>
+    `do $$ begin if not exists (select from pg_constraint where conname = '${name}') then
+       alter table ${table} add constraint ${name} foreign key (${col}) references ${ref}; end if; end $$`;
+  await steps("foreign keys", [
+    fk("posts_user_fk", "posts", "user_id", "users"),
+    fk("comments_post_fk", "comments", "post_id", "posts"),
+    fk("comments_user_fk", "comments", "user_id", "users"),
+  ]);
+  await steps("btree indexes", [
+    `create index if not exists posts_user_created on posts(user_id, created_at desc)`,
+    `create index if not exists posts_created on posts(created_at desc)`,
+    `create index if not exists comments_post_created on comments(post_id, created_at desc)`,
+  ]);
+  await steps("trigram index", [`create index if not exists posts_title_trgm on posts using gin (title gin_trgm_ops)`]);
+  await steps("analyze + checkpoint", [`analyze`, `checkpoint`]);
 }
 
 const rnd = (n: number) => 1 + Math.floor(Math.random() * n);
@@ -192,7 +221,8 @@ async function status(label: string) {
 }
 
 log({ url, db, profile: profileName, ...p, seconds, concs, rate });
-if (!argv.includes("--skip-seed")) await timed("total seed", seed);
+if (argv.includes("--finish-seed")) await timed("total seed", finish);
+else if (!argv.includes("--skip-seed")) await timed("total seed", seed);
 maxPost = Number((await t.query<{ m: number }>(`select max(id)::int m from posts`)).rows[0].m);
 await status("after seed");
 for (const c of concs) await closedLoop(c);

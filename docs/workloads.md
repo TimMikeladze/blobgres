@@ -12,8 +12,8 @@ pg_trgm index on `posts.title`, and `docs(id, emb vector(384))` with an HNSW cos
 | | Hobby | Medium |
 |---|---|---|
 | users / posts / comments | 1k / 10k / 50k | 50k / 500k / 2M |
-| Database size | 42MB | 782MB |
-| Embeddings | 5k × 384-d | 24k × 384-d (50k planned, see Limits) |
+| Database size | 42MB | ~800MB |
+| Embeddings | 5k × 384-d | 20k × 384-d (more stops loading, see Limits) |
 | Peak load | 5 req/s | 50 req/s |
 
 Request mix, each one HTTP request:
@@ -33,7 +33,8 @@ Request mix, each one HTTP request:
 
 ```bash
 bun bench/workload.ts https://<worker>.workers.dev $BLOBGRES_TOKEN --profile hobby   # or medium, tiny
-#   --db name --keep (don't destroy it after) --skip-seed --seconds 20 --conc 1,4,16 --rate 5
+#   --db name --keep (don't destroy it after) --skip-seed or --finish-seed (indexes only, after a load that stopped)
+#   --docs N --seconds 20 --conc 1,4,16 --rate 5
 ```
 
 It seeds the database over the HTTP API, runs the mix closed-loop at each concurrency and open-loop at
@@ -61,19 +62,27 @@ Hobby, final configuration:
 WASM heap 66MB, chunk cache 30MB. Writes cost ~30ms more server time than reads (the storage commit);
 similar-docs searches 44–56ms.
 
-Medium, final configuration:
+Medium, two databases seeded on the final configuration (each run 20s per row):
 
-| Run | req/s | server p50 | p95 | p99 | errors |
-|---|---|---|---|---|---|
-| open loop, 50/s | 49.7 | 49ms | 812ms | 1,125ms | 0 |
-| closed, c=1 | 8 | 28ms | 60ms | 306ms | 0 |
-| closed, c=16 | 65 | 65ms | 500ms | 714ms | 0 |
-| closed, c=64 | 104 | 501ms | 960ms | 1,074ms | 0 |
+| Run | `medium4` (782MB) | | | `medium5` (847MB) | | |
+|---|---|---|---|---|---|---|
+| | req/s | server p50 | p95 | req/s | server p50 | p95 |
+| open loop, 50/s | 49.7 | 49ms | 812ms | 49.4 | 78ms | 1,772ms |
+| closed, c=1 | 8 | 28ms | 60ms | 4.5 | 44ms | 87ms |
+| closed, c=16 | 65 | 65ms | 500ms | 57 | 81ms | 496ms |
+| closed, c=64 | 104 | 501ms | 960ms | 72 | 780ms | 1,234ms |
 
-It sustains 50 req/s without errors, but the tail misses the 100ms p95 target. The database is 782MB
-against ~62MB of memory, so random lookups miss the caches: 49k chunk reads for 4.6k requests, and the
-Durable Object queues requests behind them. Similar-docs searches take ~400ms (the HNSW index no longer
-fits).
+No errors in any run. It sustains 50 req/s, but the tail misses the 100ms p95 target. The database is
+~800MB against ~62MB of memory, so random lookups miss the caches (40–50k chunk reads per ~5k requests)
+and the Durable Object queues requests behind them. Similar-docs searches take ~400ms: the HNSW index no
+longer fits. `medium4` was loaded and indexed in several manual passes; `medium5` is one
+`--profile medium` run, so I trust its numbers more.
+
+Seeding `medium5` took: users 1s, posts 14s, comments 39s, 20k docs 308s, foreign keys 14s, btree
+indexes 18s, trigram index 9s, analyze and checkpoint 15s. The first attempt ran all three foreign
+keys in one request, passed 30s and reset; the script now sends one statement per request and
+`--finish-seed` resumes after the load. During the index builds the WASM heap grew from 66MB to 95MB and
+the chunk cache shrank from 29MB to 16MB to stay inside the budget.
 
 ## What changed
 
@@ -81,7 +90,6 @@ fits).
 |---|---|---|
 | Hobby ceiling (c=64) | 128 req/s | 264 req/s |
 | Hobby similar docs, server p50 at c=16 | 221ms | 56ms |
-| Hobby billed rows written per run | 8,446 | 1,800 |
 | 1,000 HNSW inserts at 12k vectors (Bun, local) | 60s, 9,600 chunk writes | 4s, 170 |
 
 - **`shared_buffers` takes a third of the memory budget** (32MB on Cloudflare, was 8MB). With 8MB,
@@ -97,8 +105,10 @@ fits).
 
 - **~30s per writing request.** Cloudflare resets the Durable Object when a request has written and is
   still running after ~30s ("Durable Object storage operation exceeded timeout"). Measured: 500k narrow rows
-  in one `INSERT ... SELECT` took 24.5s and worked; 1M failed at 34s. The first request after a reset
-  replays WAL and can fail the same way once.
+  in one `INSERT ... SELECT` took 24.5s and worked; 1M failed at 34s. The error doesn't say whether the
+  write committed: six 250-row inserts that each returned it all committed, and some ran 45s before
+  failing. Check before retrying. The first request after a reset replays WAL and can fail the same way
+  once.
 - **Bulk loads.** Load, then add foreign keys: with the keys in place, each inserted child row locks its
   parent row and rewrites a random parent page. 50k comments into a 200k-row `posts` wrote 49,871 chunks
   with the key and 206 without.

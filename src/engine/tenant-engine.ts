@@ -276,8 +276,8 @@ export class TenantEngine {
     if (!TENANT_RE.test(tenant)) return Promise.reject(new Error(`invalid tenant id "${tenant}"`));
     this.storageReady ??= (async () => {
       const storage = this.host.storage;
-      // Before boot the heap is unknown: assume PGlite's 32MB minimum.
-      const cacheBytes = this.cacheBudget(32 * MB);
+      // Before boot the heap is unknown: assume PGlite's 32MB minimum plus shared_buffers.
+      const cacheBytes = this.cacheBudget(32 * MB + this.sharedBuffersMB() * MB);
       let codec: ChunkCodec | undefined;
       if ((this.env.BLOBGRES_COMPRESSION ?? "zstd") === "zstd") codec = await createZstdCodec(1, this.host.zstdWasm);
       // With a memory budget the cache shrinks as the heap grows; dirty chunks can't be dropped, so
@@ -468,6 +468,7 @@ export class TenantEngine {
           if (r.error) throw r.error;
           const pg = r.pg!;
           this.bootMs = Date.now() - t0;
+          this.fitCache(pg);
           // initdb or crash recovery wrote files: make them durable before serving.
           await this.durable({ force: true });
           if (!this.fs!.getMeta("pg_ready")) this.fs!.putMeta("pg_ready", 1);
@@ -501,9 +502,8 @@ export class TenantEngine {
     // granularity; with 8MB, random writes to an index bigger than that (HNSW inserts, foreign-key
     // locks) evict a page per row and each eviction rewrites a 64KB chunk: 1,000 HNSW inserts at
     // 12k vectors went from 60s and 9,600 chunk writes to 4s and 170.
-    if (this.env.BLOBGRES_MEMORY_MB && !extra.some((l) => l.startsWith("shared_buffers"))) {
-      extra.unshift(`shared_buffers=${Math.floor(Number(this.env.BLOBGRES_MEMORY_MB) / 3)}MB`);
-    }
+    const sb = this.sharedBuffersMB();
+    if (sb) extra.unshift(`shared_buffers=${sb}MB`);
     return this.host.createPg(this.fs!, extra);
   }
 
@@ -574,6 +574,12 @@ export class TenantEngine {
         this.active--;
       }
     }
+  }
+
+  /** shared_buffers set from BLOBGRES_MEMORY_MB (0 without a budget or when the conf sets it). */
+  private sharedBuffersMB(): number {
+    if (!this.env.BLOBGRES_MEMORY_MB || /(^|,)\s*shared_buffers/.test(this.env.BLOBGRES_POSTGRESQL_CONF ?? "")) return 0;
+    return Math.floor(Number(this.env.BLOBGRES_MEMORY_MB) / 3);
   }
 
   /** Chunk cache size for a WASM heap of `heap` bytes. */
@@ -824,6 +830,7 @@ export class TenantEngine {
       // and wireClose rolls back.
       const out = await pg.execProtocolRaw(bytes);
       this.fs!.flush(true);
+      this.fitCache(pg);
       const ready = readyStatus(out);
       if (ready) s.status = ready;
       const misses = hasError(out) ? this.fs!.takeMisses() : [];

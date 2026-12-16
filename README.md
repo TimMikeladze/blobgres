@@ -351,7 +351,9 @@ happen when a tenant outgrows them:
   ]);
   ```
 
-  A plain `set` sticks: a tenant is one long-lived session.
+  A plain `set` sticks: a tenant is one long-lived session. On Cloudflare the WASM heap already sits
+  around 66MB, so 64MB more runs the isolate out of memory: create the index on the empty table and insert
+  the vectors in batches instead.
 - **Queries and inserts.** Once the index is bigger than `shared_buffers` plus the chunk cache, every
   search pages it through the cache. On the Bun host raise `BLOBGRES_CACHE_MB` or
   `BLOBGRES_POSTGRESQL_CONF=shared_buffers=64MB` (both are per tenant, so multiply by open tenants).
@@ -378,10 +380,10 @@ Search and insert at 20,000 rows (39MB index, 32MB table):
 At 5,000 rows with defaults: 1.5ms KNN, 4.8ms insert.
 
 In local workerd over HTTP: 5,000 rows build in 2.8s and search in 7ms; 20,000 rows with `set local
-maintenance_work_mem = '64MB'` build in 14.6s and search in 180ms with default caches. Local workerd doesn't
-enforce the 128MB isolate limit, so I haven't verified how far past ~10k rows × 384-d a deployed Durable
-Object gets before it runs out of memory. `halfvec` stores 2 bytes per dimension instead of 4. Builds are also bounded by the
-5-minute `cpu_ms` limit in `example/wrangler.jsonc`.
+maintenance_work_mem = '64MB'` build in 14.6s and search in 180ms with default caches. On Cloudflare
+(index created first, vectors inserted 250 per request): 5,000 rows search in ~50ms server time; around
+20k rows a 250-row insert takes 5–8s, and near 24k it passes the ~30s write limit (see
+[Limits and caveats](#limits-and-caveats)). `halfvec` stores 2 bytes per dimension instead of 4.
 
 ### HTTP API
 
@@ -538,7 +540,9 @@ PGlite's filesystem during startup. `pglite.wasm`'s imported memory minimum is p
   [Vectors](#vectors-pgvector) for measured sizes. On Cloudflare an HNSW index over 384-d vectors stops
   taking inserts at ~24k rows: 250 inserts then take over 30s (next item). `halfvec` halves the size.
 - **Cloudflare resets a Durable Object when a request writes and runs for more than ~30s** ("Durable
-  Object storage operation exceeded timeout which caused object to be reset"; the request has no effect).
+  Object storage operation exceeded timeout which caused object to be reset"). The error does not mean the
+  statement was rolled back: in one run, six 250-row inserts that each returned this error all committed. Check
+  before retrying a write that failed this way.
   Measured: one `INSERT ... SELECT` of 500k narrow rows took 24.5s and worked, 1M failed at 34s. Split bulk
   loads into requests well under that, add foreign keys after loading (checking each inserted row locks
   its parent row, which rewrites a random parent page per row), and create a vector index before loading
