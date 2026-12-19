@@ -7,14 +7,14 @@ import { pgwireTenant } from "./pgwire";
  *
  *   POST /v1/tenants/:tenant/query        { sql, params?, rowMode? }   -> QueryResult
  *   POST /v1/tenants/:tenant/exec         { sql }                       -> QueryResult[]
- *   POST /v1/tenants/:tenant/transaction  { statements, rowMode? }      -> QueryResult[]
+ *   POST /v1/tenants/:tenant/transaction  { statements, rowMode?, idempotencyKey? }      -> QueryResult[]
  *   GET  /v1/tenants/:tenant/status                                      -> TenantStatus
  *   POST /v1/tenants/:tenant/replicate    { base?, detach? }             -> replication status
  *   POST /v1/tenants/:tenant/evict        { bytes? }                     -> { freed, chunks }
  *   POST /v1/tenants/:tenant/gc           { minAgeMs? }                  -> { deleted }
  *   POST /v1/tenants/:tenant/reset-from-remote                           -> replication status
  *   POST /v1/tenants/:tenant/destroy      { confirm: <tenant> }          -> { destroyed, objectsDeleted }
- *   POST /v1/tenants/:tenant/fork         { to, at? }                    -> { tenant, from, version }
+ *   POST /v1/tenants/:tenant/fork         { to, at?, operationId? }                    -> { tenant, from, version }
  *   GET  /v1/tenants/:tenant/history                                     -> { versions, forks }
  *   GET  /healthz
  *
@@ -134,9 +134,9 @@ async function route(req: Request, secret: string | undefined, api: (tenant: str
         return reply(await stub.exec(tenant, need("sql")));
       case "POST transaction": {
         const st = need("statements");
-        if (!Array.isArray(st) || st.some((x: any) => typeof x?.sql !== "string"))
+        if (!Array.isArray(st) || st.some((x: any) => typeof x?.sql !== "string" || (x.params != null && !Array.isArray(x.params))))
           return json({ error: { message: `"statements" must be an array of { sql, params? }` } }, 400);
-        return reply(await stub.transaction(tenant, st, { rowMode: body.rowMode }));
+        return reply(await stub.transaction(tenant, st, { rowMode: body.rowMode, idempotencyKey: body.idempotencyKey }));
       }
       case "GET status":
         return reply(await stub.status(tenant));
@@ -153,7 +153,7 @@ async function route(req: Request, secret: string | undefined, api: (tenant: str
       case "POST fork": {
         const at = body.at === undefined || body.at === null ? undefined : Number(body.at);
         if (at !== undefined && !Number.isInteger(at)) return json({ error: { message: `"at" must be a version number from /history` } }, 400);
-        return reply(await stub.fork(tenant, need("to"), { at }));
+        return reply(await stub.fork(tenant, need("to"), { at, operationId: body.operationId }));
       }
       case "GET history":
         return reply(await stub.history(tenant));

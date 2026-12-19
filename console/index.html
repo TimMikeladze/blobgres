@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>blobgres console</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap row">
+      <strong class="brand row">
+        <svg viewBox="0 0 24 24" width="25" height="25" fill="currentColor" aria-hidden="true">
+          <rect x="2" y="2" width="9" height="9" rx="1.5"/>
+          <rect x="13" y="2" width="9" height="9" rx="1.5"/>
+          <rect x="2" y="13" width="9" height="9" rx="1.5"/>
+          <rect x="13" y="13" width="9" height="9" rx="1.5" fill="#38866b"/>
+        </svg>
+        blobgres
+      </strong>
+      <span class="section">Console</span>
+      <button hidden class="quiet end" id="logout">Sign out</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <form id="login">
+      <h1>Connect to blobgres</h1>
+      <code id="origin"></code>
+      <label>Management token
+        <input required type="password" name="token" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="hint">
+      </label>
+      <p id="hint">The console keeps your token in this tab until you sign out or close the tab.</p>
+      <button class="primary">Connect</button>
+      <p role="alert"></p>
+    </form>
+    <div id="dashboard" hidden>
+      <div class="row heading">
+        <h1>Databases</h1>
+        <span id="quota"></span>
+        <div class="row actions end">
+          <button id="refresh">Refresh</button>
+          <button id="create" class="primary">New database</button>
+        </div>
+      </div>
+      <p role="status" id="message"></p>
+      <p role="alert" id="error"></p>
+      <form id="editor" hidden>
+        <h2 id="title"></h2>
+        <p id="source"></p>
+        <div class="fields">
+          <label>New database name
+            <input name="name" required maxlength="128" placeholder="e.g. orders-dev"
+              pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]*"
+              title="Start with a letter or number. Use letters, numbers, underscores, dots or hyphens."
+              autocomplete="off" spellcheck="false" autocapitalize="none">
+          </label>
+          <label id="kinds">Type
+            <select name="kind"></select>
+          </label>
+          <label id="lease">Expires in
+            <select name="ttl">
+              <option value="">No expiration</option>
+              <option value="3600">1 hour</option>
+              <option value="86400">1 day</option>
+              <option value="604800">7 days</option>
+            </select>
+          </label>
+          <button id="save" class="primary"></button>
+          <button type="button" id="cancel">Cancel</button>
+        </div>
+        <p role="alert"></p>
+      </form>
+      <div class="workspace">
+        <aside>
+          <div class="filters row">
+            <input id="search" type="search" aria-label="Find a database" placeholder="Find a database" spellcheck="false">
+            <select id="filter" aria-label="Filter by type">
+              <option value="">All types</option>
+              <option value="database">Databases</option>
+              <option value="branch">Branches</option>
+              <option value="snapshot">Snapshots</option>
+              <option value="template">Templates</option>
+              <option value="preview">Previews</option>
+              <option value="workspace">Workspaces</option>
+            </select>
+          </div>
+          <nav id="list" aria-label="Databases"></nav>
+        </aside>
+        <section id="details" aria-label="Database details" tabindex="-1"></section>
+      </div>
+    </div>
+    <noscript>Enable JavaScript to manage databases in this console.</noscript>
+  </main>
+</body>
+</html>

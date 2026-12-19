@@ -27,6 +27,11 @@ export interface ChunkLoc {
   len: number;
 }
 
+async function checksum(bytes: Uint8Array) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource));
+  return Array.from(digest, b => b.toString(16).padStart(2, "0")).join("");
+}
+
 export async function encodePack(
   chunks: CutChunk[],
   o: { fmt?: number; gzip?: boolean } = {},
@@ -41,7 +46,7 @@ export async function encodePack(
     off += c.data.length;
   }
   const header = new TextEncoder().encode(
-    JSON.stringify({ fmt, z: useGzip ? "gzip" : "none", chunks: chunks.map((c) => [c.fid, c.idx, c.ver, c.data.length]) }),
+    JSON.stringify({ fmt, sha256: await checksum(body), z: useGzip ? "gzip" : "none", chunks: chunks.map((c) => [c.fid, c.idx, c.ver, c.data.length]) }),
   );
   const z = useGzip ? await gzip(body) : body;
   const out = new Uint8Array(MAGIC.length + 4 + header.length + z.length);
@@ -62,24 +67,27 @@ export async function encodePack(
   return { bytes: out, raw, locs };
 }
 
-export async function decodePack(bytes: Uint8Array): Promise<{ fmt: number; chunks: CutChunk[]; locs: ChunkLoc[] | null }> {
+export async function decodePack(bytes: Uint8Array): Promise<{ checksummed: boolean; fmt: number; chunks: CutChunk[]; locs: ChunkLoc[] | null }> {
   for (let i = 0; i < MAGIC.length; i++) if (bytes[i] !== MAGIC[i]) throw new Error("not a blobgres pack");
   const hl = new DataView(bytes.buffer, bytes.byteOffset).getUint32(MAGIC.length);
   const header = JSON.parse(new TextDecoder().decode(bytes.subarray(MAGIC.length + 4, MAGIC.length + 4 + hl)));
   const bodyStart = MAGIC.length + 4 + hl;
   const rest = bytes.subarray(bodyStart);
   const body = header.z === "none" ? rest : await gunzip(rest);
+  if (header.sha256 !== undefined && await checksum(body) !== header.sha256) throw new Error("pack checksum mismatch");
   const out: CutChunk[] = [];
   let off = 0;
   for (const [fid, idx, ver, len] of header.chunks as number[][]) {
+    if (!Number.isSafeInteger(len) || len < 0 || off + len > body.length) throw new Error("invalid pack chunk length");
     out.push({ fid, idx, ver, data: body.subarray(off, off + len) });
     off += len;
   }
+  if (off !== body.length) throw new Error("invalid pack length");
   const locs = header.z === "none" ? (() => {
     let at = bodyStart;
     return out.map((c) => { const l = { fid: c.fid, idx: c.idx, ver: c.ver, off: at, len: c.data.length }; at += c.data.length; return l; });
   })() : null;
-  return { fmt: header.fmt ?? 1, chunks: out, locs };
+  return { checksummed: header.sha256 !== undefined, fmt: header.fmt ?? 1, chunks: out, locs };
 }
 
 export async function encodeNodes(nodes: FsNode[]): Promise<Uint8Array> {

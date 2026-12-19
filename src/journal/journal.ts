@@ -7,18 +7,13 @@ import { FencedError } from "../replication/replicator";
  * (Lambda MicroVMs, Fargate). Every flush is appended here before the request is acknowledged;
  * after a crash the next host restores the last snapshot and replays the log.
  *
- *   <prefix>/j/<segment>.log   frames: u32 length | u32 FNV-1a of payload | payload
+ *   <prefix>/j/COMMIT                         conditional manifest of committed generations
+ *   <prefix>/j/<generation>/<segment>.log    length | checksum | payload frames
  *
- * Two modes, same layout:
- *  - "append" (S3 Express One Zone): records are appended to the current segment with
- *    WriteOffsetBytes, which only succeeds when the offset equals the object's size: a
- *    compare-and-swap. Segments roll after `segmentRecords` appends or `segmentBytes`.
- *  - "objects" (any S3): every record is its own segment, created with If-None-Match.
- *
- * Fencing: a writer opens the log by reading it to the end and appending a SEAL frame. From
- * then on, a previous writer's next append fails (wrong offset, or the segment exists), so it
- * can never acknowledge another write. Anything it appended before the seal is in the log and
- * replayed by the new writer.
+ * The segment write stages bytes. Only the manifest CAS publishes them. A new writer adds
+ * a generation and starts a fresh segment. A paused writer may still stage bytes, including
+ * recreating a trimmed object, but cannot advance COMMIT. The final segment of each generation
+ * is read only up to its committed length. Sealed earlier segments are immutable.
  */
 
 export type JournalMode = "append" | "objects";
@@ -26,6 +21,12 @@ export type JournalMode = "append" | "objects";
 export interface JournalEnd {
   seg: number;
   size: number;
+  id?: string;
+}
+
+interface Generation extends JournalEnd {
+  id: string;
+  first: number;
 }
 
 export interface JournalOptions {
@@ -133,81 +134,108 @@ export class Journal {
     if (this.o.mode === "append" && !store.append) throw new Error("journal: append mode needs a store with append (S3 Express One Zone)");
   }
 
-  private key(seg: number) {
-    return `${this.o.prefix}/j/${pad(seg)}.log`;
+  private generations: Generation[] = [];
+  private etag: string | null = null;
+  private trimmed = 0;
+
+  private get marker() {
+    return `${this.o.prefix}/j/COMMIT`;
   }
 
-  private segOf(key: string) {
-    const m = /\/j\/(\d+)\.log$/.exec(key);
-    return m ? Number(m[1]) : null;
+  private key(id: string, seg: number) {
+    return `${this.o.prefix}/j/${id ? id + "/" : ""}${pad(seg)}.log`;
   }
 
-  /** Segments present, ascending. */
-  private async segments(from = 0): Promise<number[]> {
-    const out: number[] = [];
-    for (const o of await this.store.list(`${this.o.prefix}/j/`)) {
-      const s = this.segOf(o.key);
-      if (s !== null && s >= from) out.push(s);
+  // First upgrade only. All old binaries must be stopped before changing protocols.
+  private async legacy(): Promise<Generation[]> {
+    const nums = (await this.store.list(`${this.o.prefix}/j/`))
+      .flatMap(({ key }) => {
+        const n = /^([0-9]+)\.log$/.exec(key.slice(this.o.prefix.length + 3));
+        return n ? [Number(n[1])] : [];
+      }).sort((a, b) => a - b);
+    if (!nums.length) return [];
+    const seg = nums[nums.length - 1];
+    const obj = await this.store.get(this.key("", seg));
+    if (!obj) throw new Error("journal: missing legacy tail");
+    return [{ id: "", first: nums[0], seg, size: obj.body.length }];
+  }
+
+  private async publish(generations: Generation[], expected: string | null) {
+    if (expected === "") throw new Error("journal: missing COMMIT etag");
+    const body = JSON.stringify(generations);
+    let failed: unknown;
+    let etag = await this.store.put(this.marker, new TextEncoder().encode(body),
+      expected === null ? { ifNoneMatch: "*" } : { ifMatch: expected }).catch((e) => {
+        failed = e;
+        return null;
+      });
+    if (!etag) {
+      // A retried PUT may report a conflict after the first response was lost.
+      const current = await this.store.get(this.marker);
+      if (!current || new TextDecoder().decode(current.body) !== body) {
+        if (failed) throw failed;
+        return false;
+      }
+      if (!current.etag) throw new Error("journal: missing COMMIT etag");
+      etag = current.etag;
     }
-    return out.sort((a, b) => a - b);
+    this.etag = etag;
+    this.generations = generations;
+    const last = generations[generations.length - 1];
+    this.seg = last.seg;
+    this.size = last.size;
+    return true;
   }
 
-  /**
-   * Read every record from segment `from` on, then seal the log for this writer. Records are
-   * handed to `apply` in order, one segment at a time (so memory stays bounded however long the
-   * log is); callers skip those covered by their snapshot. Returns how many records were read.
-   */
-  async open(from = 0, apply: (records: JournalRecord[]) => void = () => {}): Promise<number> {
-    let total = 0;
-    // A fresh read each time (open() may be called again, e.g. to rebuild a stale local copy).
-    this.seg = -1;
-    this.size = 0;
-    this.count = 0;
+  /** Seal a stable committed prefix, then replay it in order, a bounded batch at a time. */
+  async open(from = 0, apply?: (records: JournalRecord[]) => void, sealOnly = false): Promise<number> {
     this.opened = false;
+    this.trimmed = 0;
     for (let attempt = 0; attempt < 20; attempt++) {
-      const all = await this.segments();
-      // Read from `from`, but always at least the last segment: appends continue there.
-      const start = all.length ? Math.min(from, all[all.length - 1]) : from;
-      const todo = all.filter((x) => x >= Math.max(start, this.seg));
-      // Fetch a few segments ahead (one object per record in objects mode), apply in order.
-      const ahead = this.o.mode === "objects" ? 16 : 2;
-      for (let i = 0; i < todo.length; i += ahead) {
-        const batch = todo.slice(i, i + ahead);
-        const objs = await Promise.all(batch.map((s) => this.store.get(this.key(s))));
-        for (const [k, s] of batch.entries()) {
-          const obj = objs[k];
-          if (!obj) continue; // trimmed meanwhile
-          const skip = s === this.seg ? this.size : 0; // already read on a previous attempt
-          if (s !== this.seg) this.count = 0;
-          const records: JournalRecord[] = [];
-          for (const f of frames(obj.body.subarray(skip))) {
-            this.count++;
-            if (f.type === T_RECORD && s >= from) records.push(decodeRecord(f.body));
-          }
-          this.seg = s;
-          this.size = obj.body.length;
-          if (records.length) {
-            apply(records);
+      const marker = await this.store.get(this.marker);
+      const prev: Generation[] = marker ? JSON.parse(new TextDecoder().decode(marker.body)) : await this.legacy();
+      const end = prev[prev.length - 1] ?? { seg: -1, size: 0 };
+      const id = crypto.randomUUID();
+      const seg = end.seg + 1;
+      const seal = frame(T_SEAL, new TextEncoder().encode(JSON.stringify({ writer: this.o.writerId, id })));
+      await this.store.put(this.key(id, seg), seal);
+      if (!await this.publish([...prev, { id, first: seg, seg, size: seal.length }], marker?.etag ?? null)) continue;
+      this.endBeforeSeal = { seg: end.seg, size: end.size, id: end.id };
+      this.count = 1;
+      let total = 0;
+      let expected = from;
+      for (const g of sealOnly ? [] : prev) {
+        if (g.seg < from) continue;
+        if (apply && expected < g.first) throw new Error(`journal: replay starts before available segment ${g.first}`);
+        const ahead = this.o.mode === "objects" ? 16 : 2;
+        for (let i = Math.max(from, g.first); i <= g.seg; i += ahead) {
+          const batch = Array.from({ length: Math.min(ahead, g.seg - i + 1) }, (_, n) => i + n);
+          const objs = await Promise.all(batch.map((n) => this.store.get(this.key(g.id, n))));
+          for (const [k, n] of batch.entries()) {
+            const obj = objs[k];
+            if (!obj || (n === g.seg && obj.body.length < g.size)) throw new Error(`journal: missing or short segment ${n}`);
+            const records: JournalRecord[] = [];
+            for (const f of frames(n === g.seg ? obj.body.subarray(0, g.size) : obj.body)) {
+              if (f.type === T_RECORD) records.push(decodeRecord(f.body));
+              else if (f.type !== T_SEAL) throw new Error(`journal: unknown frame in segment ${n}`);
+            }
+            if (records.length) apply?.(records);
             total += records.length;
           }
         }
+        expected = g.seg + 1;
       }
-      this.endBeforeSeal = { seg: this.seg, size: this.size };
-      // Seal. If someone appended meanwhile, read what they wrote and try again.
-      const seal = frame(T_SEAL, new TextEncoder().encode(JSON.stringify({ writer: this.o.writerId, at: new Date().toISOString() })));
-      if (await this.tryAppend(seal)) {
-        this.opened = true;
-        this.fenced = null;
-        this.o.log?.("journal opened", { segment: this.seg, records: total });
-        return total;
-      }
+      this.opened = true;
+      this.fenced = null;
+      this.o.log?.("journal opened", { segment: this.seg, records: total });
+      return total;
     }
     throw new Error("journal: could not seal the log (another writer keeps appending)");
   }
 
   /** Where the log ends now (after this writer's last append). */
   get end(): JournalEnd {
-    return { seg: this.seg, size: this.size };
+    return { seg: this.seg, size: this.size, id: this.generations[this.generations.length - 1]?.id };
   }
 
   /** Where a snapshot taken now should start replay from: records from here on may be newer. */
@@ -251,36 +279,31 @@ export class Journal {
       this.o.mode === "objects" ||
       this.count >= this.o.segmentRecords ||
       this.size + f.length > this.o.segmentBytes;
-    if (roll) {
-      const next = this.seg + 1;
-      // Create-if-absent. Append mode uses an append at offset 0 (works on directory buckets,
-      // where If-None-Match is not documented); objects mode uses If-None-Match.
-      const ok =
-        (this.o.mode === "append"
-          ? await this.store.append!(this.key(next), 0, f)
-          : !!(await this.store.put(this.key(next), f, { ifNoneMatch: "*" }))) || (await this.landed(this.key(next), 0, f));
-      if (!ok) return false;
-      this.seg = next;
-      this.size = f.length;
-      this.count = 1;
-      return true;
-    }
-    const ok = (await this.store.append!(this.key(this.seg), this.size, f)) || (await this.landed(this.key(this.seg), this.size, f));
-    if (!ok) return false;
-    this.size += f.length;
-    this.count++;
+    const current = this.generations[this.generations.length - 1];
+    const seg = this.seg + (roll ? 1 : 0);
+    const offset = roll ? 0 : this.size;
+    const key = this.key(current.id, seg);
+    const staged = this.o.mode === "append"
+      ? await this.store.append!(key, offset, f)
+      : (await this.store.put(key, f, { ifNoneMatch: "*" })) !== null;
+    if (!staged && !await this.landed(key, offset, f)) return false;
+    const prev = this.generations.slice(0, -1).filter((g) => g.seg >= this.trimmed);
+    if (!await this.publish([...prev, { ...current, seg, size: offset + f.length }], this.etag)) return false;
+    this.count = roll ? 1 : this.count + 1;
     return true;
   }
 
-  /**
-   * Delete segments before `from` (covered by a committed snapshot). The last segment always
-   * stays: it tells the next writer where the log ends.
-   */
+  /** Never delete COMMIT or any segment at or after the snapshot replay boundary. */
   async trim(from: number) {
-    const segs = await this.segments();
-    const last = segs[segs.length - 1];
-    const dead = segs.filter((s) => s < from && s !== last).map((s) => this.key(s));
+    const limit = Math.min(from, this.seg);
+    const owners = new Set(this.generations.map((g) => g.id));
+    const dead = (await this.store.list(`${this.o.prefix}/j/`))
+      .filter(({ key }) => {
+        const m = /^(?:([^/]+)\/)?(\d+)\.log$/.exec(key.slice(this.o.prefix.length + 3));
+        return m && owners.has(m[1] ?? "") && Number(m[2]) < limit;
+      }).map(({ key }) => key);
     if (dead.length) await this.store.delete(dead);
+    this.trimmed = Math.max(this.trimmed, limit);
     return dead.length;
   }
 }

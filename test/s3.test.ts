@@ -6,9 +6,9 @@ import { S3Store } from "../src/replication/blobstore";
 import { sqliteStorage, PG_CONF } from "./helpers";
 import { AwsClient } from "aws4fetch";
 
-// Runs against a local S3 emulator: `moto_server -p 5055` (set S3_TEST_ENDPOINT to override).
+// Runs against a local S3 emulator: `bun run verify` with RustFS (set S3_TEST_ENDPOINT to override).
 const endpoint = process.env.S3_TEST_ENDPOINT ?? "http://127.0.0.1:5055";
-const creds = { accessKeyId: "test", secretAccessKey: "test", region: "us-east-1" };
+const creds = { accessKeyId: "test", secretAccessKey: "test-local", region: "us-east-1" };
 const up = await fetch(endpoint).then(() => true, () => false);
 
 test.skipIf(!up)("S3Store: conditional writes behave", async () => {

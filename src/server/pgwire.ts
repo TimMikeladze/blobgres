@@ -83,12 +83,13 @@ export interface WireTransport {
 
 /** A connection's way into its database's session (TenantEngine.wire / wireClose). */
 export interface WireHandle {
+  lease?(sql: string): Promise<RpcResult<QueryResult>>;
   cycle(bytes: Uint8Array, o: { replay: boolean; named: string[]; stateful?: boolean }): Promise<Uint8Array>;
   close(statements: string[]): Promise<void>;
 }
 
 export interface WireBackend {
-  env: { BLOBGRES_TOKEN?: string; BLOBGRES_HOST_TENANT?: string };
+  env: { BLOBGRES_TOKEN?: string; BLOBGRES_HOST_TENANT?: string; BLOBGRES_PGWIRE_SESSION?: string; BLOBGRES_PGWIRE_LEASE_IDLE_MS?: string };
   openWire(db: string, session: WireSession): Promise<WireHandle>;
   /** A query outside the connection's session, in object row mode. */
   query(db: string, sql: string): Promise<RpcResult<QueryResult>>;
@@ -103,6 +104,7 @@ export class PgWireConnection {
   private readonly session: WireSession = { release: null, status: "I" };
   private pending: Uint8Array[] = [];
   private readonly statements = new Set<string>();
+  private readonly statementPrefix = enc.encode(crypto.randomUUID() + "_");
   /** Named statements sent to Postgres in earlier cycles: a restart since then breaks the connection. */
   private sent = 0;
   private queue: Promise<void> = Promise.resolve();
@@ -123,9 +125,12 @@ export class PgWireConnection {
 
   private fatal(message: string, code: string) {
     if (this.phase === "closed") return;
-    this.t.write(errorResponse(message, code));
-    this.t.end();
-    this.closed();
+    try {
+      this.t.write(errorResponse(message, code));
+      this.t.end();
+    } finally {
+      this.closed();
+    }
   }
 
   /** Bytes from the client. */
@@ -197,8 +202,14 @@ export class PgWireConnection {
     this.wire = wire;
     if ((this.phase as string) === "closed") return void wire.close([]);
     // Boots (or creates) the database, and reads what clients expect to be told at startup.
-    const r = await this.host.query(db, "select current_setting('server_version') v, current_setting('TimeZone') tz, current_setting('DateStyle') ds, current_setting('IntervalStyle') iv");
-    if (!r.ok) return this.fatal(r.error.message, "57P03");
+    const sql = "select current_setting('server_version') v, current_setting('TimeZone') tz, current_setting('DateStyle') ds, current_setting('IntervalStyle') iv";
+    const exclusive = this.host.env.BLOBGRES_PGWIRE_SESSION === "exclusive";
+    if (exclusive && !wire.lease) return this.fatal("exclusive sessions unavailable", "0A000");
+    const startup = exclusive ? wire.lease!(sql) : this.host.query(db, sql);
+    // A disconnect during login must wait for the reservation before releasing it.
+    this.queue = startup.then(() => {}, () => {});
+    const r = await startup;
+    if (!r.ok) return this.fatal(r.error.message, r.error.code === "53300" ? "53300" : "57P03");
     if ((this.phase as string) === "closed") return;
     const row = r.result.rows[0] as { v: string; tz: string; ds: string; iv: string };
     this.phase = "ready";
@@ -219,6 +230,7 @@ export class PgWireConnection {
         readyForQuery("I"),
       ]),
     );
+    this.armIdleTimeout();
     // Messages that arrived during auth.
     this.feed(new Uint8Array());
   }
@@ -233,6 +245,18 @@ export class PgWireConnection {
     }
   }
 
+  /** Drivers reuse statement names on different connections to the same backend. */
+  private scopeStatement(m: Uint8Array) {
+    // Parse has a statement name first. Bind has it after the portal name.
+    // Describe and Close identify statements with an S, and portals with a P.
+    const at = m[0] === 0x50 ? 5 : m[0] === 0x42 ? m.indexOf(0, 5) + 1 :
+      (m[0] === 0x44 || m[0] === 0x43) && m[5] === 0x53 ? 6 : 0;
+    if (!at || !m[at]) return m;
+    const scoped = concat([m.subarray(0, at), this.statementPrefix, m.subarray(at)]);
+    new DataView(scoped.buffer).setUint32(1, scoped.length - 1);
+    return scoped;
+  }
+
   private frontend(m: Uint8Array) {
     const type = m[0];
     if (type === 0x58) {
@@ -240,6 +264,7 @@ export class PgWireConnection {
       this.t.end();
       return this.closed();
     }
+    m = this.scopeStatement(m);
     this.track(m);
     this.pending.push(m);
     if (type === 0x51) {
@@ -258,31 +283,37 @@ export class PgWireConnection {
   private cycle(messages: Uint8Array[], replay: boolean) {
     const stateful = this.sent > 0;
     this.sent = this.statements.size;
-    if (this.idleTimer) clearTimeout(this.idleTimer);
-    this.idleTimer = null;
-    if (messages.some((m) => copiesFromStdin(sqlOf(m)))) {
-      this.queue = this.queue.then(() =>
-        this.send(concat([errorResponse(COPY_FROM_STDIN_MESSAGE, "0A000", "ERROR"), readyForQuery(this.session.status)])),
-      );
-      return;
-    }
+    const refused = messages.some((m) => copiesFromStdin(sqlOf(m)));
     const bytes = concat(messages);
     const named = messages.filter((m) => m[0] === 0x50).map((m) => nameOf(m, 5)).filter(Boolean);
     this.queue = this.queue.then(async () => {
       if (this.phase === "closed") return;
       try {
-        const out = await this.wire!.cycle(bytes, { replay, named, stateful });
+        if (this.idleTimer) clearTimeout(this.idleTimer);
+        this.idleTimer = null;
+        const out = refused
+          ? concat([errorResponse(COPY_FROM_STDIN_MESSAGE, "0A000", "ERROR"), readyForQuery(this.session.status)])
+          : await this.wire!.cycle(bytes, { replay, named, stateful });
         if ((this.phase as string) === "closed") return;
         this.send(out);
-        const idle = this.cfg.idleInTransactionMs ?? 30_000;
-        // Holding the session: inside a transaction, or between a Flush and its Sync.
-        if (this.session.release && idle > 0) {
-          this.idleTimer = setTimeout(() => this.fatal("terminating connection due to idle-in-transaction timeout", "25P03"), idle);
-        }
+        this.armIdleTimeout();
       } catch (e: any) {
         this.fatal(String(e?.message ?? e), e instanceof SessionLostError ? "57P01" : "XX000");
       }
     });
+  }
+
+  private armIdleTimeout() {
+    const tx = this.cfg.idleInTransactionMs ?? 30_000;
+    const configured = Number(this.host.env.BLOBGRES_PGWIRE_LEASE_IDLE_MS);
+    const lease = this.host.env.BLOBGRES_PGWIRE_SESSION === "exclusive"
+      ? (configured > 0 && configured <= 2_147_483_647 ? configured : 30_000)
+      : Infinity;
+    if (this.session.release && tx > 0 && tx <= lease) {
+      this.idleTimer = setTimeout(() => this.fatal("terminating connection due to idle-in-transaction timeout", "25P03"), tx);
+    } else if (Number.isFinite(lease)) {
+      this.idleTimer = setTimeout(() => this.fatal("exclusive connection idle timeout", "57P05"), lease);
+    }
   }
 
   /** The transport closed (or this side closed it): free the session. */

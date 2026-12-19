@@ -242,3 +242,16 @@ test.skipIf(!up)("psql-style pgwire through the Worker's WebSocket and pgwire-pr
     proxy.stop();
   }
 }, 120_000);
+
+test.skipIf(!up)("Worker SQL boundaries and keyed batch retries", async () => {
+  const t = client.tenant(`receipts-${Date.now()}`);
+  await t.exec("create table t(n int)");
+  await expect(t.exec("begin")).rejects.toMatchObject({ status: 400 });
+  const batch = [{ sql: "insert into t values(1) returning random() as original" }];
+  await expect(t.transaction([...batch, { sql: "/* end */ COMMIT" }])).rejects.toMatchObject({ status: 400 });
+  const opts = { idempotencyKey: "request" };
+  const reply = await t.transaction(batch, opts);
+  expect(await t.transaction(batch, opts)).toEqual(reply);
+  await expect(t.transaction([{ sql: "select 1" }], opts)).rejects.toMatchObject({ status: 409 });
+  expect((await t.query("select n from t")).rows).toEqual([{ n: 1 }]);
+}, 60_000);

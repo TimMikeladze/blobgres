@@ -31,7 +31,10 @@
     "deploy:aws:fargate": "bash scripts/deploy-aws-fargate.sh",
     "deploy:fly": "bash scripts/deploy-fly.sh",
     "build:client": "tsc -p tsconfig.client.json",
-    "prepare": "npm run build:client"
+    "prepare": "npm run build:client",
+    "manage": "bun src/manage/main.ts",
+    "blobgres": "bun src/manage/cli.ts",
+    "verify": "bash scripts/verify.sh"
   },
   "dependencies": {
     "@bokuweb/zstd-wasm": "^0.0.28",
@@ -54,7 +57,9 @@
     "dist",
     "src",
     "build",
-    "README.md"
+    "README.md",
+    "console",
+    "site/fonts"
   ],
   "peerDependencies": {
     "drizzle-orm": ">=0.36",
@@ -71,5 +76,8 @@
   "optionalDependencies": {
     "@aws-sdk/client-lambda-microvms": "^3.1188.0",
     "@aws-sdk/client-s3": "^3.1188.0"
+  },
+  "bin": {
+    "blobgres": "./src/manage/cli.ts"
   }
 }

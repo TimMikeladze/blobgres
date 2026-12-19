@@ -78,7 +78,7 @@ const { rows } = await db.query(
   },
   {
     id: "backup", symbol: "cloud", label: "Back up changes",
-    body: "With a bucket connected, changes upload about two seconds after commit. If local storage is lost, the next request restores the database from the bucket.",
+    body: "Restore a saved version from a bucket. Cloudflare schedules uploads within seconds. Journaled hosts log writes before replying and take snapshots separately.",
     code: `const db = client.tenant("acme");
 
 // Save pending changes now.
@@ -248,7 +248,7 @@ function workbench() {
   <main class="wrap">
     <section class="intro">
       <div><h1>Serverless Postgres on object storage.</h1>
-        <p>Test changes on a copy. With S3 or R2 connected, blobgres backs up new data after a few seconds.</p></div>
+        <p>Test changes on a copy. Save changes to S3 or R2 and check which versions you can restore.</p></div>
       ${cta}
     </section>
     <section class="workspace" id="how-it-works" aria-label="Example workspace">

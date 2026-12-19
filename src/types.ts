@@ -11,6 +11,12 @@ export interface QueryResult<T = any> {
   affectedRows: number;
 }
 
+export interface TransactionOptions {
+  rowMode?: RowMode;
+  /** Repeat the same batch and key to recover the original result after a lost reply. */
+  idempotencyKey?: string;
+}
+
 export interface Statement {
   sql: string;
   params?: unknown[];

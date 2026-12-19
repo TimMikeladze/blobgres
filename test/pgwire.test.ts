@@ -275,3 +275,78 @@ test("with a journal, a commit over pgwire survives losing the host", async () =
   expect(r.ok && (r.result.rows[0] as any).c).toBe(2);
   await h2.shutdown();
 }, 120_000);
+
+test("refusing COPY in an idle transaction still releases the session by the deadline", async () => {
+  const c = await connect("copy-timeout");
+  c.on("error", () => {});
+  try {
+    await c.query("create table t(n int)");
+    await c.query("begin; insert into t values (1)");
+    await expect(c.query("copy t from stdin")).rejects.toMatchObject({ code: "0A000" });
+    const r = await client.tenant("copy-timeout").query("select n from t");
+    expect(r.rows).toEqual([]);
+  } finally { await c.end(); }
+}, 10_000);
+
+test("two drivers can use the same prepared statement name", async () => {
+  const a = await connect("names"), b = await connect("names");
+  const q = { name: "lookup", text: "select 1 as n" };
+  try {
+    await a.query(q);
+    expect((await b.query({ ...q, text: "select 2 as n" })).rows).toEqual([{ n: 2 }]);
+    expect((await a.query(q)).rows).toEqual([{ n: 1 }]);
+  } finally { await Promise.all([a.end(), b.end()]); }
+}, 30_000);
+
+test("exclusive pgwire refuses competitors, clears state on disconnect, and expires idle leases", async () => {
+  const h = new TenantHost({
+    BLOBGRES_TOKEN: "secret", BLOBGRES_PGWIRE_SESSION: "exclusive",
+    BLOBGRES_PGWIRE_LEASE_IDLE_MS: "1600", BLOBGRES_TENANT_IDLE_MS: "0",
+  }, { store: null });
+  const w = await listenPgWire(h, { port: 0, hostname: "127.0.0.1", ssl: "off" });
+  const dial = async () => {
+    const c = new pg.Client({ host: "127.0.0.1", port: w.port, database: "reserved", user: "app", password: "secret" });
+    c.on("error", () => {});
+    await c.connect();
+    return c;
+  };
+  const api = h.api("reserved");
+  const afterClose = async () => {
+    for (let i = 0; i < 200; i++) {
+      const status = await api.status("reserved");
+      if (status.ok) return;
+      expect(status.error.code).toBe("53300");
+      await Bun.sleep(10);
+    }
+    throw new Error("lease not released");
+  };
+  try {
+    expect((await api.exec("reserved", "create table t(n int); create temp table before_wire(n int)")).ok).toBe(true);
+    const a = await dial();
+    expect((await a.query("select to_regclass('before_wire') as t")).rows).toEqual([{ t: null }]);
+    await a.query("create temp table session_t(n int); set search_path = pg_catalog,public; select pg_advisory_lock(42)");
+    await a.query("begin; insert into t values(1)");
+    await expect(dial()).rejects.toMatchObject({ code: "53300" });
+    for (const outcome of await Promise.all([api.query("reserved", "select * from session_t"), api.status("reserved"),
+      api.destroy("reserved", "reserved"), api.evict("reserved")])) {
+      expect(outcome).toMatchObject({ ok: false, error: { code: "53300" } });
+    }
+    await a.end();
+    await afterClose();
+    const b = await dial();
+    expect((await b.query("select n from t")).rows).toEqual([]);
+    expect((await b.query("select to_regclass('session_t') as t, pg_advisory_unlock(42) as held")).rows).toEqual([{ t: null, held: false }]);
+    expect((await b.query("show search_path")).rows[0].search_path).not.toBe("pg_catalog, public");
+    await Bun.sleep(2000);
+    await expect(b.query("select 1")).rejects.toThrow();
+    await afterClose();
+    expect((await api.query("reserved", "select 1")).ok).toBe(true);
+    const stale = await dial();
+    await (h as any).slots.get("reserved").engine.close();
+    await expect(stale.query("select 1")).rejects.toMatchObject({ code: "57P01" });
+    await afterClose();
+  } finally {
+    w.stop();
+    await h.shutdown();
+  }
+}, 20_000);

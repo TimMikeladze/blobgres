@@ -2,6 +2,8 @@
 
 December 19, 2026 · [revision 3715715](https://github.com/TimMikeladze/blobgres/tree/3715715779c5fab6c7e3f9dd3a96944e4fe48b55) · self-hosted Postgres on object storage
 
+This is the original audit. For the changes since this revision see the [release checklist](release.md), [recovery guide](recovery.md) and [management guide](management.md).
+
 **Keep PGlite. Hold production rollout for irreplaceable data.** The first release I'd target lets a developer fork a small application database, apply a migration in CI, run tests with their existing Postgres driver and automatically retire the fork. The existing client can create the fork and run migrations today. The service needs to make creation, recovery and cleanup safe to repeat.
 
 The highest risk is silent loss. With two acknowledged writes during a snapshot, one local database had **20,001 rows** and a replacement host recovered **1**. A separate duplicate fork returned the expected conflict but removed the protection keeping the first fork readable. I reproduced both locally. I did not inspect deployed databases.

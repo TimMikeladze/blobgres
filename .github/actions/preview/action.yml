@@ -1,0 +1,38 @@
+name: Blobgres preview
+description: Fork a trusted template and start a local Postgres proxy for this CI job
+inputs:
+  url:
+    required: true
+    description: Management URL
+  token:
+    required: true
+    description: Management token
+  template:
+    required: true
+    description: Sanitized template name
+  name:
+    required: false
+    description: Optional unique database name
+  ttl:
+    required: false
+    default: 1h
+    description: Database and credential lifetime
+outputs:
+  name:
+    description: Preview database name
+    value: ${{ steps.launch.outputs.name }}
+  id:
+    description: Database ID for explicit early expiration
+    value: ${{ steps.launch.outputs.id }}
+runs:
+  using: composite
+  steps:
+    - id: launch
+      shell: bash
+      env:
+        BLOBGRES_URL: ${{ inputs.url }}
+        BLOBGRES_MANAGEMENT_TOKEN: ${{ inputs.token }}
+        SOURCE: ${{ inputs.template }}
+        TARGET: ${{ inputs.name }}
+        TTL: ${{ inputs.ttl }}
+      run: bash "$GITHUB_ACTION_PATH/preview.sh"

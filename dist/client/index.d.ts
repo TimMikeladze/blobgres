@@ -1,5 +1,5 @@
-import type { QueryResult, RowMode, Statement, TenantStatus, RpcError, History } from "../types";
-export type { QueryResult, RowMode, Statement, TenantStatus, RpcError, ForkResult, History } from "../types";
+import type { QueryResult, RowMode, Statement, TransactionOptions, TenantStatus, RpcError, History } from "../types";
+export type { QueryResult, RowMode, Statement, TransactionOptions, TenantStatus, RpcError, ForkResult, History } from "../types";
 export interface ClientOptions {
     /** Base URL of the deployed Worker, e.g. https://blobgres.example.workers.dev */
     url: string;
@@ -40,9 +40,7 @@ export declare class TenantClient {
     /** Run several statements (no params) in one round trip. */
     exec(sql: string): Promise<QueryResult<any>[]>;
     /** Run statements atomically in one round trip. */
-    transaction(statements: Statement[], opts?: {
-        rowMode?: RowMode;
-    }): Promise<QueryResult<any>[]>;
+    transaction(statements: Statement[], opts?: TransactionOptions): Promise<QueryResult<any>[]>;
     status(): Promise<TenantStatus>;
     /** Force an immediate replication to object storage (optionally a full base snapshot). */
     replicate(opts?: {
@@ -71,6 +69,7 @@ export declare class TenantClient {
      */
     fork(to: string, opts?: {
         at?: number;
+        operationId?: string;
     }): Promise<TenantClient & {
         version: number;
     }>;

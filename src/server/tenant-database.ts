@@ -9,7 +9,7 @@ import { fromDurableObjectStorage } from "../fs/storage";
 import { R2Store, S3Store, type BlobStore, type R2BucketLike } from "../replication/blobstore";
 import { DEFAULT_POSTGRESQL_CONF, INITIAL_MEMORY } from "../config";
 import { TenantEngine, type EngineEnv } from "../engine/tenant-engine";
-import type { RowMode, Statement } from "../types";
+import type { RowMode, Statement, TransactionOptions } from "../types";
 import { PgWireConnection, pgwireTenant, type WireBackend } from "./pgwire";
 
 export interface PgliteEnv extends EngineEnv {
@@ -101,6 +101,7 @@ export class TenantDatabase extends DurableObject<PgliteEnv> {
       openWire: async (db, session) => {
         let closed = false;
         return {
+          lease: (sql) => engine.wireLease(db, session, sql),
           cycle: (bytes, o) => engine.wire(db, session, bytes, o),
           close: async (statements) => {
             if (closed) return;
@@ -148,7 +149,7 @@ export class TenantDatabase extends DurableObject<PgliteEnv> {
   exec(tenant: string, sql: string) {
     return this.engine.exec(tenant, sql);
   }
-  transaction(tenant: string, statements: Statement[], opts: { rowMode?: RowMode } = {}) {
+  transaction(tenant: string, statements: Statement[], opts: TransactionOptions = {}) {
     return this.engine.transaction(tenant, statements, opts);
   }
   status(tenant: string) {
@@ -163,7 +164,7 @@ export class TenantDatabase extends DurableObject<PgliteEnv> {
   collectGarbage(tenant: string, opts: { minAgeMs?: number } = {}) {
     return this.engine.collectGarbage(tenant, opts);
   }
-  fork(tenant: string, to: string, opts: { at?: number } = {}) {
+  fork(tenant: string, to: string, opts: { at?: number; operationId?: string } = {}) {
     return this.engine.fork(tenant, to, opts);
   }
   history(tenant: string) {

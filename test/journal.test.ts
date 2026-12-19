@@ -2,6 +2,7 @@ import { test, expect } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Journal } from "../src/journal/journal";
 import { MemoryStore } from "../src/replication/blobstore";
 import { TenantHost, type HostEnv } from "../src/node/host";
 import type { RpcResult } from "../src/types";
@@ -14,7 +15,7 @@ const ok = async <T,>(p: Promise<RpcResult<T>>): Promise<T> => {
 const rows = async (h: TenantHost, t: string, sql: string) => (await ok(h.api(t).query(t, sql))).rows as any[];
 const sum = async (h: TenantHost, t: string) =>
   (await rows(h, t, `select count(*)::int c, coalesce(md5(string_agg(id::text || v, ',' order by id)), '') s from t`))[0];
-const segments = (s: MemoryStore, prefix: string) => [...s.objects.keys()].filter((k) => k.startsWith(`${prefix}/j/`)).sort();
+const segments = (s: MemoryStore, prefix: string) => [...s.objects.keys()].filter((k) => k.startsWith(`${prefix}/j/`) && k.endsWith(".log")).sort();
 
 function host(store: MemoryStore, env: Partial<HostEnv> = {}) {
   return new TenantHost(
@@ -202,7 +203,7 @@ test("objects mode: hundreds of records replay in order", async () => {
   await b.shutdown();
 }, 300_000);
 
-test("exec on cold data: one BEGIN..COMMIT block replays by itself; a partly committed one does not", async () => {
+test("exec on cold data: one BEGIN..COMMIT block replays by itself; a stray COMMIT is refused before execution", async () => {
   const store = new MemoryStore();
   store.appendable = true;
   const a = host(store, { BLOBGRES_LOCAL_MAX_MB: "1" });
@@ -217,7 +218,116 @@ test("exec on cold data: one BEGIN..COMMIT block replays by itself; a partly com
   expect((await rows(a, "acme", `select count(*)::int c from log`))[0].c).toBe(1);
   await ok(a.api("acme").evict("acme"));
   const p = await a.api("acme").exec("acme", `insert into log(note) values ('two'); COMMIT; select count(*) from t where v like 'a%';`);
-  if (!p.ok) expect(p.error.message).toMatch(/stay committed/);
-  expect((await rows(a, "acme", `select count(*)::int c from log where note = 'two'`))[0].c).toBe(1);
+  expect(p.ok).toBe(false);
+  expect((await rows(a, "acme", `select count(*)::int c from log where note = 'two'`))[0].c).toBe(0);
   await a.shutdown();
 }, 300_000);
+
+for (const mode of ["append", "objects"] as const) {
+  test(`${mode}: pending commit, cut, rollover, trim, takeover and stale publication`, async () => {
+    const store = new MemoryStore();
+    store.appendable = mode === "append";
+    const fresh = () => host(store, { BLOBGRES_JOURNAL: mode });
+    const a = fresh();
+    const db = a.api("acme");
+    await ok(db.exec("acme", "create table t(id int primary key, v text); insert into t values(1,'seed')"));
+    const engine = (a as any).slots.get("acme").engine;
+    engine.journal.o.segmentRecords = 1;
+    const put = store.put.bind(store);
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    let paused = false, injected = false;
+    store.put = async (key, body, cond) => {
+      if (!paused && key.endsWith("/j/COMMIT")) {
+        paused = true;
+        started.resolve();
+        await resume.promise;
+      } else if (!injected && key.includes("/n/")) {
+        injected = true;
+        resume.resolve();
+        for (const start of [3, 10003]) {
+          await ok(db.query("acme", "insert into t select g, md5(g::text) from generate_series($1::int,$2::int) g", [start, start + 9999]));
+        }
+      }
+      return put(key, body, cond);
+    };
+    const pending = ok(db.query("acme", "insert into t values(2,'pending')"));
+    await started.promise;
+    await engine.tick();
+    await pending;
+    store.put = put;
+    expect(injected).toBe(true);
+    const want = await sum(a, "acme");
+    expect(want.c).toBe(20002);
+    const b = fresh();
+    expect(await sum(b, "acme")).toEqual(want);
+    const next = (b as any).slots.get("acme").engine;
+    next.journal.o.segmentRecords = 1;
+    const oldKeys = segments(store, "tenants/acme");
+    await ok(b.api("acme").query("acme", "insert into t values(20003,'successor')"));
+    await next.tick();
+    expect(oldKeys.some((key) => !store.objects.has(key))).toBe(true);
+    const stale = await db.query("acme", "insert into t values(20004,'stale')");
+    expect(!stale.ok && stale.error.fenced).toBe(true);
+    const c = fresh();
+    expect(await sum(c, "acme")).toEqual(await sum(b, "acme"));
+    for (const h of [a, b, c]) await h.shutdown();
+  }, 120_000);
+
+  test(`${mode}: latest fork recovers the source on a fresh host`, async () => {
+    const store = new MemoryStore();
+    store.appendable = mode === "append";
+    const fresh = () => host(store, { BLOBGRES_JOURNAL: mode });
+    const a = fresh();
+    await ok(a.api("acme").exec("acme", "create table t(id int primary key, v text); insert into t values(1,'seed')"));
+    if (mode === "objects") await ok(a.api("acme").replicate("acme"));
+    await ok(a.api("acme").query("acme", "insert into t values(2,'tail')"));
+    const want = await sum(a, "acme");
+    const b = fresh();
+    await ok(b.api("acme").fork("acme", "child"));
+    expect(await sum(b, "child")).toEqual(want);
+    expect(await sum(b, "acme")).toEqual(want);
+    const refused = await b.api("acme").destroy("acme", "acme");
+    expect(refused.ok).toBe(false);
+    expect(await sum(b, "acme")).toEqual(want);
+    await ok(b.api("acme").query("acme", "insert into t values(3,'after refusal')"));
+    await ok(b.api("acme").replicate("acme"));
+    await a.shutdown();
+    await b.shutdown();
+  }, 120_000);
+}
+
+for (const mode of ["append", "objects"] as const) {
+  test(`${mode}: migrate flat segments, reconcile lost marker response, ignore uncommitted bytes`, async () => {
+    const store = new MemoryStore();
+    store.appendable = mode === "append";
+    const open = () => new Journal(store, { prefix: "t", mode, writerId: crypto.randomUUID() });
+    const rec = (ver: number) => ({ ver, fmt: 0, nextFid: 1, nodes: [], deleted: [], chunks: [], locs: [] });
+    const legacy = open();
+    await legacy.open();
+    await legacy.append(rec(1));
+    for (const key of segments(store, "t")) {
+      await store.put("t/j/" + key.split("/").pop(), store.objects.get(key)!.body);
+      await store.delete([key]);
+    }
+    await store.delete(["t/j/COMMIT"]);
+    const migrated = open();
+    expect(await migrated.open()).toBe(1);
+    const put = store.put.bind(store);
+    store.put = async (key, bytes, cond) => {
+      const etag = await put(key, bytes, cond);
+      if (key.endsWith("/COMMIT")) throw new Error("response lost");
+      return etag;
+    };
+    await migrated.append(rec(2));
+    store.put = async (key, bytes, cond) => {
+      if (key.endsWith("/COMMIT")) throw new Error("crash before publication");
+      return put(key, bytes, cond);
+    };
+    await expect(migrated.append(rec(3))).rejects.toThrow("crash before publication");
+    store.put = put;
+    const seen: number[] = [];
+    await open().open(0, (rs) => seen.push(...rs.map((r) => r.ver)));
+    expect(seen).toEqual([1, 2]);
+  });
+}

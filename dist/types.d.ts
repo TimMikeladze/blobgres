@@ -8,6 +8,11 @@ export interface QueryResult<T = any> {
     fields: Field[];
     affectedRows: number;
 }
+export interface TransactionOptions {
+    rowMode?: RowMode;
+    /** Repeat the same batch and key to recover the original result after a lost reply. */
+    idempotencyKey?: string;
+}
 export interface Statement {
     sql: string;
     params?: unknown[];
@@ -37,6 +42,8 @@ export interface TenantStatus {
     tenant: string;
     booted: boolean;
     wasmHeapBytes: number | null;
+    /** Chunk cache size in bytes (sized from BLOBGRES_MEMORY_MB when set). */
+    cacheBytes: number | null;
     bootMs: number;
     databaseBytes: number | null;
     storedBytes: number;

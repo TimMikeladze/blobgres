@@ -1,3 +1,5 @@
+import { InvalidSqlRequest, KeyConflict, replayable, validateSql } from "../server/sql";
+export { COPY_FROM_STDIN_MESSAGE, copiesFromStdin, replayable, sqlKeywords } from "../server/sql";
 import { installTemplate } from "../fs/template";
 import type { PGlite, Results } from "@electric-sql/pglite";
 import { DOStorageFS, type JournalRecord } from "../fs/do-storage-fs";
@@ -8,7 +10,7 @@ import { Journal, type JournalMode } from "../journal/journal";
 import { Replicator, FencedError, ForkError, forkDatabase, livePins, readHistory, type Head } from "../replication/replicator";
 import type { BlobStore } from "../replication/blobstore";
 import { DRIVER_PARSERS, TOUCHES_EXTENSIONS, hasArrayParam, vectorSerializers, type Serializers } from "../server/parsers";
-import type { QueryResult, RpcResult, Statement, RowMode, TenantStatus } from "../types";
+import type { QueryResult, RpcResult, Statement, RowMode, TransactionOptions, TenantStatus } from "../types";
 
 /**
  * Everything the engine needs from the platform it runs on. Cloudflare: a Durable Object.
@@ -46,6 +48,10 @@ export interface EngineHost {
 
 /** Settings, read from Worker vars or process environment variables. */
 export interface EngineEnv {
+  /** Reserve a fresh Postgres session per pgwire connection. Default shared. */
+  BLOBGRES_PGWIRE_SESSION?: string;
+  /** Idle timeout for an exclusive connection, in milliseconds. Default 30000. */
+  BLOBGRES_PGWIRE_LEASE_IDLE_MS?: string;
   /** Shared secret for the HTTP API (Authorization: Bearer ...). */
   BLOBGRES_TOKEN?: string;
   /** Key prefix under which tenants live. Default "tenants". */
@@ -98,39 +104,13 @@ export interface EngineEnv {
 }
 
 const MB = 2 ** 20;
-/**
- * Multi-statement SQL that controls transactions cannot be re-run blindly after a fault. Matches
- * statements that start with a transaction keyword (not CASE ... END inside an expression).
- */
-const TX_CONTROL = /(^|;)\s*(begin|commit|end|rollback|abort|savepoint|release|prepare\s+transaction|start\s+transaction)\b/gi;
+const SYNC = Uint8Array.of(0x53, 0, 0, 0, 4);
 
-/**
- * Can this exec be run again after a fault? Yes without transaction control (it runs as one
- * implicit transaction), and yes for exactly one BEGIN ... COMMIT block around everything (the
- * fault aborts it, and it is rolled back). Anything else may have committed part of itself.
- */
-/** SQL with comments and quoted text blanked out, for spotting statements by keyword. */
-export function sqlKeywords(sql: string) {
-  return sql.replace(/\/\*[\s\S]*?\*\/|--[^\n]*|'(?:[^']|'')*'|"(?:[^"]|"")*"|\$(\w*)\$[\s\S]*?\$\1\$/g, " ");
+async function batchDigest(statements: Statement[], rowMode: RowMode) {
+  const input = JSON.stringify([rowMode, statements.map(s => [s.sql, s.params ?? []])]);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
 }
-
-/**
- * PGlite has no client to send COPY data: Postgres asking for it spins the WASM forever and
- * hangs the whole process. COPY ... TO STDOUT works.
- */
-export const copiesFromStdin = (sql: string) => /\bcopy\b[^;]*\bfrom\s+stdin\b/i.test(sqlKeywords(sql));
-export const COPY_FROM_STDIN_MESSAGE = "COPY FROM STDIN is not supported; use INSERT";
-function refuseCopyFromStdin(...sqls: string[]) {
-  if (sqls.some(copiesFromStdin)) throw new Error(COPY_FROM_STDIN_MESSAGE);
-}
-
-export function replayable(sql: string): boolean {
-  const ctl = [...sql.matchAll(TX_CONTROL)].map((m) => m[2].toLowerCase().replace(/\s+/g, " "));
-  if (!ctl.length) return true;
-  const body = sql.replace(/;\s*$/, "");
-  return ctl.length === 2 && /^(begin|start transaction)$/.test(ctl[0]) && /^(commit|end)$/.test(ctl[1]) && /\b(commit|end)\s*$/i.test(body) && /^\s*(begin|start\s+transaction)\b/i.test(sql);
-}
-
 
 /** A pgwire connection's hold on the database's one Postgres session. */
 export interface WireSession {
@@ -145,6 +125,11 @@ export interface WireSession {
 /** Postgres restarted under a pgwire connection: its session (prepared statements, settings) is gone. */
 export class SessionLostError extends Error {}
 
+class SessionBusy extends Error {
+  readonly code = "53300";
+  constructor() { super("tenant reserved by an exclusive pgwire connection"); }
+}
+
 
 /** A simple Query protocol message. */
 export function simpleQuery(sql: string): Uint8Array {
@@ -156,7 +141,16 @@ export function simpleQuery(sql: string): Uint8Array {
   return out;
 }
 
-const deallocate = (name: string) => `DEALLOCATE "${name.replace(/"/g, '""')}"`;
+/** Protocol names can be longer than the 63 bytes accepted by SQL DEALLOCATE. */
+function closeStatement(name: string) {
+  const body = new TextEncoder().encode("S" + name + "\0");
+  const bytes = new Uint8Array(5 + body.length + SYNC.length);
+  bytes[0] = 0x43;
+  new DataView(bytes.buffer).setUint32(1, body.length + 4);
+  bytes.set(body, 5);
+  bytes.set(SYNC, 5 + body.length);
+  return bytes;
+}
 
 /** Execute of a portal that doesn't exist, then Sync. */
 const CLOSE_CYCLE = (() => {
@@ -216,8 +210,8 @@ const errorOf = (e: any) => ({
   hint: e?.hint as string | undefined,
   position: e?.position as string | undefined,
   fenced: e instanceof FencedError || e?.name === "FencedError" || undefined,
-  conflict: ((e instanceof ForkError || e?.name === "ForkError") && e.status !== 400) || undefined,
-  invalid: ((e instanceof ForkError || e?.name === "ForkError") && e.status === 400) || undefined,
+  conflict: e instanceof SessionBusy || e instanceof KeyConflict || ((e instanceof ForkError || e?.name === "ForkError") && e.status !== 400) || undefined,
+  invalid: e instanceof InvalidSqlRequest || ((e instanceof ForkError || e?.name === "ForkError") && e.status === 400) || undefined,
 });
 
 const toResult = (r: Results<any>): QueryResult => ({
@@ -246,6 +240,9 @@ export class TenantEngine {
   private storageReady?: Promise<void>;
   private pgReady?: Promise<PGlite>;
   private alarmSet = false;
+  private retryAfter = 0;
+  get booted() { return !!this.pg; }
+  get replicationRetryAt() { return this.retryAfter; }
   private bootMs = 0;
   private fencedReason: string | null = null;
   private tier: Fetcher | null = null;
@@ -258,6 +255,7 @@ export class TenantEngine {
   private active = 0;
   /** One Postgres session: HTTP requests and pgwire cycles take turns; an open wire transaction keeps it. */
   private readonly lock = new Lock();
+  private readonly maintenance = new Lock();
   private lastSizeCheck = 0;
   private evictions = 0;
   private evictedBytes = 0;
@@ -318,7 +316,7 @@ export class TenantEngine {
           await this.restoreFromRemote(fs, tenant);
         }
         try {
-          await this.rep.open();
+          if (!this.journal) await this.rep.open();
         } catch (e) {
           if (e instanceof FencedError) this.fencedReason = e.message;
           // Otherwise (bucket briefly unreachable): keep serving from local storage, which is the
@@ -355,9 +353,9 @@ export class TenantEngine {
     const rep = this.rep!;
     if (!fs.isEmpty()) {
       const raw = fs.getMeta("journal_at");
-      const at = raw ? (JSON.parse(String(raw)) as { seg: number; size: number }) : { seg: -1, size: 0 };
-      await j.open(Math.max(0, at.seg)); // this host wrote everything after `at`, if anything
-      if (j.endBeforeSeal.seg === at.seg && j.endBeforeSeal.size === at.size) {
+      const at = raw ? (JSON.parse(String(raw)) as { seg: number; size: number; id?: string }) : { seg: -1, size: 0 };
+      await j.open(0, undefined, true);
+      if (at.id && at.id === j.endBeforeSeal.id && j.endBeforeSeal.seg === at.seg && j.endBeforeSeal.size === at.size) {
         try {
           await rep.open();
           fs.putMeta("journal_at", JSON.stringify(j.end));
@@ -390,6 +388,7 @@ export class TenantEngine {
       fs.applyJournal(records);
       replayed += records.length;
     });
+    await rep.verifyClaim();
     if (replayed) {
       fs.putMeta("tenant", tenant);
       fs.putMeta("pg_ready", 1);
@@ -451,7 +450,7 @@ export class TenantEngine {
   private async restoreFromRemote(fs: DOStorageFS, tenant: string) {
     // Lazy only applies to indexed chains (written with tiering on); others restore eagerly.
     const lazy = this.tiering !== false && (this.env.BLOBGRES_LAZY_RESTORE ?? "on") !== "off";
-    await this.rep!.restore({ lazy });
+    await this.rep!.restore({ lazy, claimed: !!this.journal });
     if (lazy && this.tier) await this.tier.fetchAll({ filter: (f) => !f.evictable });
     fs.putMeta("tenant", tenant);
     fs.putMeta("pg_ready", 1);
@@ -551,9 +550,17 @@ export class TenantEngine {
         const release = await this.lock.acquire();
         let v: T;
         try {
+          if (this.lease) throw new SessionBusy();
           const pg = await this.writable(tenant);
           this.fs!.takeMisses();
-          v = await fn(pg);
+          let completed = false;
+          try {
+            v = await fn(pg);
+            completed = true;
+          } finally {
+            const idle = await this.ensureIdle(pg);
+            if (!idle && completed) throw new InvalidSqlRequest("HTTP cannot leave a transaction open");
+          }
           // PGlite skips its sync after the COMMIT of pg.transaction(): without this, a transaction
           // would sit in memory until the next query, and be lost if the object were evicted first.
           this.fs!.flush(true);
@@ -633,7 +640,17 @@ export class TenantEngine {
 
   /** The alarm: replicate, evict, prefetch. */
   async tick() {
+    const release = await this.maintenance.acquire();
+    try {
+      await this.tickOnce();
+    } finally {
+      release();
+    }
+  }
+
+  private async tickOnce() {
     this.alarmSet = false;
+    this.retryAfter = 0;
     let tenant: unknown = this.fs?.getMeta("tenant");
     if (!tenant) {
       try {
@@ -663,6 +680,7 @@ export class TenantEngine {
         return;
       }
       console.error(`[blobgres ${tenant}] replication failed, retrying`, String(e));
+      this.retryAfter = Date.now() + 5000;
       this.scheduleReplication(5_000);
     }
   }
@@ -727,6 +745,7 @@ export class TenantEngine {
 
   private async run<T>(fn: () => Promise<T>): Promise<RpcResult<T>> {
     try {
+      if (this.lease) throw new SessionBusy();
       return { ok: true, result: await fn() };
     } catch (e) {
       return { ok: false, error: errorOf(e) };
@@ -749,14 +768,27 @@ export class TenantEngine {
     return serializers;
   }
 
+  /** Sync reports the actual transaction state even on SQL errors. Keep the session lock until idle. */
+  private async ensureIdle(pg: PGlite) {
+    try {
+      if (readyStatus(pg.execProtocolRawSync(SYNC)) === "I") return true;
+      if (readyStatus(pg.execProtocolRawSync(simpleQuery("ROLLBACK"))) === "I") return false;
+    } catch {
+      // An unresponsive backend cannot be handed off to another request.
+    }
+    await this.closePg();
+    throw new Error("lost Postgres session while checking transaction status");
+  }
+
   query(tenant: string, sql: string, params: unknown[] = [], opts: { rowMode?: RowMode } = {}) {
     return this.run(async () => {
-      refuseCopyFromStdin(sql);
+      validateSql(sql);
       // Read in its own withFaults: a fault there must not replay the statement.
       const serializers = await this.vectorParams(params, () => this.withFaults(tenant, vectorSerializers));
       try {
         return await this.withFaults(tenant, async (pg) =>
           toResult(await pg.query(sql, params, { rowMode: opts.rowMode ?? "object", parsers: DRIVER_PARSERS, serializers })),
+          { replay: replayable(sql) },
         );
       } finally {
         if (TOUCHES_EXTENSIONS.test(sql)) this.dropSerializers();
@@ -765,43 +797,53 @@ export class TenantEngine {
   }
 
   exec(tenant: string, sql: string) {
-    // A multi-statement string runs as one implicit transaction unless it has its own
-    // transaction control; only then is replaying it after a fault unsafe.
-    const replay = replayable(sql);
-    const hasTxControl = [...sql.matchAll(TX_CONTROL)].length > 0;
     return this.run(() => {
-      refuseCopyFromStdin(sql);
-      return this.withFaults(
-        tenant,
-        async (pg) => {
-          try {
-            return (await pg.exec(sql, { parsers: DRIVER_PARSERS })).map(toResult);
-          } catch (e) {
-            // An error inside an explicit BEGIN leaves the session in an aborted transaction.
-            if (hasTxControl) await pg.exec("ROLLBACK").catch(() => {});
-            throw e;
-          } finally {
-            if (TOUCHES_EXTENSIONS.test(sql)) this.dropSerializers();
-          }
-        },
-        { replay },
-      );
+      validateSql(sql, true);
+      return this.withFaults(tenant, async (pg) => {
+        try {
+          return (await pg.exec(sql, { parsers: DRIVER_PARSERS })).map(toResult);
+        } finally {
+          if (TOUCHES_EXTENSIONS.test(sql)) this.dropSerializers();
+        }
+      }, { replay: replayable(sql) });
     });
   }
 
-  transaction(tenant: string, statements: Statement[], opts: { rowMode?: RowMode } = {}) {
-    return this.run(() =>
-      this.withFaults(tenant, async (pg) => {
-        refuseCopyFromStdin(...statements.map((s) => s.sql));
+  transaction(tenant: string, statements: Statement[], opts: TransactionOptions = {}) {
+    return this.run(async () => {
+      const { idempotencyKey: key, rowMode = "object" } = opts;
+      if (key !== undefined && (typeof key !== "string" || !key.trim() || key.length > 256 || key.includes("\0"))) {
+        throw new InvalidSqlRequest("idempotencyKey must be a nonempty string up to 256 characters");
+      }
+      if (rowMode !== "object" && rowMode !== "array") throw new InvalidSqlRequest("invalid rowMode");
+      for (const s of statements) validateSql(s.sql);
+      const digest = key && await batchDigest(statements, rowMode);
+      return this.withFaults(tenant, async (pg) => {
         try {
           return await pg.transaction(async (tx) => {
+            if (key) {
+              await tx.exec(`CREATE SCHEMA IF NOT EXISTS blobgres_internal;
+                CREATE TABLE IF NOT EXISTS blobgres_internal.transactions (
+                  request_key text PRIMARY KEY, digest text NOT NULL, result text NOT NULL
+                )`);
+              const { rows } = await tx.query<{digest: string; result: string}>(
+                "SELECT digest, result FROM blobgres_internal.transactions WHERE request_key = $1", [key]);
+              if (rows.length) {
+                if (rows[0].digest !== digest) throw new KeyConflict("idempotencyKey already used for a different batch");
+                return JSON.parse(rows[0].result) as QueryResult[];
+              }
+            }
             const out: QueryResult[] = [];
             for (const s of statements) {
               const params = s.params ?? [];
               // Read inside the transaction: an earlier statement in it may have created the types.
               const serializers = await this.vectorParams(params, () => vectorSerializers(tx));
-              out.push(toResult(await tx.query(s.sql, params, { rowMode: opts.rowMode ?? "object", parsers: DRIVER_PARSERS, serializers })));
+              out.push(toResult(await tx.query(s.sql, params, { rowMode, parsers: DRIVER_PARSERS, serializers })));
               if (TOUCHES_EXTENSIONS.test(s.sql)) this.dropSerializers();
+            }
+            if (key) {
+              await tx.query("INSERT INTO blobgres_internal.transactions(request_key, digest, result) VALUES ($1, $2, $3)",
+                [key, digest, JSON.stringify(out)]);
             }
             return out;
           });
@@ -809,8 +851,32 @@ export class TenantEngine {
           // A rollback discards types read inside the transaction.
           if (statements.some((s) => TOUCHES_EXTENSIONS.test(s.sql))) this.dropSerializers();
         }
-      }),
-    );
+      });
+    });
+  }
+
+  private lease?: WireSession;
+
+  /** Reserve before awaiting, then drain calls already inside the maintenance and SQL locks. */
+  async wireLease(tenant: string, s: WireSession, sql: string): Promise<RpcResult<QueryResult>> {
+    if (this.lease) return { ok: false, error: errorOf(new SessionBusy()) };
+    this.lease = s;
+    const release = await this.maintenance.acquire();
+    const resume = await this.lock.acquire();
+    this.active++;
+    try {
+      if (this.pg) await this.closePg();
+      const pg = await this.writable(tenant);
+      s.pg = pg;
+      return { ok: true, result: toResult(await pg.query(sql)) };
+    } catch (e) {
+      this.lease = undefined;
+      this.active--;
+      return { ok: false, error: errorOf(e) };
+    } finally {
+      resume();
+      release();
+    }
   }
 
   /**
@@ -825,6 +891,8 @@ export class TenantEngine {
    */
   async wire(tenant: string, s: WireSession, bytes: Uint8Array, o: { replay: boolean; named: string[]; stateful?: boolean }): Promise<Uint8Array> {
     for (let attempt = 0; ; attempt++) {
+      if (this.lease && this.lease !== s) throw new SessionBusy();
+      if (this.lease === s && s.pg !== this.pg) throw new SessionLostError("Postgres restarted. Reconnect to reserve a new session.");
       const inTransaction = !!s.release;
       if (!s.release) {
         s.release = await this.lock.acquire();
@@ -855,7 +923,7 @@ export class TenantEngine {
       if (ready) s.status = ready;
       const misses = hasError(out) ? this.fs!.takeMisses() : [];
       if (misses.length && ready === "I" && o.named.length) {
-        for (const n of o.named) await pg.execProtocolRaw(simpleQuery(deallocate(n))).catch(() => {});
+        for (const n of o.named) await pg.execProtocolRaw(closeStatement(n)).catch(() => {});
       }
       if (ready === "I") this.endWire(s);
       if (TOUCHES_EXTENSIONS.test(new TextDecoder().decode(bytes))) this.dropSerializers();
@@ -873,6 +941,21 @@ export class TenantEngine {
    * cycle, a transaction), drop its named statements, and free the session.
    */
   async wireClose(tenant: string, s: WireSession, statements: string[]) {
+    if (this.lease === s) {
+      try {
+        // Closing the backend also removes session settings, prepared statements, locks,
+        // temporary objects and any other state a SQL-level reset could leave behind.
+        if (s.pg === this.pg) {
+          if (s.release) await this.pg?.execProtocolRaw(CLOSE_CYCLE).catch(() => {});
+          await this.closePg();
+        }
+      } finally {
+        this.endWire(s);
+        this.active--;
+        this.lease = undefined;
+      }
+      return;
+    }
     if (!s.release && (!statements.length || !s.pg || s.pg !== this.pg)) return;
     if (!s.release) {
       s.release = await this.lock.acquire();
@@ -886,7 +969,7 @@ export class TenantEngine {
       // transaction left by a Flush without its Sync; an explicit one then needs ROLLBACK.
       const ready = readyStatus(await pg.execProtocolRaw(CLOSE_CYCLE).catch(() => new Uint8Array()));
       if (ready !== "I") await pg.execProtocolRaw(simpleQuery("ROLLBACK")).catch(() => {});
-      for (const n of statements) await pg.execProtocolRaw(simpleQuery(deallocate(n))).catch(() => {});
+      for (const n of statements) await pg.execProtocolRaw(closeStatement(n)).catch(() => {});
       this.fs!.flush(true);
       s.status = "I";
     } finally {
@@ -901,8 +984,23 @@ export class TenantEngine {
     this.active--;
   }
 
+  /** Keep destructive lifecycle changes out of replication steps and active sessions. */
+  private maintain<T>(fn: () => Promise<T>, stopQueries = false) {
+    return this.run(async () => {
+      const release = await this.maintenance.acquire();
+      const resume = stopQueries ? await this.lock.acquire() : undefined;
+      try {
+        if (this.lease) throw new SessionBusy();
+        return await fn();
+      } finally {
+        resume?.();
+        release();
+      }
+    });
+  }
+
   status(tenant: string) {
-    return this.run(async (): Promise<TenantStatus> => {
+    return this.maintain(async (): Promise<TenantStatus> => {
       await this.ensureStorage(tenant);
       const pg = this.pg;
       let dbSize: number | null = null;
@@ -926,7 +1024,7 @@ export class TenantEngine {
         fs: this.fs!.stats,
         billedRows: this.host.storage.billing ? { ...this.host.storage.billing } : null,
         fenced: this.fencedReason ?? this.rep?.fenced ?? null,
-        replication: this.rep ? this.rep.status() : null,
+        replication: this.rep ? { ...this.rep.status(), retryAt: this.retryAfter || null } : null,
         journal: this.journal
           ? {
               mode: this.journal.o.mode,
@@ -955,7 +1053,7 @@ export class TenantEngine {
    * copies any data still owned by the database this one was forked from, so it owns everything.
    */
   replicate(tenant: string, opts: { base?: boolean; detach?: boolean } = {}) {
-    return this.run(async () => {
+    return this.maintain(async () => {
       await this.ensureStorage(tenant);
       if (!this.rep) throw new Error("replication is not configured (set BUCKET or S3_* bindings)");
       this.pg && (await this.pg.syncToFs());
@@ -972,7 +1070,7 @@ export class TenantEngine {
    * (default: everything eligible) of committed chunks from local storage.
    */
   evict(tenant: string, opts: { bytes?: number } = {}) {
-    return this.run(async () => {
+    return this.maintain(async () => {
       await this.ensureStorage(tenant);
       if (!this.rep) throw new Error("tiering needs replication (set BUCKET or S3_* bindings)");
       this.pg && (await this.pg.syncToFs());
@@ -986,7 +1084,7 @@ export class TenantEngine {
   }
 
   collectGarbage(tenant: string, opts: { minAgeMs?: number } = {}) {
-    return this.run(async () => {
+    return this.maintain(async () => {
       await this.ensureStorage(tenant);
       if (!this.rep) throw new Error("replication is not configured");
       return this.rep.collectGarbage(opts);
@@ -998,17 +1096,16 @@ export class TenantEngine {
    * history(); default is the current state, which is replicated first so the fork includes
    * every write acknowledged so far.
    */
-  fork(tenant: string, to: string, opts: { at?: number } = {}) {
-    return this.run(async () => {
+  fork(tenant: string, to: string, opts: { at?: number; operationId?: string } = {}) {
+    return this.maintain(async () => {
       if (!TENANT_RE.test(tenant)) throw new Error(`invalid tenant id "${tenant}"`);
       if (!TENANT_RE.test(to)) throw new Error(`invalid tenant id "${to}"`);
       if (to === tenant) throw new ForkError("cannot fork a tenant onto itself", 400);
       const store = this.host.store;
       if (!store) throw new Error("forking needs replication (set BUCKET or S3_* bindings)");
       let atLeast: number | undefined;
-      // A point-in-time fork, or a fork of an object holding no local data, only needs HEAD:
-      // don't restore the whole database into this object first.
-      if (opts.at === undefined && (this.fs || !this.localIsEmpty())) {
+      // On a cold journal host even the first base may still be entirely in the log.
+      if (opts.at === undefined && (this.env.BLOBGRES_JOURNAL || this.fs || !this.localIsEmpty())) {
         await this.ensureStorage(tenant);
         const rep = this.rep!;
         if (this.fencedReason ?? rep.fenced) throw new FencedError(`database is fenced: ${this.fencedReason ?? rep.fenced}`);
@@ -1024,14 +1121,14 @@ export class TenantEngine {
         }
         atLeast = target;
       }
-      const r = await forkDatabase(store, { fromPrefix: prefixFor(this.env, tenant), toPrefix: prefixFor(this.env, to), at: opts.at, atLeast });
+      const r = await forkDatabase(store, { fromPrefix: prefixFor(this.env, tenant), toPrefix: prefixFor(this.env, to), at: opts.at, atLeast, operationId: opts.operationId });
       return { tenant: to, from: tenant, version: r.hi };
     });
   }
 
   /** Versions of this tenant that can be forked from (point-in-time), oldest first. Reads HEAD only. */
   history(tenant: string) {
-    return this.run(async () => {
+    return this.maintain(async () => {
       if (!TENANT_RE.test(tenant)) throw new Error(`invalid tenant id "${tenant}"`);
       const store = this.host.store;
       if (!store) throw new Error("history needs replication (set BUCKET or S3_* bindings)");
@@ -1056,11 +1153,11 @@ export class TenantEngine {
    * `confirm` must equal the tenant id.
    */
   destroy(tenant: string, confirm: string) {
-    return this.run(async () => {
+    return this.maintain(async () => {
       if (confirm !== tenant) throw new Error(`refusing to destroy: pass confirm="${tenant}"`);
       if (!TENANT_RE.test(tenant)) throw new Error(`invalid tenant id "${tenant}"`);
       // Deliberately not ensureStorage(): that could restore the whole database just to delete it.
-      await this.pg?.close().catch(() => {});
+
       let deleted = 0;
       const store = this.host.store;
       if (store) {
@@ -1073,6 +1170,7 @@ export class TenantEngine {
           );
         const forks = (await livePins(store, base)).map((p) => p.child.split("/").pop()!);
         if (forks.length) throw refuse(forks);
+        await this.closePg();
         const headObj = await store.get(`${prefix}HEAD`);
         // HEAD first: once it is gone the tenant no longer exists and no new fork can start from it.
         if (headObj) await store.delete([`${prefix}HEAD`]);
@@ -1080,23 +1178,35 @@ export class TenantEngine {
         // remove: put HEAD back and refuse.
         const late = (await livePins(store, base)).map((p) => p.child.split("/").pop()!);
         if (late.length) {
-          if (headObj) await store.put(`${prefix}HEAD`, headObj.body);
+          if (headObj) {
+            const restored = await store.put(`${prefix}HEAD`, headObj.body, { ifNoneMatch: "*" });
+            if (restored && this.rep) await this.rep.open();
+          }
           throw refuse(late);
         }
         // If this database is itself a fork, release the pins it holds on its sources.
         const pins = headObj ? ((JSON.parse(new TextDecoder().decode(headObj.body)) as Head).parent?.pins ?? []) : [];
         if (pins.length) await store.delete(pins);
+        const js = this.host.journalStore ?? store;
+        const marker = `${prefix}j/COMMIT`;
+        if (this.env.BLOBGRES_JOURNAL && await js.get(marker)) {
+          await js.delete([marker]);
+          deleted++;
+        }
         const keys = (await store.list(prefix)).map((o) => o.key);
         await store.delete(keys);
-        deleted = keys.length + (headObj ? 1 : 0);
-        const js = this.host.journalStore;
-        if (js && js !== store) {
+        deleted += keys.length + (headObj ? 1 : 0);
+        if (js !== store) {
           const jkeys = (await js.list(`${prefix}j/`)).map((o) => o.key);
           await js.delete(jkeys);
           deleted += jkeys.length;
         }
+      } else {
+        await this.closePg();
       }
       await this.host.wipe();
+      this.tier = null;
+      this.dropSerializers();
       this.pg = undefined;
       this.pgReady = undefined;
       this.fs = undefined;
@@ -1107,7 +1217,7 @@ export class TenantEngine {
       this.fencedReason = null;
       this.alarmSet = false;
       return { destroyed: tenant, objectsDeleted: deleted };
-    });
+    }, true);
   }
 
   /**
@@ -1115,7 +1225,7 @@ export class TenantEngine {
    * this object follow the copy in the bucket.
    */
   resetFromRemote(tenant: string) {
-    return this.run(async () => {
+    return this.maintain(async () => {
       await this.ensureStorage(tenant);
       if (!this.rep) throw new Error("replication is not configured");
       await this.closePg().catch(() => {});
@@ -1130,8 +1240,8 @@ export class TenantEngine {
         await this.restoreFromRemote(this.fs!, tenant);
       }
       this.fencedReason = null;
-      await this.rep.open();
+      if (!this.journal) await this.rep.open();
       return this.rep.status();
-    });
+    }, true);
   }
 }

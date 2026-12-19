@@ -261,8 +261,8 @@ test("lazy forks: child writes, rebases by reference (keeps pins), then detaches
   await pg.exec(SEED);
   await drain(rep);
   const parentWant = await checksum(pg);
-  await forkDatabase(store, { fromPrefix: "db/parent", toPrefix: "db/child" });
-  const pinKeys = JSON.parse(new TextDecoder().decode(store.objects.get("db/parent/pins/child.json")!.body)).keys as string[];
+  const child = await forkDatabase(store, { fromPrefix: "db/parent", toPrefix: "db/child" });
+  const pinKeys = JSON.parse(new TextDecoder().decode(store.objects.get(child.pins[0])!.body)).keys as string[];
   expect(pinKeys.some((k) => k.endsWith(".idx"))).toBe(true);
 
   const c = await restored(store, "db/child", true);
@@ -273,10 +273,10 @@ test("lazy forks: child writes, rebases by reference (keeps pins), then detaches
   await c.rep.step({ forceBase: true, budgetMs: 60_000 });
   await drain(c.rep);
   let h = head(store, "db/child");
-  expect(h.parent?.pins).toEqual(["db/parent/pins/child.json"]);
+  expect(h.parent?.pins).toEqual([child.pins[0]]);
   const foreign = [...h.base!.packs, h.nodes].filter((k) => ownerOf(k) === "db/parent");
   expect(foreign.length).toBeGreaterThan(0);
-  const narrowed = JSON.parse(new TextDecoder().decode(store.objects.get("db/parent/pins/child.json")!.body)).keys as string[];
+  const narrowed = JSON.parse(new TextDecoder().decode(store.objects.get(child.pins[0])!.body)).keys as string[];
   for (const k of foreign) expect(narrowed).toContain(k);
   expect((await livePins(store, "db/parent")).length).toBe(1);
   // The parent's own rebase must not delete what the child refers to.
@@ -292,7 +292,7 @@ test("lazy forks: child writes, rebases by reference (keeps pins), then detaches
   h = head(store, "db/child");
   expect(h.parent ?? null).toBeNull();
   for (const k of Replicator.keysOf(h)) expect(ownerOf(k)).toBe("db/child");
-  expect(store.objects.has("db/parent/pins/child.json")).toBe(false);
+  expect(store.objects.has(child.pins[0])).toBe(false);
   const ix = await decodeIndex(store.objects.get(h.base!.index!)!.body);
   expect(ix.packs.every((p) => p.startsWith("db/child/"))).toBe(true);
   const childWant = (await faulting(c.fs, c.f, () => checksum(c.pg))).value;

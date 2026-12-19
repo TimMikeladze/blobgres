@@ -205,3 +205,26 @@ test("concurrent step() calls are serialized (explicit replicate during a backgr
   const r = await restoreInto(store, "t/conc");
   expect(await checksum(r.pg)).toEqual(await checksum(pg));
 }, 300_000);
+
+test("a failed first upload releases the cut, including after restart", async () => {
+  const store = new MemoryStore();
+  const { fs, pg, storage } = await boot();
+  const prefix = "t/retry";
+  const rep = new Replicator(fs, store, { prefix });
+  await pg.exec("create table t(id int primary key, v text); insert into t values (1,'a')");
+  store.hook = (op, key) => {
+    if (op === "put" && key.includes("/n/")) throw new Error("node upload failed");
+  };
+  await expect(drain(rep)).rejects.toThrow("node upload failed");
+  store.hook = undefined;
+  expect(fs.openCut).toBeFalsy();
+  await pg.exec("insert into t values (2,'b')");
+  await drain(rep);
+  expect(await checksum((await restoreInto(store, prefix)).pg)).toEqual(await checksum(pg));
+  await pg.exec("insert into t values (3,'c')");
+  const want = await checksum(pg);
+  fs.beginCut(rep.status().lastHi); // crash before a shipping job exists
+  const restarted = new Replicator(new DOStorageFS(storage), store, { prefix });
+  await drain(restarted);
+  expect(await checksum((await restoreInto(store, prefix)).pg)).toEqual(want);
+}, 120_000);

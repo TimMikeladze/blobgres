@@ -53,27 +53,32 @@ export class TenantClient {
     async callOnce(method, action, body) {
         const f = this.o.fetch ?? fetch;
         const timeout = this.o.timeoutMs ?? 60_000;
+        const payload = body ? JSON.stringify(body, floatArrays) : undefined;
         let res;
+        let text;
         try {
             res = await f(`${this.o.url.replace(/\/+$/, "")}/v1/tenants/${encodeURIComponent(this.tenant)}/${action}`, {
                 method,
                 headers: { authorization: `Bearer ${this.o.token}`, ...(body ? { "content-type": "application/json" } : {}) },
-                body: body ? JSON.stringify(body, floatArrays) : undefined,
+                body: payload,
                 signal: timeout > 0 ? AbortSignal.timeout(timeout) : undefined,
             });
+            text = await res.text();
         }
         catch (e) {
+            const cause = e?.name === "TimeoutError" ? `request timed out after ${timeout}ms` : String(e?.message ?? e);
+            if (method === "POST")
+                throw new BlobgresError(0, { message: `${cause} (${method} ${action}). Request outcome unknown.`, code: "OUTCOME_UNKNOWN" });
             if (e?.name === "TimeoutError")
-                throw new BlobgresError(0, { message: `request timed out after ${timeout}ms (${method} ${action})` });
+                throw new BlobgresError(0, { message: `${cause} (${method} ${action})` });
             throw e;
         }
-        const text = await res.text();
         let data;
         try {
             data = JSON.parse(text);
         }
         catch {
-            throw new BlobgresError(res.status, { message: `non-JSON response (${res.status}): ${text.slice(0, 200)}` });
+            throw new BlobgresError(res.status, { message: `non-JSON response (${res.status}): ${text.slice(0, 200)}`, code: method === "POST" ? "OUTCOME_UNKNOWN" : undefined });
         }
         if (!res.ok)
             throw new BlobgresError(res.status, data?.error ?? { message: `HTTP ${res.status}` });
@@ -88,7 +93,7 @@ export class TenantClient {
     }
     /** Run statements atomically in one round trip. */
     transaction(statements, opts = {}) {
-        return this.call("POST", "transaction", { statements, rowMode: opts.rowMode });
+        return this.call("POST", "transaction", { statements, rowMode: opts.rowMode, idempotencyKey: opts.idempotencyKey });
     }
     status() {
         return this.call("GET", "status");
@@ -113,7 +118,7 @@ export class TenantClient {
      * the fork loads its data on first query. `at` picks a version from history().
      */
     async fork(to, opts = {}) {
-        const r = await this.call("POST", "fork", { to, at: opts.at });
+        const r = await this.call("POST", "fork", { to, at: opts.at, operationId: opts.operationId });
         return Object.assign(new TenantClient(this.o, r.tenant), { version: r.version });
     }
     /**

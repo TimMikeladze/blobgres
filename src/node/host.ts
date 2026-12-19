@@ -24,6 +24,11 @@ export interface HostEnv extends EngineEnv {
    * memory follows the active tenants rather than every tenant touched since the host started.
    */
   BLOBGRES_TENANT_IDLE_MS?: string;
+  /** Optional hard cap on resident tenants. Idle tenants are reclaimed before refusing admission. */
+  BLOBGRES_MAX_OPEN?: string;
+  /** Optional RSS admission threshold in MiB. Reserve room for simultaneous cold boots. */
+  BLOBGRES_MAX_RSS_MB?: string;
+  BLOBGRES_BOOT_RESERVE_MB?: string;
   /** Packs/indexes/HEAD bucket. With S3_ENDPOINT: any S3-compatible API; without: AWS via the SDK. */
   S3_BUCKET?: string;
   S3_ENDPOINT?: string;
@@ -95,6 +100,9 @@ export class TenantHost {
   private idleTimer: ReturnType<typeof setInterval> | null = null;
   private sweepTimer: ReturnType<typeof setInterval> | null = null;
   private readonly reopenable: boolean;
+  private readonly maxOpen: number;
+  private readonly maxRss: number;
+  private readonly bootReserve: number;
   readonly store: BlobStore | null;
   readonly journalStore: BlobStore | null;
 
@@ -103,6 +111,12 @@ export class TenantHost {
     stores?: { store: BlobStore | null; journalStore?: BlobStore | null },
     private readonly onIdleExit?: () => void,
   ) {
+    this.maxOpen = Number(env.BLOBGRES_MAX_OPEN ?? Number.MAX_SAFE_INTEGER);
+    if (!Number.isSafeInteger(this.maxOpen) || this.maxOpen < 1) throw new Error("Invalid BLOBGRES_MAX_OPEN");
+    this.maxRss = Number(env.BLOBGRES_MAX_RSS_MB ?? Infinity) * 2 ** 20;
+    this.bootReserve = Number(env.BLOBGRES_BOOT_RESERVE_MB ?? 128) * 2 ** 20;
+    if (!(this.maxRss > 0) || !(this.bootReserve > 0) || !Number.isFinite(this.bootReserve))
+      throw new Error("Invalid RSS admission settings");
     const s = stores ?? storesFromEnv(env);
     this.store = s.store;
     this.journalStore = s.journalStore ?? s.store;
@@ -126,16 +140,18 @@ export class TenantHost {
    * Close tenants idle for `ms`: ship a pending snapshot, shut Postgres down, make commits durable,
    * close the SQLite file. A tenant whose journal append fails stays open.
    */
-  async closeIdle(ms: number) {
+  async closeIdle(ms: number, needSpace = false) {
     // One tenant per host (MicroVM): it suspends with the tenant warm, and reopening would
     // re-claim the tenant instead of letting a newer owner fence this host.
     if (!this.reopenable || this.env.BLOBGRES_HOST_TENANT || this.env.BLOBGRES_MICROVM === "1") return;
     const idle = (slot: Slot) => !slot.closing && !slot.busy && !slot.gate && !slot.wires && Date.now() - slot.last >= ms;
-    for (const [tenant, slot] of [...this.slots]) {
+    for (const [tenant, slot] of [...this.slots].sort((a, b) => a[1].last - b[1].last)) {
+      if (needSpace && !this.atCapacity()) break;
       if (!idle(slot)) continue;
       // Ship what's pending now (a base snapshot takes several slices) rather than keep the
       // tenant open until its timer. A request arriving in between stops this.
-      while (slot.timer && idle(slot)) {
+      for (let slices = 0; slot.timer && idle(slot) && slices < 8; slices++) {
+        if (slot.engine.replicationRetryAt > Date.now()) break;
         clearTimeout(slot.timer);
         slot.timer = null;
         slot.busy++;
@@ -180,9 +196,18 @@ export class TenantHost {
     for (const s of this.slots.values()) s.engine.refitCache();
   }
 
+  private atCapacity() {
+    if (this.slots.size >= this.maxOpen) return true;
+    if (!Number.isFinite(this.maxRss)) return false;
+    let cold = 1;
+    for (const slot of this.slots.values()) if (!slot.engine.booted) cold++;
+    return process.memoryUsage().rss + cold * this.bootReserve > this.maxRss;
+  }
+
   private slot(tenant: string): Slot {
     let s = this.slots.get(tenant);
     if (s) return s;
+    if (this.slots.size >= this.maxOpen) throw new Error("Open database quota reached");
     const storage = bunSqliteStorage(this.env.BLOBGRES_DATA_DIR ? join(this.env.BLOBGRES_DATA_DIR, `${tenant}.sqlite`) : ":memory:");
     const slot: Slot = { engine: undefined as unknown as TenantEngine, gate: null, timer: null, due: 0, storage, busy: 0, last: Date.now(), closing: null, closed: false, wires: 0 };
     slot.engine = new TenantEngine(
@@ -244,9 +269,14 @@ export class TenantHost {
     for (const m of ENGINE_METHODS) {
       out[m] = async (...args: unknown[]) => {
         // Check and count in one synchronous step, so closeIdle can't pick the slot in between.
+        if (!this.slots.has(tenant) && this.atCapacity()) await this.closeIdle(0, true);
+        if (!this.slots.has(tenant) && this.atCapacity())
+          return { ok: false, error: { message: "Open database quota reached", code: "53300", retryable: true } };
         let slot = this.slot(tenant);
         while (slot.closing) {
           await slot.closing;
+          if (!this.slots.has(tenant) && this.atCapacity())
+            return { ok: false, error: { message: "Open database quota reached", code: "53300", retryable: true } };
           slot = this.slot(tenant);
         }
         slot.busy++;
@@ -267,9 +297,12 @@ export class TenantHost {
    * calls do, except while the connection holds the session (inside its own transaction).
    */
   async openWire(tenant: string, session: WireSession) {
+    if (!this.slots.has(tenant) && this.atCapacity()) await this.closeIdle(0, true);
+    if (!this.slots.has(tenant) && this.atCapacity()) throw new Error("Open database quota reached");
     let slot = this.slot(tenant);
     while (slot.closing) {
       await slot.closing;
+      if (!this.slots.has(tenant) && this.atCapacity()) throw new Error("Open database quota reached");
       slot = this.slot(tenant);
     }
     slot.wires++;
@@ -288,6 +321,7 @@ export class TenantHost {
     };
     let closed = false;
     return {
+      lease: (sql: string) => enter(() => s.engine.wireLease(tenant, session, sql)),
       cycle: (bytes: Uint8Array, o: { replay: boolean; named: string[]; stateful?: boolean }) => enter(() => s.engine.wire(tenant, session, bytes, o)),
       close: async (statements: string[]) => {
         if (closed) return;

@@ -83,7 +83,11 @@ export class SdkS3Store implements BlobStore {
   async delete(keys: string[]) {
     for (let i = 0; i < keys.length; i += 1000) {
       const batch = keys.slice(i, i + 1000);
-      await this.client.send(new DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true } }));
+      const result = await this.client.send(new DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true } }));
+      if (result.Errors?.length) {
+        const first = result.Errors[0];
+        throw new Error(`S3 failed to delete ${result.Errors.length} object(s), first: ${first.Key} (${first.Code})`);
+      }
     }
   }
 

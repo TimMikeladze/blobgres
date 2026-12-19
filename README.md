@@ -14,13 +14,27 @@ Vercel / any app ──HTTP──▶ Worker (auth, routing) ──RPC──▶ D
                                                               R2 / S3: base + delta packs, fenced HEAD
 ```
 
+## Start the local console
+
+```sh
+bun install
+export BLOBGRES_MANAGEMENT_TOKEN="$(openssl rand -hex 32)"
+bun run manage
+```
+
+Open [the console](http://127.0.0.1:8799) with that token. The embedded Bun host keeps its databases, catalog and snapshots together in `.data/manage`. This setup survives restarts on the same disk. For an independent backup location, connect the service to a host with remote object storage.
+
+The [management guide](docs/management.md) covers the CLI, grants, automatic snapshots, recovery, PR previews and migration batches. See the [release checklist](docs/release.md) and [verification instructions](docs/ci.md).
+
+**Upgrading a journaled host?** [Stop older writers first](docs/recovery.md#upgrade-journal-hosts). They cannot read the new commit marker.
+
 ## What you get
 
 - **Real Postgres per tenant.** PGlite 0.6.3 (PostgreSQL 19) with pgvector, pg_trgm, uuid-ossp, citext, hstore,
   ltree, fuzzystrmatch, btree_gin/gist, unaccent, tablefunc, intarray, cube, earthdistance.
 - **Large databases.** PGDATA is stored as 64KB chunks in the object's SQLite storage and paged through a
-  16MB cache, so the WASM heap stays around 40MB regardless of database size (tested: 500MB database →
-  38MB heap; idle index lookups ~20ms, full scan of 1.8M rows ~1.8s in local workerd). Chunks are
+  cache sized from the memory budget (16MB default without a budget). One test measured a 500MB database →
+  38MB heap with idle index lookups around 20ms and a 1.8M row scan around 1.8s in local workerd. Chunks are
   zstd-compressed at rest (~4× on typical row data, no measurable query cost).
 - **Past 10GB.** With a bucket configured, R2/S3 holds every chunk and the Durable Object holds only the
   working set. Past a local watermark (8GB by default) the coldest data is dropped locally; a read that
@@ -143,16 +157,12 @@ Object and a Bun host (`src/node/`) are thin adapters around it. What AWS lacks 
 durable *and* attached to exactly one instance, so the AWS host adds a **commit journal**: after
 each flush, the changes are appended to `<prefix>/<tenant>/j/` in S3 before the response goes out.
 
-- *Append mode* (S3 Express One Zone): records are appended with `WriteOffsetBytes`, which only
-  succeeds when the offset equals the object's size, a compare-and-swap. A new host reads the
-  log to its end and appends a seal; any older host's next append fails, so it can never
-  acknowledge another write. *Objects mode* does the same on any S3 with one object per record
-  and `If-None-Match`.
-- Concurrent requests share appends (group commit). Snapshots still ship in the background; the
-  journal is trimmed behind them. Taking a tenant over is: claim HEAD (so the old host can no
-  longer publish snapshots), lazy restore of the last snapshot, replay of the journal tail one
-  segment at a time, seal. An append whose response was lost is recognized on retry (frames
-  carry the writer id), so it never fences the host that made it.
+- Append mode stages a batch with `WriteOffsetBytes` in S3 Express One Zone. Objects mode creates a new
+  object per batch. Both use a conditional PUT on `j/COMMIT` to publish the committed length and writer
+  generation. A stale writer cannot publish after takeover, even after old segments are removed.
+- Concurrent requests can share a group commit. Background snapshots capture the replay position
+  before freezing files. Hosts recover the last snapshot and replay the published tail. See
+  [recovery](docs/recovery.md) and [safe SQL retries](docs/sql-safety.md).
 - A **router** (`bun src/node/main.ts router`) keeps a tenant → host registry in S3 and starts one
   host per tenant on demand: a Lambda MicroVM on AWS (idle VMs suspend and cost storage only), or
   a local process. Dead, expired (MicroVMs live 8 hours) or fenced hosts are replaced.
@@ -181,6 +191,10 @@ Tigris bucket for the journal. You pay for the Machine only while it runs ($6.70
 | `BLOBGRES_PGWIRE_SSL` | `require` | `require`: refuse password auth without TLS, and refuse to listen without a certificate. `prefer`: allow plaintext. `off`: never offer TLS |
 | `BLOBGRES_PGWIRE_TLS_CERT` / `BLOBGRES_PGWIRE_TLS_KEY` | — | PEM text, `base64:` + base64 PEM, or file paths. Files are re-read when they change |
 | `BLOBGRES_PGWIRE_IDLE_TX_MS` | `30000` | Roll back and close a pgwire connection idle inside a transaction for this long |
+| `BLOBGRES_PGWIRE_SESSION` | `shared` | Set `exclusive` to reserve one clean backend per connection |
+| `BLOBGRES_PGWIRE_LEASE_IDLE_MS` | `30000` | Maximum idle time in an exclusive connection |
+| `BLOBGRES_MAX_OPEN` | unset | Maximum resident tenants on a Bun host. Reclaim idle slots first |
+| `BLOBGRES_MAX_RSS_MB` | unset | Refuse a new slot above this projected process RSS. `BLOBGRES_BOOT_RESERVE_MB` defaults to 128 per cold slot |
 | `BLOBGRES_TENANT_IDLE_MS` | `60000` | Close a tenant's Postgres after this long without requests (`0`: never). Ships pending changes first. Needs `BLOBGRES_DATA_DIR` or a journal to reopen from; in-memory tenants without one, and one-tenant hosts (MicroVMs), stay open |
 
 ## Using it from Vercel
@@ -254,9 +268,9 @@ PGlite's protocol handler; replies wait until the commit is durable, as on the H
 - Each database is one Postgres session. While a connection has a transaction open, or has sent a Flush
   without its Sync, HTTP requests and other connections to that database wait. A connection holding it
   idle for `BLOBGRES_PGWIRE_IDLE_TX_MS` is closed and its transaction rolled back.
-- Session settings (`set`) and prepared statement names are shared by every connection to a database.
-  Named prepared statements are deallocated when the connection that made them closes; two connections
-  preparing the same name at once collide. postgres.js names statements by default; pass `prepare: false`.
+- Driver-created named statements are scoped to their connection. In shared mode, SQL `PREPARE`,
+  temporary tables, advisory locks and session settings remain visible to other clients. Set
+  `BLOBGRES_PGWIRE_SESSION=exclusive` to [reserve the backend](docs/sql-safety.md) for one client.
 - When Postgres restarts under a connection (cold data eviction, takeover), a connection inside a
   transaction or with named prepared statements gets FATAL `57P01` and is closed; pools reconnect.
 - `COPY ... FROM STDIN` is refused, here and over HTTP: Postgres asking PGlite for COPY data hangs the
@@ -395,20 +409,21 @@ Two kinds of token:
 - A tenant token, `await tenantToken(BLOBGRES_TOKEN, "acme")` from `blobgres/client`, can call only `query`,
   `exec`, `transaction`, `status` and `history`, and only for `acme` (401 for other tenants, 403 for other
   routes). It is an HMAC of the tenant id, so nothing is stored, and rotating `BLOBGRES_TOKEN` revokes all of
-  them. Use it for code you trust less than your backend, such as an edge function or a per-customer job.
+  them. These tokens survive name reuse. For independent revocation and expiry use
+  [management grants](docs/management.md). Both grant unrestricted SQL on the target database.
 
 | Route | Body | Returns |
 |---|---|---|
 | `POST /v1/tenants/:t/query` | `{ sql, params?, rowMode? }` | `{ rows, fields, affectedRows }` |
 | `POST /v1/tenants/:t/exec` | `{ sql }` (multi-statement) | `QueryResult[]` |
-| `POST /v1/tenants/:t/transaction` | `{ statements: [{ sql, params? }], rowMode? }` | `QueryResult[]` |
+| `POST /v1/tenants/:t/transaction` | `{ statements: [{ sql, params? }], rowMode?, idempotencyKey? }` | `QueryResult[]` |
 | `GET /v1/tenants/:t/status` | | sizes, heap, cache stats, replication state |
 | `POST /v1/tenants/:t/replicate` | `{ base?, detach? }` | ship now; `base` takes a new base snapshot, `detach` also copies data still owned by the parent (forks) |
 | `POST /v1/tenants/:t/evict` | `{ bytes? }` | drop cold data locally now (default: all that is eligible); the server also does this on its own |
 | `POST /v1/tenants/:t/gc` | `{ minAgeMs? }` | delete unreferenced objects |
 | `POST /v1/tenants/:t/reset-from-remote` | | discard local state, restore from bucket |
 | `POST /v1/tenants/:t/destroy` | `{ confirm: "<tenant>" }` | delete the tenant locally and in the bucket (409 while forks depend on it) |
-| `POST /v1/tenants/:t/fork` | `{ to, at? }` | `{ tenant, from, version }`; 409 if `to` exists |
+| `POST /v1/tenants/:t/fork` | `{ to, at?, operationId? }` | `{ tenant, from, version }`; 409 if `to` exists |
 | `GET /v1/tenants/:t/history` | | versions you can fork from, and live forks |
 
 Errors: `{ error: { message, code?, detail?, hint?, position?, fenced? } }` — 400 SQL error, 401, 404,
@@ -492,7 +507,7 @@ const before = await main.fork("acme-before-import", { at: versions[3].hi });
 A fork is a new HEAD under its own prefix that lists the parent's base and delta packs up to the chosen
 version. Nothing is copied; the fork's Durable Object restores lazily from the location indexes on its first
 query and writes its own changes under its own prefix. To keep the shared packs alive, the fork writes a pin
-into every database it borrows from (`<parent>/pins/<fork>.json`, grandparents included for a fork of a
+into every database it borrows from (`<parent>/pins/<fork>-<attempt>.json`, grandparents included for a fork of a
 fork), and every deletion path honors pins. The fork's own bases keep referring to parent data it never
 rewrote, so pins stay (narrowed to what is still referenced) until `detach()`, which copies the parent-owned
 packs under the fork's prefix and drops the pins. Pins whose fork no longer needs them (it detached or was
@@ -555,25 +570,26 @@ PGlite's filesystem during startup. `pglite.wasm`'s imported memory minimum is p
   eviction down to 6GB, that happens once per ~2GB of new local data.
 - Statements that hit cold data are re-run by the server: single statements, `transaction([...])`,
   `exec` without transaction control, and `exec` that is one `BEGIN ... COMMIT` block. An `exec` that
-  mixes committed and uncommitted parts (`...; COMMIT; ...`) is not re-run, since that could apply its
-  committed part twice; it fails with a message saying so.
+  mixes committed and uncommitted parts (`...; COMMIT; ...`) is refused before execution.
+  Use [keyed batches](docs/sql-safety.md) to retry a write whose response was lost.
 - No interactive transactions over HTTP (Drizzle's `pg-proxy` has none either); use `transaction([...])`, or
   pgwire on a Bun host.
 - A Durable Object does not serve requests while an alarm runs, so replication runs in short slices; while a
   large base snapshot ships, queries can wait up to ~one slice (~0.3–1s locally). Writes are slower while a
   cut is open because overwritten chunks are copied aside.
-- Replication lag is ~2s by default. Losing Durable Object storage *and* the last second of changes is the
-  worst case; committed data is durable in Durable Object storage before the response is sent.
+- Durable Objects commit to local Durable Object storage before replying. Bun uses SQLite WAL
+  with FULL sync on disk. A journaled host also waits for journal publication. Snapshot timers
+  set a target delay. A bucket outage can extend lag indefinitely. Without a journal, losing the
+  primary can lose every write after the last completed remote snapshot.
 - Lazy restore and fork time grows with the number of chunks (the indexes: ~28 bytes per 64KB chunk), not
   with data size; the data then arrives on first read. Chains written without tiering restore eagerly
   (500MB-class databases: seconds to tens of seconds).
-- Point-in-time history only reaches back to the last full snapshot.
+- Native history reaches back to the last base. Retain independent snapshots with a management policy.
 - Cold boot ~1–2s per tenant (WASM instantiate + Postgres startup); objects stay warm between requests.
 - AWS: the journal, host and router are tested with real host processes against an S3
   emulator; S3 Express appends are tested against an emulation of their semantics, and the
-  MicroVM spawner follows the documented API but has not run against AWS yet. Each commit costs
-  one journal append (an S3 PUT) and its latency.
-- Verified in local workerd (wrangler dev), Bun, against an S3 emulator (moto), and on Cloudflare (Dec
+  MicroVM spawner follows the documented API but has not run against AWS yet. Each journal batch adds two sequential PUTs for staging and publication.
+- Verified in local workerd (wrangler dev), Bun, against RustFS, and on Cloudflare (Dec
   2026: HTTP, psql through `pgwire-proxy`, pgvector, replication to R2 and a restore from it, and the
   hobby and medium workloads in [docs/workloads.md](docs/workloads.md)). Local workerd doesn't enforce the 128MB isolate limit, so a
   change that adds memory can pass every local test and still fail on Cloudflare.
@@ -583,7 +599,7 @@ PGlite's filesystem during startup. `pglite.wasm`'s imported memory minimum is p
 ```bash
 bun test test/fs-model.test.ts test/fs.test.ts test/replication.test.ts   # unit + PGlite integration
 bun test test/tiering.test.ts                                              # eviction, faults, lazy restore/fork, detach
-moto_server -p 5055 & bun test test/s3.test.ts                            # S3 path (skips if no emulator)
+bun run verify                                                            # full suite, including RustFS and workerd
 bun test test/journal.test.ts                                              # commit journal: crash, fencing, trim, rebuild
 bun test test/deferred-writes.test.ts                                      # crashes while data pages lag the WAL
 bun test test/cut-tracking.test.ts                                         # tracked cuts read exactly what a scan reads
@@ -592,7 +608,6 @@ bun test test/pgwire.test.ts                                               # psq
 bun test test/pgwire-transports.test.ts                                    # TLS, WebSocket, pgwire-proxy, router relay, limits
 bun test test/template.test.ts                                             # new databases from the template: no initdb, replicate, restore
 bun test test/memory-budget.test.ts                                        # BLOBGRES_MEMORY_MB: shared_buffers share, cache sized from the heap, split between tenants
-moto_server -p 5055 & bun test test/aws-local.test.ts                     # router + host processes + S3: kill -9, takeover, idle
 npm run dev & bun test test/e2e-client.test.ts                            # full stack in workerd (skips if not running)
 bun test test/site.test.ts                                                 # landing page, deployment diagrams and local guide
 ```

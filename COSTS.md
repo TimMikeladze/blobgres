@@ -16,8 +16,8 @@ tenants, busy = 50 tenants at 1M queries/day, big = one tenant at 20M queries/da
 | Cloudflare redesign, HTTP | $5 | $86 | $911 | $327 |
 | … app on Workers (service binding) | $5 | $44 | $464 | $150 |
 | … WebSocket client | $5 | $20 | $221 | $53 |
-| AWS today, cheapest option | $67 | $619 | $832 | $193 |
-| AWS redesign | $28 | $137 | $216 | $74 |
+| AWS today, cheapest option | $67 | $653 | $917 | $210 |
+| AWS redesign | $28 | $171 | $301 | $91 |
 
 The Cloudflare "today" figures are higher than the first estimate ($258, $1,753, $468). That
 estimate counted SQLite row changes. Cloudflare also bills each index entry, and every write also
@@ -117,9 +117,9 @@ updated the file's row. Measured in workerd, a commit was billed 3.1 rows, not 2
 
 ## Not changed / risks
 
-- The journal stays at one S3 Express PUT per commit, $1.13 per million commits. It is the largest
-  AWS item in the busy scenario ($90). A shared journal per host only helps at high aggregate
-  commit rates.
+- The journal stages one batch and conditionally updates its commit marker, two PUTs per
+  group commit. The model includes both writes. Actual cost depends on batch size, storage
+  class, metadata traffic, retries and takeover frequency.
 - Rows read are 10–20 per op (chunk lookups on cache misses, ship bookkeeping). At $0.001/M,
   with 25 billion included each month, they don't register.
 - Spot capacity can disappear for minutes, and ECS does not fall back to on-demand by itself.

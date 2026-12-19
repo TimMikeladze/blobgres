@@ -1,5 +1,5 @@
-import type { QueryResult, RowMode, Statement, TenantStatus, RpcError, ForkResult, History } from "../types";
-export type { QueryResult, RowMode, Statement, TenantStatus, RpcError, ForkResult, History } from "../types";
+import type { QueryResult, RowMode, Statement, TransactionOptions, TenantStatus, RpcError, ForkResult, History } from "../types";
+export type { QueryResult, RowMode, Statement, TransactionOptions, TenantStatus, RpcError, ForkResult, History } from "../types";
 
 export interface ClientOptions {
   /** Base URL of the deployed Worker, e.g. https://blobgres.example.workers.dev */
@@ -63,24 +63,28 @@ export class TenantClient {
   private async callOnce<T>(method: "GET" | "POST", action: string, body?: unknown): Promise<T> {
     const f = this.o.fetch ?? fetch;
     const timeout = this.o.timeoutMs ?? 60_000;
+    const payload = body ? JSON.stringify(body, floatArrays) : undefined;
     let res: Response;
+    let text: string;
     try {
       res = await f(`${this.o.url.replace(/\/+$/, "")}/v1/tenants/${encodeURIComponent(this.tenant)}/${action}`, {
         method,
         headers: { authorization: `Bearer ${this.o.token}`, ...(body ? { "content-type": "application/json" } : {}) },
-        body: body ? JSON.stringify(body, floatArrays) : undefined,
+        body: payload,
         signal: timeout > 0 ? AbortSignal.timeout(timeout) : undefined,
       });
+      text = await res.text();
     } catch (e: any) {
-      if (e?.name === "TimeoutError") throw new BlobgresError(0, { message: `request timed out after ${timeout}ms (${method} ${action})` });
+      const cause = e?.name === "TimeoutError" ? `request timed out after ${timeout}ms` : String(e?.message ?? e);
+      if (method === "POST") throw new BlobgresError(0, { message: `${cause} (${method} ${action}). Request outcome unknown.`, code: "OUTCOME_UNKNOWN" });
+      if (e?.name === "TimeoutError") throw new BlobgresError(0, { message: `${cause} (${method} ${action})` });
       throw e;
     }
-    const text = await res.text();
     let data: any;
     try {
       data = JSON.parse(text);
     } catch {
-      throw new BlobgresError(res.status, { message: `non-JSON response (${res.status}): ${text.slice(0, 200)}` });
+      throw new BlobgresError(res.status, { message: `non-JSON response (${res.status}): ${text.slice(0, 200)}`, code: method === "POST" ? "OUTCOME_UNKNOWN" : undefined });
     }
     if (!res.ok) throw new BlobgresError(res.status, data?.error ?? { message: `HTTP ${res.status}` });
     return data as T;
@@ -96,8 +100,8 @@ export class TenantClient {
   }
 
   /** Run statements atomically in one round trip. */
-  transaction(statements: Statement[], opts: { rowMode?: RowMode } = {}) {
-    return this.call<QueryResult[]>("POST", "transaction", { statements, rowMode: opts.rowMode });
+  transaction(statements: Statement[], opts: TransactionOptions = {}) {
+    return this.call<QueryResult[]>("POST", "transaction", { statements, rowMode: opts.rowMode, idempotencyKey: opts.idempotencyKey });
   }
 
   status() {
@@ -126,8 +130,8 @@ export class TenantClient {
    * Fork this tenant into `to`. Data is shared by reference, so it is fast regardless of size;
    * the fork loads its data on first query. `at` picks a version from history().
    */
-  async fork(to: string, opts: { at?: number } = {}) {
-    const r = await this.call<ForkResult>("POST", "fork", { to, at: opts.at });
+  async fork(to: string, opts: { at?: number; operationId?: string } = {}) {
+    const r = await this.call<ForkResult>("POST", "fork", { to, at: opts.at, operationId: opts.operationId });
     return Object.assign(new TenantClient(this.o, r.tenant), { version: r.version });
   }
 

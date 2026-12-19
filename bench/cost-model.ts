@@ -105,7 +105,7 @@ function awsStorage(s: Scenario, d: Design) {
   const perShip = chunksPerShip(w / Math.max(1, ships));
   const puts = d === "today" ? (perShip > 5 ? 4 : 3) : 2;
   return {
-    journal: (w / (s.groupCommit ?? 1)) * AWS.expressPut + ((w * 10) / 1e6) * AWS.expressUpGB,
+    journal: (w / (s.groupCommit ?? 1)) * 2 * AWS.expressPut + ((w * 10) / 1e6) * AWS.expressUpGB,
     s3Storage: s.tenants * stored * 1.5 * AWS.s3,
     s3Puts: ships * puts * AWS.s3Put,
     s3Gets: s.tenants * (s.coldReadsPerTenantMonth ?? 20_000) * AWS.s3Get,

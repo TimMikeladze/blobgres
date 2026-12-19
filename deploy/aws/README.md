@@ -8,8 +8,9 @@ client ──HTTPS──▶ router ──X-aws-proxy-auth──▶ MicroVM (one 
 ```
 
 - **Hosts** run `bun src/node/main.ts host`. Local disk is a cache: a commit is acknowledged only
-  after it is appended to the tenant's journal in S3 Express One Zone. The append offset must
-  equal the object's size, so a host that lost ownership can never append again (fencing).
+  after the host stages a journal batch and publishes its length with a conditional PUT on
+  `j/COMMIT`. [Stop older writers before upgrading](../../docs/recovery.md). Test the bucket's
+  conditional writes and offsets with disposable tenants before enabling append mode.
 - **Snapshots** (packs, indexes, HEAD) go to a general purpose bucket in the background, as on
   Cloudflare; the journal is trimmed behind them. Cold data is evicted and fetched back by range.
 - **The router** (`bun src/node/main.ts router`) is stateless. It keeps `tenants/<id>/OWNER` in S3
@@ -107,7 +108,7 @@ $0.0066–0.0096/h for t4g.small and $0.0029–0.0047/h for t4g.micro in Dec 202
 | t4g.micro, 20GB | 1GB | $11.40 | $7.50–9 | about 5 |
 | t4g.micro, 8GB (`BLOBGRES_DISK_GB=8`) | 1GB | $10.40 | $6.50–8 | about 5 |
 
-Usage on top: one S3 PUT per commit for the journal ($5 per million commits) and S3 storage
+Usage on top: two S3 PUTs per group commit for the journal and S3 storage
 ($0.023/GB, data is about 4× compressed). With the journal on, snapshots ship every 5 minutes instead
 of every 2 seconds (`BLOBGRES_REPLICATION_DELAY_MS`, 3–4 PUTs each): the journal already holds every
 commit, so snapshots only bound how much a new instance replays. A tenant with unshipped changes stays
@@ -173,9 +174,8 @@ and let any host take over any tenant.
 ## Locally
 
 ```bash
-moto_server -p 5055 &                       # or real S3 / MinIO
-BLOBGRES_TOKEN=dev S3_BUCKET=dev S3_ENDPOINT=http://127.0.0.1:5055 S3_ACCESS_KEY_ID=x S3_SECRET_ACCESS_KEY=x \
-BLOBGRES_JOURNAL=objects bun src/node/main.ts router     # starts one host process per tenant
+bun run verify    # includes local RustFS and router tests
+
 ```
 
 `test/aws-local.test.ts` runs exactly this: kill -9 a host (no acknowledged write lost), a

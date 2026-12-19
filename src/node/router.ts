@@ -55,6 +55,16 @@ export interface RouterOptions {
 
 type Owner = { ref: HostRef; etag: string | null };
 
+class ConnectionRefused extends Error {}
+
+function unknownOutcome(timeout = false) {
+  return Response.json({ error: {
+    code: "OUTCOME_UNKNOWN",
+    message: "tenant host " + (timeout ? "timed out" : "lost its reply") +
+      ". Request outcome unknown. Check the database or repeat a keyed batch with the same key.",
+  } }, { status: timeout ? 504 : 502 });
+}
+
 export class Router {
   private cache = new Map<string, Owner>();
   private starting = new Map<string, Promise<Owner>>();
@@ -272,16 +282,16 @@ export class Router {
       try {
         res = await this.forward(owner.ref, req, url, body);
       } catch (e: any) {
-        // A timeout may have run the request: never resend it.
-        if (e?.name === "AbortError" || e?.name === "TimeoutError") {
-          return Response.json({ error: { message: "tenant host timed out; the request may or may not have run" } }, { status: 504 });
+        // A reset, timeout or broken response body can follow a successful commit.
+        if (body && !(e instanceof ConnectionRefused)) {
+          return unknownOutcome(e?.name === "AbortError" || e?.name === "TimeoutError");
         }
-        // Could not connect: nothing ran, safe to send to a new host.
         this.log("host unreachable", { tenant, id: owner.ref.id, error: String(e) });
       }
-      // A dead host, or one that was fenced (another host took the tenant over), or a host that
-      // serves a different tenant: re-resolve once.
-      const retry = !res || res.status === 502 || res.status === 421 || (res.status === 409 && (await this.isFenced(res)));
+      const gatewayFailure = res && [502, 503, 504].includes(res.status);
+      if (body && gatewayFailure) return unknownOutcome(res?.status === 504);
+      // 421 is rejected before dispatch. A fenced engine cannot publish its commit.
+      const retry = !res || gatewayFailure || res.status === 421 || (res.status === 409 && (await this.isFenced(res)));
       if (!retry) {
         this.stats.forwarded++;
         if (m[2] === "destroy" && res!.ok) {
@@ -327,7 +337,11 @@ export class Router {
     const ac = new AbortController();
     const t = setTimeout(() => ac.abort(), this.o.timeoutMs ?? 60_000);
     try {
-      const r = await fetch(`${ref.endpoint.replace(/\/+$/, "")}${url.pathname}${url.search}`, { method: req.method, headers, body: body as BodyInit | undefined, signal: ac.signal });
+      const r = await fetch(`${ref.endpoint.replace(/\/+$/, "")}${url.pathname}${url.search}`, { method: req.method, headers, body: body as BodyInit | undefined, signal: ac.signal, redirect: "error" })
+        .catch((e) => {
+          if (e?.code === "ECONNREFUSED" || e?.cause?.code === "ECONNREFUSED") throw new ConnectionRefused();
+          throw e;
+        });
       return new Response(await r.arrayBuffer(), { status: r.status, headers: { "content-type": r.headers.get("content-type") ?? "application/json" } });
     } finally {
       clearTimeout(t);

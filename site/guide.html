@@ -424,7 +424,7 @@ article section { scroll-margin-top: 20px; }
   </div>
       </section>
 <section id="backup">
-        <div><h2>Back up changes</h2><p>With a bucket connected, changes upload about two seconds after commit. If local storage is lost, the next request restores the database from the bucket.</p></div><div class="editor">
+        <div><h2>Back up changes</h2><p>Restore a saved version from a bucket. Cloudflare schedules uploads within seconds. Journaled hosts log writes before replying and take snapshots separately.</p></div><div class="editor">
     <div class="bar"><span class="ts">TS</span>backup.ts<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
     <pre tabindex="0" aria-label="backup.ts example"><code class="numbered"><span class="line"><span class="keyword">const</span> db = client.<span class="fn">tenant</span>(<span class="string">"acme"</span>);</span>
 <span class="line"></span>

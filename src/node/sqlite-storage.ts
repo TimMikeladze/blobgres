@@ -4,7 +4,7 @@ import type { SyncStorage } from "../fs/storage";
 /** bun:sqlite with the same synchronous surface as Durable Object storage. ":memory:" for ephemeral. */
 export function bunSqliteStorage(path = ":memory:"): SyncStorage & { db: Database; dropAll(): void } {
   const db = new Database(path, { create: true });
-  db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
+  db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
   let depth = 0;
   return {
     db,
@@ -41,6 +41,8 @@ export function bunSqliteStorage(path = ":memory:"): SyncStorage & { db: Databas
       for (const r of db.query(`SELECT name FROM sqlite_master WHERE type='table'`).all() as { name: string }[]) {
         db.exec(`DROP TABLE IF EXISTS "${r.name}"`);
       }
+      // A retired preview will never reuse its tenant file's free pages.
+      if (path !== ":memory:") db.exec("VACUUM; PRAGMA wal_checkpoint(TRUNCATE)");
     },
   };
 }

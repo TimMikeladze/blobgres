@@ -25,7 +25,7 @@ import { Fetcher } from "../tiering/fetcher";
  * conditional on the HEAD etag. A second writer (or a zombie) can never commit.
  *
  * Forks: a fork is a new prefix whose HEAD points at the parent's packs (no copying). The parent
- * keeps those packs alive via a pin object, <parent>/pins/<child>.json, which every deletion
+ * keeps those packs alive via a pin object, <parent>/pins/<child>-<attempt>.json, which every deletion
  * honors. A fork's own commits go under its own prefix; its first rebase drops the pin.
  */
 
@@ -43,6 +43,8 @@ export interface Head {
   parent?: { prefix: string; hi: number; pins: string[] } | null;
   /** With a commit journal: replay records from this segment on (records with ver > hi). */
   journal?: { from: number } | null;
+  pendingFork?: string;
+  fork?: { operationId: string; from: string; at?: number; hi: number };
 }
 
 /** A version that can be forked from: the base or any delta still in HEAD. */
@@ -203,7 +205,14 @@ export class Replicator {
    */
   private async putHead(next: Head, cond: { ifMatch?: string; ifNoneMatch?: "*" }): Promise<string | null> {
     const body = JSON.stringify(next);
-    const etag = await this.store.put(this.key("HEAD"), new TextEncoder().encode(body), cond);
+    let etag;
+    try {
+      etag = await this.store.put(this.key("HEAD"), new TextEncoder().encode(body), cond);
+    } catch (e) {
+      const cur = await this.store.get(this.key("HEAD"));
+      if (cur?.etag && new TextDecoder().decode(cur.body) === body) return cur.etag;
+      throw e;
+    }
     if (etag) return etag;
     const cur = await this.store.get(this.key("HEAD"));
     if (cur && new TextDecoder().decode(cur.body) === body) return cur.etag;
@@ -213,7 +222,9 @@ export class Replicator {
   private async readHead() {
     const got = await this.store.get(this.key("HEAD"));
     if (!got) return { head: null, etag: null };
-    return { head: JSON.parse(new TextDecoder().decode(got.body)) as Head, etag: got.etag };
+    const head = JSON.parse(new TextDecoder().decode(got.body)) as Head;
+    if (head.pendingFork) throw new ForkError("fork creation is incomplete, retry the fork");
+    return { head, etag: got.etag };
   }
 
   /** Does object storage already hold this database? */
@@ -254,8 +265,9 @@ export class Replicator {
    * Restore the database from object storage into the (wiped) local store.
    * Call before PGlite boots. Returns false when there is nothing to restore.
    */
-  async restore(o: { lazy?: boolean } = {}): Promise<boolean> {
+  async restore(o: { lazy?: boolean; claimed?: boolean } = {}): Promise<boolean> {
     const { head, etag } = await this.readHead();
+    if (o.claimed && this.etag !== etag) this.fence("HEAD changed before restore");
     if (!head?.base) return false;
     const t0 = Date.now();
     if (Replicator.indexed(head)) {
@@ -296,6 +308,10 @@ export class Replicator {
   /** The committed HEAD as last seen by this replicator (after open/restore/commit). */
   get committed(): Head | null {
     return this.head;
+  }
+
+  async verifyClaim() {
+    if (!this.etag || (await this.readHead()).etag !== this.etag) this.fence("HEAD changed during journal recovery");
   }
 
   /** Every cut in HEAD has a location index: the database can be restored lazily. */
@@ -413,11 +429,14 @@ export class Replicator {
         this.state.ship = ship = null;
       }
       if (!ship) {
+        // A process can die between freezing the files and saving the first upload.
+        if (this.fs.openCut) this.fs.endCut();
         const kind = forceBase || detach ? "base" : this.chooseKind();
         if (!kind) return { more: false };
         const lo = kind === "base" ? 0 : this.state.lastHi;
         // Once any chunk may be remote-only, every cut must be indexed (a base must refer to it).
         const tiered = (this.opts.tiering ?? !!this.fs.codec) || this.fs.tiered;
+        const journalFrom = this.opts.journalPosition?.();
         const cut = this.fs.beginCut(lo, { refs: tiered && kind === "base" });
         // Object names embed the writer id: a fenced writer can upload garbage, but can never
         // overwrite objects that the current owner's HEAD references.
@@ -433,7 +452,7 @@ export class Replicator {
         }
         ship = {
           kind, lo, hi: cut.hi, cursor: { phase: 0, fid: -1, idx: -1 }, packs: [], bytes: 0, nodes: nodesKey, nodesHash, tiered, detach,
-          journalFrom: this.opts.journalPosition?.(),
+          journalFrom,
         };
         this.state.ship = ship;
         this.save();
@@ -472,6 +491,7 @@ export class Replicator {
       this.lastShipAt = Date.now();
       return { more: this.pending, committed: ship.hi };
     } catch (e: any) {
+      if (!this.state.ship && this.fs.openCut) this.fs.endCut();
       this.lastError = String(e?.message ?? e);
       throw e;
     }
@@ -527,6 +547,7 @@ export class Replicator {
         v: 1, epoch: prev?.epoch ?? 1, writer: this.opts.writerId, hi: ship.hi, nodes: ship.nodes,
         base: { hi: ship.hi, packs, bytes: ship.bytes + (ship.refBytes ?? 0), nodes: ship.nodes, at: now, ...index },
         deltas: [], deltaBytes: 0, updatedAt: now, parent: null, ...journal,
+        fork: prev?.fork,
       };
       // A fork's base may still refer to data owned by the database it was forked from: keep the
       // pins on those owners (they only ever shrink, so they are rewritten after the commit).
@@ -593,7 +614,8 @@ export class Replicator {
   }
 
   private pinKeyIn(owner: string) {
-    return `${owner}/pins/${this.opts.prefix.split("/").pop()}.json`;
+    return this.head?.parent?.pins.find((k) => k.startsWith(`${owner}/pins/`))
+      ?? `${owner}/pins/${this.opts.prefix.split("/").pop()}.json`;
   }
 
   private async writePin(owner: string, keys: string[]) {
@@ -700,12 +722,28 @@ export async function livePins(
       continue;
     }
     const h = JSON.parse(new TextDecoder().decode(childHead.body)) as Head;
-    if (!h.parent?.pins?.includes(o.key)) stale.push(o.key);
-    else live.push({ key: o.key, child: pin.child, keys: pin.keys });
+    if (!h.parent?.pins?.includes(o.key)) {
+      stale.push(o.key);
+      continue;
+    }
+    // Invalidate an abandoned reservation before deleting its pins. A suspended creator
+    // can then no longer publish a child that depends on them.
+    if (h.pendingFork && Date.now() - Date.parse(h.updatedAt) > graceMs) {
+      const expired = { ...h, parent: null, updatedAt: new Date(0).toISOString() };
+      if (await store.put(`${pin.child}/HEAD`, jsonBytes(expired), { ifMatch: childHead.etag })) {
+        stale.push(o.key);
+        continue;
+      }
+    }
+    // Older pin files omitted inherited file tables. Protect the actual manifest too.
+    const keys = Replicator.keysOf(h).filter((key) => ownerOf(key) === prefix);
+    live.push({ key: o.key, child: pin.child, keys: [...new Set([...pin.keys, ...keys])] });
   }
   if (stale.length) await store.delete(stale);
   return live;
 }
+
+const jsonBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 
 /**
  * Fork a database by reference: write a HEAD for `toPrefix` that points at the source's packs
@@ -715,13 +753,25 @@ export async function livePins(
  */
 export async function forkDatabase(
   store: BlobStore,
-  o: { fromPrefix: string; toPrefix: string; at?: number; atLeast?: number },
+  o: { fromPrefix: string; toPrefix: string; at?: number; atLeast?: number; operationId?: string },
 ): Promise<{ hi: number; pins: string[] }> {
   const from = o.fromPrefix.replace(/\/+$/, "");
   const to = o.toPrefix.replace(/\/+$/, "");
   if (from === to) throw new ForkError("cannot fork a database onto itself", 400);
   const childName = to.split("/").pop()!;
+  const target = `${to}/HEAD`;
+  const operationId = o.operationId ?? crypto.randomUUID();
+  if (!operationId || operationId.length > 128) throw new ForkError("invalid fork operationId", 400);
   for (let attempt = 0; attempt < 5; attempt++) {
+    const existing = await store.get(target);
+    if (existing) {
+      const h = JSON.parse(new TextDecoder().decode(existing.body)) as Head;
+      const same = h.fork?.operationId === operationId && h.fork.from === from && h.fork.at === o.at;
+      if (same && !h.pendingFork) return { hi: h.fork!.hi, pins: h.parent?.pins ?? [] };
+      if (!h.pendingFork || (!same && Date.now() - Date.parse(h.updatedAt) < 600_000)) {
+        throw new ForkError(`target ${to} already exists`);
+      }
+    }
     const got = await store.get(`${from}/HEAD`);
     if (!got) throw new ForkError(`source has no committed data yet (${from}/HEAD missing)`);
     const head = JSON.parse(new TextDecoder().decode(got.body)) as Head;
@@ -746,46 +796,61 @@ export async function forkDatabase(
     }
     if (!nodes) throw new ForkError(`version ${at} predates per-version file tables; fork the latest version instead`, 400);
 
-    // Pin every referenced key in the database that owns it.
-    const keys = [
-      ...head.base.packs, ...(head.base.index ? [head.base.index] : []),
-      ...deltas.flatMap((d) => [...d.packs, ...(d.index ? [d.index] : [])]), nodes,
-    ];
-    const byOwner = new Map<string, string[]>();
-    for (const k of keys) {
-      const owner = ownerOf(k);
-      if (!byOwner.has(owner)) byOwner.set(owner, []);
-      byOwner.get(owner)!.push(k);
-    }
+    const id = crypto.randomUUID();
     const pins: string[] = [];
-    for (const [owner, ks] of byOwner) {
-      const pinKey = `${owner}/pins/${childName}.json`;
-      const pin: Pin = { child: to, keys: ks, createdAt: new Date().toISOString() };
-      await store.put(pinKey, new TextEncoder().encode(JSON.stringify(pin)));
-      pins.push(pinKey);
-    }
-
-    // If the source rebased while we pinned, its GC may already have deleted what we pinned. Retry.
-    const again = await store.get(`${from}/HEAD`);
-    const now = again ? (JSON.parse(new TextDecoder().decode(again.body)) as Head) : null;
-    if (!now || now.base?.hi !== head.base.hi || (now.base?.packs ?? []).join() !== head.base.packs.join()) {
-      await store.delete(pins);
-      continue;
-    }
-
     const child: Head = {
       v: 1, epoch: 1, writer: "fork", hi: at, nodes,
       base: { ...head.base }, deltas,
       deltaBytes: deltas.reduce((n, d) => n + d.bytes, 0),
       updatedAt: new Date().toISOString(),
       parent: { prefix: from, hi: at, pins },
+      fork: { operationId, from, at: o.at, hi: at },
     };
-    const etag = await store.put(`${to}/HEAD`, new TextEncoder().encode(JSON.stringify(child)), { ifNoneMatch: "*" });
-    if (!etag) {
-      await store.delete(pins);
-      throw new ForkError(`target ${to} already exists`);
+    const byOwner = new Map<string, string[]>();
+    for (const key of new Set(Replicator.keysOf(child))) {
+      const owner = ownerOf(key);
+      const pin = `${owner}/pins/${childName}-${id}.json`;
+      if (!byOwner.has(pin)) byOwner.set(pin, []);
+      byOwner.get(pin)!.push(key);
     }
-    return { hi: at, pins };
+    pins.push(...byOwner.keys());
+    const reservation: Head = {
+      ...child, pendingFork: id, hi: 0, nodes: "", base: null, deltas: [], deltaBytes: 0,
+    };
+    // A retry can replace a reservation, never a committed child. Pin names belong
+    // to this attempt alone, including when two requests share an operation ID.
+    const reserved = await store.put(target, jsonBytes(reservation),
+      existing ? { ifMatch: existing.etag } : { ifNoneMatch: "*" });
+    if (!reserved) continue;
+    try {
+      for (const [key, keys] of byOwner) {
+        const pin: Pin = { child: to, keys, createdAt: child.updatedAt };
+        await store.put(key, jsonBytes(pin));
+      }
+      const again = await store.get(`${from}/HEAD`);
+      if (again?.etag !== got.etag) {
+        await store.delete(pins);
+        continue;
+      }
+      if (await store.put(target, jsonBytes(child), { ifMatch: reserved })) return { hi: at, pins };
+    } catch (e) {
+      // A failed response may mean success. Never unpin an uncertain publication.
+      const current = await store.get(target);
+      const h = current && JSON.parse(new TextDecoder().decode(current.body)) as Head;
+      if (h?.fork?.operationId === operationId && h.fork.from === from && h.fork.at === o.at && !h.pendingFork) {
+        return { hi: h.fork.hi, pins: h.parent?.pins ?? [] };
+      }
+      if (current?.etag === reserved) {
+        const expired = { ...reservation, parent: null, updatedAt: new Date(0).toISOString() };
+        if (await store.put(target, jsonBytes(expired), { ifMatch: reserved })) await store.delete(pins);
+      }
+      throw e;
+    }
+    // A conditional write lost the race, or a retry saw its own successful PUT.
+    const current = await store.get(target);
+    const h = current && JSON.parse(new TextDecoder().decode(current.body)) as Head;
+    if (h?.parent?.pins.includes(pins[0]) && !h.pendingFork) return { hi: at, pins };
+    await store.delete(pins);
   }
   throw new ForkError("source kept rebasing during the fork; try again");
 }

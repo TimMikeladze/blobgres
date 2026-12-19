@@ -6,12 +6,12 @@ import { Router, type HostRef } from "../src/node/router";
 import { LocalProcessSpawner } from "../src/node/spawners";
 import { createClient } from "../src/client/index";
 
-// The AWS architecture, locally: a router, one host process per tenant, S3 (moto) holding the
+// The AWS architecture, locally: a router, one host process per tenant, S3 (RustFS) holding the
 // packs, the registry and the commit journal ("objects" mode; S3 Express appends are covered by
 // test/journal.test.ts). Hosts keep nothing on disk: every restart rebuilds from S3.
 const endpoint = process.env.S3_TEST_ENDPOINT ?? "http://127.0.0.1:5055";
 const up = await fetch(endpoint).then(() => true, () => false);
-const creds = { accessKeyId: "test", secretAccessKey: "test", region: "us-east-1" };
+const creds = { accessKeyId: "test", secretAccessKey: "test-local", region: "us-east-1" };
 const bucket = `aws${Date.now()}`;
 
 const spawners: LocalProcessSpawner[] = [];
@@ -33,7 +33,7 @@ async function setup(hostEnv: Record<string, string> = {}) {
       S3_ENDPOINT: endpoint,
       S3_REGION: "us-east-1",
       S3_ACCESS_KEY_ID: "test",
-      S3_SECRET_ACCESS_KEY: "test",
+      S3_SECRET_ACCESS_KEY: "test-local",
       BLOBGRES_JOURNAL: "objects",
       BLOBGRES_EXTENSIONS: "pg_trgm",
       BLOBGRES_REPLICATION_DELAY_MS: "500",
