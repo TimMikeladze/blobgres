@@ -3,7 +3,8 @@ import { createClient, type ClientOptions, type TenantClient } from "../client/i
 import { Catalog, duration, expired, kinds, Problem, readonly, validName, type Entry } from "./catalog";
 import { checkBackup } from "../replication/integrity";
 import type { BlobStore } from "../replication/blobstore";
-import { diff, scan } from "./schema";
+import { diff, scan, tables } from "./schema";
+import { statementCount } from "../server/sql";
 
 export interface Options {
   upstream: ClientOptions;
@@ -21,6 +22,7 @@ const checked = (n: number) => {
   if (!Number.isSafeInteger(n) || n < 1) throw new Error("Limits must be positive integers");
   return n;
 };
+const STUDIO_ROWS = 1000;
 const stamp = () => new Date().toISOString();
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 type Body = Record<string, any>;
@@ -318,6 +320,33 @@ export class Management {
     return { results };
   }
 
+  private queryable(d: Entry) {
+    const live = this.catalog.get(d.name);
+    if (readonly(live)) throw new Problem(409, "Fork the saved copy before using SQL");
+    return live;
+  }
+
+  // The console's SQL tab. One statement keeps duplicate column names by using array rows.
+  private sql(d: Entry, body: Body) {
+    if (typeof body.sql !== "string" || !body.sql.trim()) throw new Problem(400, "Expected SQL text");
+    const text: string = body.sql;
+    return this.use(d, async db => {
+      const t = performance.now();
+      let failed = true;
+      try {
+        const results = statementCount(text) === 1 ? [await db.query(text, [], { rowMode: "array" })]
+          // PGlite's exec reports affectedRows as a running total across statements.
+          : (await db.exec(text)).map((r, i, all) => ({ ...r, rows: r.rows.map(row => r.fields.map(f => row[f.name])),
+            affectedRows: r.affectedRows - (i ? all[i - 1].affectedRows : 0) }));
+        failed = false;
+        return {
+          ms: performance.now() - t,
+          results: results.map(r => ({ fields: r.fields, rows: r.rows.slice(0, STUDIO_ROWS), rowCount: r.rows.length, affectedRows: r.affectedRows })),
+        };
+      } finally { this.catalog.record(d, performance.now() - t, failed); }
+    });
+  }
+
   private async route(req: Request) {
     const path = new URL(req.url).pathname;
     const token = req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1] ?? "";
@@ -362,6 +391,8 @@ export class Management {
         return { snapshots, versions, historyError: null };
       } catch (e) { return { snapshots, versions: [], historyError: message(e) }; }
     }
+    if (req.method === "GET" && action === "schema") return this.use(this.queryable(d), async db => ({ tables: await tables(db) }));
+    if (post && action === "sql") return this.sql(this.queryable(d), body);
     if (!post && req.method === "GET" && !action) {
       const extra = {
         verification: db.query("SELECT version,tables,rows,objects,legacyPacks FROM verification WHERE db=?").get(d.id),
@@ -439,7 +470,7 @@ export class Management {
       return Response.json(await this.route(req), { headers });
     } catch (e: any) {
       const status = e instanceof SyntaxError ? 400 : e.status || 500;
-      return Response.json({ error: { message: message(e), code: e.code, detail: e.detail, hint: e.hint, retryable: e.retryable } }, { status, headers });
+      return Response.json({ error: { message: message(e), code: e.code, detail: e.detail, hint: e.hint, position: e.position, retryable: e.retryable } }, { status, headers });
     }
   };
 }

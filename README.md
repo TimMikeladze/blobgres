@@ -22,7 +22,7 @@ export BLOBGRES_MANAGEMENT_TOKEN="$(openssl rand -hex 32)"
 bun run manage
 ```
 
-Open [the console](http://127.0.0.1:8799) with that token. The embedded Bun host keeps its databases, catalog and snapshots together in `.data/manage`. This setup survives restarts on the same disk. For an independent backup location, connect the service to a host with remote object storage.
+Open [the console](http://127.0.0.1:8799) with that token. Pick a database and open its SQL tab to browse tables and run queries. The embedded Bun host keeps its databases, catalog and snapshots together in `.data/manage`. This setup survives restarts on the same disk. For an independent backup location, connect the service to a host with remote object storage.
 
 The [management guide](docs/management.md) covers the CLI, grants, automatic snapshots, recovery, PR previews and migration batches. Use `bun run blobgres points NAME` to list versions and saved snapshots. See the [release checklist](docs/release.md) and [verification instructions](docs/ci.md).
 

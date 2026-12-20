@@ -21,6 +21,23 @@ bun run blobgres connect trial
 
 `connect` requires `psql`. It opens a temporary loopback TCP proxy and connects via WebSocket. Type `\q` to quit. The embedded host reserves a fresh backend per connection by default. Set a pool size of one per database. [Shared mode and session limits](sql-safety.md) also apply through the gateway.
 
+## Run SQL in the console
+
+Open a database and switch to the SQL tab. Type SQL and press Cmd+Enter (Ctrl+Enter elsewhere) to run the selection, or the whole editor when nothing is selected. Each statement gets its own result tab. A result shows at most 1,000 rows and says how many the statement returned. Click a cell for its full value. Copy a result as CSV or JSON, or download the CSV.
+
+The Tables pane lists tables and views with their columns. Click a column to insert its name, or the play button to preview 100 rows. It reloads after DDL. History keeps the last 100 runs per database. Drafts and history live in this browser's local storage and Sign out clears them.
+
+Statements in one run share an implicit transaction, so a failure rolls back the earlier statements in that run. An error moves the caret to the reported position. Snapshots and templates are read-only: fork them to query. The console calls these routes with the management token:
+
+```sh
+curl -H "authorization: Bearer $BLOBGRES_MANAGEMENT_TOKEN" http://127.0.0.1:8799/api/databases/orders/sql \
+  -d '{"sql":"select id, item from orders order by id"}'
+# {"ms":2.1,"results":[{"fields":[{"name":"id","dataTypeID":20},...],"rows":[["1","desk"]],"rowCount":1,"affectedRows":0}]}
+curl -H "authorization: Bearer $BLOBGRES_MANAGEMENT_TOKEN" http://127.0.0.1:8799/api/databases/orders/schema
+```
+
+Rows come back as arrays in column order. `int8`, `numeric`, dates and times stay as Postgres text. A long query holds the database until it finishes: there is no cancel.
+
 ## Choose storage before creating databases
 
 The default binds to loopback. The catalog, host SQLite files and local object store live under `.data/manage`. SQLite uses WAL and FULL synchronization. Losing that directory can lose the entire project, including snapshots. Keep it on persistent disk and back up the whole directory while stopped.

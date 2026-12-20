@@ -198,3 +198,34 @@ test("snapshot recovery works when the source cannot serve history and preserves
     const verified = await r(api + "/saved/verify", {});
     expect((await r(api + "/saved")).verification).toMatchObject({ version: verified.version, tables: 1, rows: "1" });
   }), 45000);
+
+test("console SQL runs statements, caps rows, reports error positions and browses the schema", () =>
+  withService(async (m, r) => {
+    await r(api, { name: "main" });
+    const sql = (text: string, expected = 200) => r(api + "/main/sql", { sql: text }, "admin", expected);
+    const created = await sql("create table items(id int primary key, label text); insert into items select g, 'n' || g from generate_series(1, 1200) g");
+    expect(created.results.map((x: any) => x.affectedRows)).toEqual([0, 1200]);
+    const dup = await sql("select 1 as a, 2 as a");
+    expect(dup.results[0].rows).toEqual([[1, 2]]);
+    expect(dup.results[0].fields.map((f: any) => f.name)).toEqual(["a", "a"]);
+    const many = await sql("select id, label from items order by id; select count(*)::int as n from items");
+    expect(many.results[0].rows.length).toBe(1000);
+    expect(many.results[0].rowCount).toBe(1200);
+    expect(many.results[0].rows[0]).toEqual([1, "n1"]);
+    expect(many.results[1].rows).toEqual([[1200]]);
+    const writes = await sql("update items set label = 'x' where id <= 3; delete from items where id = 1");
+    expect(writes.results.map((x: any) => x.affectedRows)).toEqual([3, 1]);
+    const failed = await sql("select nope from items", 400);
+    expect(failed.error).toMatchObject({ code: "42703", position: "8" });
+    await sql("  ", 400);
+    expect(m.catalog.find("main")!.errors).toBe(1);
+    const { tables } = await r(api + "/main/schema");
+    expect(tables).toMatchObject([{ schema: "public", name: "items", kind: "r", columns: [
+      { name: "id", type: "integer", nullable: false, key: true },
+      { name: "label", type: "text", nullable: true, key: false },
+    ] }]);
+    await r(api, { name: "frozen", from: "main", kind: "snapshot" });
+    await r(api + "/frozen/sql", { sql: "select 1" }, "admin", 409);
+    await r(api + "/frozen/schema", undefined, "admin", 409);
+    await r(api + "/main/sql", { sql: "select 1" }, "wrong", 401);
+  }), 30000);

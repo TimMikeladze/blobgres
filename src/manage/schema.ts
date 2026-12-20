@@ -51,3 +51,17 @@ export async function scan(db: TenantClient) {
   }
   return results;
 }
+
+// For the console's schema browser. reltuples is -1 until the table is first vacuumed or analyzed.
+export async function tables(db: TenantClient) {
+  const result = await db.query(`SELECT n.nspname AS schema, c.relname AS name, c.relkind::text AS kind,
+   CASE WHEN c.reltuples < 0 THEN NULL ELSE c.reltuples::float8 END AS estimate,
+   coalesce((SELECT json_agg(json_build_object('name', a.attname, 'type', format_type(a.atttypid, a.atttypmod),
+     'nullable', NOT a.attnotnull, 'key', coalesce(a.attnum = ANY(i.indkey), false)) ORDER BY a.attnum)
+    FROM pg_attribute a LEFT JOIN pg_index i ON i.indrelid = c.oid AND i.indisprimary
+    WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped), '[]') AS columns
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE c.relkind IN ('r','p','v','m','f') AND n.nspname NOT IN ('information_schema','blobgres_internal') AND n.nspname !~ '^pg_'
+  ORDER BY n.nspname <> 'public', 1, 2`);
+  return result.rows;
+}

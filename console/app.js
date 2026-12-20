@@ -1,3 +1,5 @@
+import { createStudio } from "/studio.js";
+
 const $ = selector => document.querySelector(selector);
 const login = $("#login");
 const editor = $("#editor");
@@ -12,6 +14,8 @@ let operation;
 let pending;
 let loading;
 let inspection;
+let view = sessionStorage.getItem("blobgres.view") === "sql" ? "sql" : "overview";
+let shown;
 
 const paths = {
   database: "M20 5c0 4-16 4-16 0s16-4 16 0Zm0 0v14c0 4-16 4-16 0V5m0 7c0 4 16 4 16 0",
@@ -20,6 +24,9 @@ const paths = {
   refresh: "M3 5v5h5m-5 0a9 9 0 1 1 1 7",
   add: "M5 12h14M12 5v14",
   verify: "m4 12 5 5L20 6",
+  play: "M7 4.5v15l12-7.5-12-7.5Z",
+  right: "m9 6 6 6-6 6",
+  down: "m6 9 6 6 6-6",
 };
 const icon = name => `<svg width="17" height="17" viewBox="0 0 24 24" fill="none"
   stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"
@@ -34,6 +41,18 @@ function bytes(value) {
   if (value == null) return "Unknown";
   const index = Math.min(4, Math.floor(Math.log2(Math.max(value, 1)) / 10));
   return number(value / 1024 ** index) + " " + ["B", "KiB", "MiB", "GiB", "TiB"][index];
+}
+
+const studio = createStudio({ request: (url, body) => request(url, body), endpoint, icon });
+const head = document.createElement("div");
+const body = document.createElement("div");
+details.append(head, body);
+
+function clearDetails() {
+  shown = null;
+  head.replaceChildren();
+  body.replaceChildren();
+  document.body.classList.remove("wide");
 }
 
 function notify(message = "", error = "") {
@@ -53,7 +72,8 @@ function signOut() {
   login.reset();
   editor.reset();
   $("#list").replaceChildren();
-  details.replaceChildren();
+  clearDetails();
+  studio.reset();
   $("#filter").value = $("#search").value = "";
   notify();
   login.elements.token.focus();
@@ -74,7 +94,8 @@ async function request(url, body, signal) {
     throw new Error("Access denied");
   }
   const result = await response.json();
-  if (!response.ok || result.ok === false) throw new Error(result.error?.message || "Request failed");
+  if (!response.ok || result.ok === false)
+    throw Object.assign(new Error(result.error?.message || "Request failed"), result.error, { status: response.status });
   return result;
 }
 
@@ -102,14 +123,10 @@ function metrics(title, entries) {
 }
 
 function renderDetails(db, status, history, policy, error, verification) {
-  const versions = history?.versions.slice().sort((a, b) => b.hi - a.hi);
-  const children = databases.filter(row => row.parentId ? row.parentId === db.id : row.parent === db.name);
-  const snapshots = children.filter(c => c.kind === "snapshot" && c.state === "ready");
-  const copies = new Set([...children.filter(c => !snapshots.includes(c)).map(c => c.name), ...(history?.forks || [])]);
-  const ready = db.state === "ready";
-  const stored = status ? status.storedBytes : db.storedBytes;
-  const size = status?.databaseBytes ?? db.databaseBytes;
-  details.innerHTML = `
+  shown = [db, status, history, policy, error, verification];
+  const sql = view === "sql";
+  document.body.classList.toggle("wide", sql);
+  head.innerHTML = `
     <div class="row title"><h2>${escape(db.name)}</h2>
       <span class="row badge"><span class="dot ${db.state}"></span>${capitalize(db.state)}</span>
     </div>
@@ -117,6 +134,34 @@ function renderDetails(db, status, history, policy, error, verification) {
       ${db.version == null ? "" : " at v" + db.version} · Created ${date(db.createdAt)}
       ${db.expiresAt ? " · Expires " + date(db.expiresAt) : ""}</p>
     ${db.error || status?.fenced ? `<p role="alert">${escape(db.error || status.fenced)}</p>` : ""}
+    <div class="tabs views" role="tablist" aria-label="Database views">
+      <button role="tab" data-view="overview" aria-selected="${!sql}">Overview</button>
+      <button role="tab" data-view="sql" aria-selected="${sql}">SQL</button>
+    </div>`;
+  if (sql) {
+    const saved = db.kind === "snapshot" || db.kind === "template";
+    if (db.state === "ready" && !saved) {
+      if (body.firstChild !== studio.el) body.replaceChildren(studio.el);
+      studio.open(db);
+    } else body.innerHTML = `<div class="panel notice">
+      <h3>${saved ? capitalize(db.kind) + "s are read-only" : "SQL is unavailable"}</h3>
+      <p>${saved ? "Fork this " + db.kind + " to run SQL against a writable copy." : "This database is " + db.state + ". SQL opens once it’s ready."}</p>
+      ${saved && db.state === "ready" ? `<button data-action="fork">${icon("branch")}Fork</button>` : ""}
+    </div>`;
+    return;
+  }
+  renderOverview(db, status, history, policy, error, verification);
+}
+
+function renderOverview(db, status, history, policy, error, verification) {
+  const versions = history?.versions.slice().sort((a, b) => b.hi - a.hi);
+  const children = databases.filter(row => row.parentId ? row.parentId === db.id : row.parent === db.name);
+  const snapshots = children.filter(c => c.kind === "snapshot" && c.state === "ready");
+  const copies = new Set([...children.filter(c => !snapshots.includes(c)).map(c => c.name), ...(history?.forks || [])]);
+  const ready = db.state === "ready";
+  const stored = status ? status.storedBytes : db.storedBytes;
+  const size = status?.databaseBytes ?? db.databaseBytes;
+  body.innerHTML = `
     ${ready ? `<div class="row actions">
       <button data-action="fork">${icon("branch")}Fork</button>
       <button data-action="snapshot">${icon("snapshot")}Snapshot</button>
@@ -177,7 +222,7 @@ async function inspect(name, moveFocus = false) {
     list.scrollTop += top < 0 ? top : Math.max(0, overflow);
   }
   const db = databases.find(row => row.name === name);
-  if (!db) return details.replaceChildren();
+  if (!db) return clearDetails();
   renderDetails(db);
   if (moveFocus && matchMedia("(max-width: 760px)").matches) {
     details.focus();
@@ -319,6 +364,14 @@ $("#dashboard").onclick = event => {
   const button = event.target.closest("button");
   if (!button) return;
   const { name, action, version } = button.dataset;
+  if (button.dataset.view) {
+    view = button.dataset.view;
+    sessionStorage.setItem("blobgres.view", view);
+    if (shown) renderDetails(...shown);
+    if (view === "sql") studio.focus();
+    return;
+  }
+  if (button.closest(".studio")) return;
   if (name || action === "verify" || button.id === "refresh") {
     editor.hidden = true;
     notify();

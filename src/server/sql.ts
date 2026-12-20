@@ -65,6 +65,8 @@ function commands(keywords: string) {
   return keywords.split(";").map(s => s.trim()).filter(Boolean);
 }
 
+export const statementCount = (sql: string) => commands(sqlKeywords(sql)).length;
+
 export function replayable(sql: string) {
   const parts = commands(sqlKeywords(sql));
   // A top-level procedure or DO block can commit internally.

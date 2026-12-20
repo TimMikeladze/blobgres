@@ -4,7 +4,7 @@ import { AUTH_CLEARTEXT, StartupReader, errorResponse, pgwireTenant } from "../s
 import type { Management } from "./service";
 
 const assets = new Map([
-  ["/", "console/index.html"], ["/app.js", "console/app.js"], ["/style.css", "console/style.css"],
+  ["/", "console/index.html"], ["/app.js", "console/app.js"], ["/studio.js", "console/studio.js"], ["/style.css", "console/style.css"],
   ["/dm-sans-latin.woff2", "site/fonts/dm-sans-latin.woff2"],
 ]);
 
