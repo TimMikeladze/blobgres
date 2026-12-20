@@ -12,11 +12,16 @@ import { tablefunc } from "@electric-sql/pglite/contrib/tablefunc";
 import { intarray } from "@electric-sql/pglite/contrib/intarray";
 import { cube } from "@electric-sql/pglite/contrib/cube";
 import { earthdistance } from "@electric-sql/pglite/contrib/earthdistance";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+import { pg_stat_statements } from "@electric-sql/pglite/contrib/pg_stat_statements";
+import { pg_uuidv7 } from "@electric-sql/pglite-pg_uuidv7";
+import { pg_textsearch } from "@electric-sql/pglite-pg_textsearch";
+import { pg_ivm } from "@electric-sql/pglite-pg_ivm";
 
 /** The same default extension set as the Workers build, from PGlite's npm packages. */
 export const NODE_EXTENSIONS: Record<string, any> = {
   vector, pg_trgm, uuid_ossp, citext, hstore, ltree, fuzzystrmatch, btree_gin, btree_gist, unaccent,
-  tablefunc, intarray, cube, earthdistance,
+  tablefunc, intarray, cube, earthdistance, pgcrypto, pg_stat_statements, pg_uuidv7, pg_textsearch, pg_ivm,
 };
 
 export function pickExtensions(list?: string) {

@@ -25,6 +25,7 @@ const args = Object.fromEntries(process.argv.slice(2).map((a) => a.replace(/^--/
 export const DEFAULT_EXTENSIONS = [
   "vector", "pg_trgm", "uuid-ossp", "citext", "hstore", "ltree", "fuzzystrmatch",
   "btree_gin", "btree_gist", "unaccent", "tablefunc", "intarray", "cube", "earthdistance",
+  "pgcrypto", "pg_stat_statements", "pg_uuidv7", "pg_textsearch", "pg_ivm",
 ];
 const extensions = (args.extensions ?? process.env.BLOBGRES_EXTENSIONS ?? DEFAULT_EXTENSIONS.join(","))
   .split(",").map((s) => s.trim()).filter(Boolean);
@@ -39,7 +40,13 @@ const pkgDir = (name) => {
   }
 };
 const pgliteDist = path.join(pkgDir("@electric-sql/pglite"), "dist");
-const vectorDist = path.join(pkgDir("@electric-sql/pglite-pgvector"), "dist");
+// Extensions published as their own packages; the rest ship inside @electric-sql/pglite's dist/.
+const PACKAGED = {
+  vector: "@electric-sql/pglite-pgvector",
+  pg_uuidv7: "@electric-sql/pglite-pg_uuidv7",
+  pg_textsearch: "@electric-sql/pglite-pg_textsearch",
+  pg_ivm: "@electric-sql/pglite-pg_ivm",
+};
 const out = path.join(root, "src/wasm/generated");
 rmSync(out, { recursive: true, force: true });
 mkdirSync(path.join(out, "pre"), { recursive: true });
@@ -92,16 +99,41 @@ const mainWasm = readFileSync(path.join(pgliteDist, "pglite.wasm"));
 const { bytes: patchedMain, patched } = patchMemoryMin(mainWasm, memoryMb * 16);
 writeFileSync(path.join(out, "pglite.wasm"), patchedMain);
 copyFileSync(path.join(pgliteDist, "initdb.wasm"), path.join(out, "initdb.wasm"));
-copyFileSync(path.join(pgliteDist, "pglite.data"), path.join(out, "pglite.data"));
 console.log(`pglite.wasm memory min ${patched.from} -> ${patched.to} pages (${patched.to / 16}MB)`);
 
 // ---------- 2. precompiled blobs ----------
 const pre = new Map(); // key -> label
-const addPre = (bytes, label) => {
-  const key = contentKey(bytes);
+const addPre = (bytes, label, key = contentKey(bytes)) => {
   if (pre.has(key)) return;
   writeFileSync(path.join(out, "pre", `${key}.wasm`), bytes);
   pre.set(key, label);
+};
+
+// A .so would ship twice: as a file in PGlite's filesystem and as its precompiled module. dlopen
+// reads only the file's leading dylink.0 section before asking WebAssembly to compile the bytes,
+// which the shim answers by content key. So the file becomes a stub: the dylink.0 section, then
+// one custom section naming the original, padded with zeros to `length` (pglite.data keeps every
+// offset by keeping each file's length). Precompiles `bytes` under the stub's key; returns the stub.
+const enc = (v) => { const o = []; do { let x = v & 127; v >>>= 7; if (v) x |= 128; o.push(x); } while (v); return o; };
+const addSideModule = (bytes, label, length = bytes.length) => {
+  const readU = (p) => { let r = 0, s = 0, x; do { x = bytes[p++]; r |= (x & 127) << s; s += 7; } while (x & 128); return [r >>> 0, p]; };
+  const [size, q] = readU(9);
+  const [nameLen, n] = readU(q);
+  if (bytes[8] !== 0 || new TextDecoder().decode(bytes.subarray(n, n + nameLen)) !== "dylink.0") {
+    throw new Error(`${label}: expected a leading dylink.0 section`);
+  }
+  const dylinkEnd = q + size;
+  const name = new TextEncoder().encode(`blobgres.precompiled:${contentKey(bytes)}`);
+  const room = Math.max(length, dylinkEnd + 4 + name.length) - dylinkEnd;
+  let payload = room - 1 - enc(room).length;
+  while (1 + enc(payload).length + payload > room) payload--;
+  if (dylinkEnd + room > bytes.length && length === bytes.length) { addPre(bytes, label); return bytes; }
+  // Any slack left by a shorter length prefix stays zero, past the last section; never parsed.
+  const stub = new Uint8Array(dylinkEnd + room);
+  stub.set(bytes.subarray(0, dylinkEnd));
+  stub.set([0, ...enc(payload), ...enc(name.length), ...name], dylinkEnd);
+  addPre(new Uint8Array(bytes), label, contentKey(stub));
+  return stub;
 };
 
 // Emscripten convertJsFunctionToWasm thunks (byte-for-byte what Emscripten would build).
@@ -123,8 +155,9 @@ const pgliteJs = readFileSync(path.join(pgliteDist, "pglite.js"), "utf8");
 const data = readFileSync(path.join(pgliteDist, "pglite.data"));
 let soCount = 0;
 for (const m of pgliteJs.matchAll(/filename:"([^"]+\.so)",start:(\d+),end:(\d+)/g)) {
-  addPre(new Uint8Array(data.subarray(+m[2], +m[3])), m[1]); soCount++;
+  data.set(addSideModule(data.subarray(+m[2], +m[3]), m[1]), +m[2]); soCount++;
 }
+writeFileSync(path.join(out, "pglite.data"), data);
 
 // Extensions: copy bundle, precompile each .so inside it.
 const untar = (buf) => {
@@ -134,13 +167,13 @@ const untar = (buf) => {
     if (!name) break;
     const prefix = buf.subarray(p + 345, p + 500).toString("utf8").replace(/\0.*$/s, "");
     const size = parseInt(buf.subarray(p + 124, p + 136).toString("utf8").replace(/\0.*$/s, "").trim() || "0", 8);
-    files.push({ name: prefix ? `${prefix}/${name}` : name, data: buf.subarray(p + 512, p + 512 + size) });
+    files.push({ name: prefix ? `${prefix}/${name}` : name, header: buf.subarray(p, p + 512), data: buf.subarray(p + 512, p + 512 + size) });
     p += 512 + Math.ceil(size / 512) * 512;
   }
   return files;
 };
 const extFile = (name) => {
-  if (name === "vector") return path.join(vectorDist, "vector.tar.gz");
+  if (PACKAGED[name]) return path.join(pkgDir(PACKAGED[name]), "dist", `${name}.tar.gz`);
   const f = path.join(pgliteDist, `${name}.tar.gz`);
   if (!existsSync(f)) throw new Error(`unknown extension "${name}" (no ${f})`);
   return f;
@@ -154,9 +187,17 @@ const extNames = [];
 for (const name of extensions) {
   // Stored as an uncompressed tar: it is unpacked synchronously during PGlite's preRun.
   // (The Worker upload is gzipped as a whole, so this costs nothing in the size limit.)
-  const tar = gunzipSync(readFileSync(extFile(name)));
-  writeFileSync(path.join(out, "ext", `${name}.tar.bin`), tar);
-  for (const f of untar(tar)) if (f.name.endsWith(".so")) addPre(new Uint8Array(f.data), `ext:${name}:${f.name}`);
+  const parts = [];
+  for (const f of untar(gunzipSync(readFileSync(extFile(name))))) {
+    const body = f.name.endsWith(".so") ? addSideModule(f.data, `ext:${name}:${f.name}`, 0) : f.data;
+    const header = Buffer.from(f.header);
+    header.write(body.length.toString(8).padStart(11, "0") + "\0", 124, "latin1");
+    header.fill(" ", 148, 156);
+    header.write((header.reduce((a, b) => a + b, 0)).toString(8).padStart(6, "0") + "\0 ", 148, "latin1");
+    parts.push(header, body, Buffer.alloc((512 - (body.length % 512)) % 512));
+  }
+  parts.push(Buffer.alloc(1024));
+  writeFileSync(path.join(out, "ext", `${name}.tar.bin`), Buffer.concat(parts));
   extNames.push(name);
 }
 

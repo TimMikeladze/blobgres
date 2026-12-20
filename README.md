@@ -31,7 +31,8 @@ The [management guide](docs/management.md) covers the CLI, grants, automatic sna
 ## What you get
 
 - **Real Postgres per tenant.** PGlite 0.6.3 (PostgreSQL 19) with pgvector, pg_trgm, uuid-ossp, citext, hstore,
-  ltree, fuzzystrmatch, btree_gin/gist, unaccent, tablefunc, intarray, cube, earthdistance.
+  ltree, fuzzystrmatch, btree_gin/gist, unaccent, tablefunc, intarray, cube, earthdistance, pgcrypto,
+  pg_uuidv7, pg_stat_statements, pg_textsearch (BM25) and pg_ivm (incrementally maintained views).
 - **Large databases.** PGDATA is stored as 64KB chunks in the object's SQLite storage and paged through a
   cache sized from the memory budget (16MB default without a budget). One test measured a 500MB database →
   38MB heap with idle index lookups around 20ms and a 1.8M row scan around 1.8s in local workerd. Chunks are
@@ -127,7 +128,20 @@ curl -X POST localhost:8787/v1/tenants/acme/query \
 ```
 
 Pick extensions at build time to trim the bundle:
-`node build/build-wasm.mjs --extensions=vector,pg_trgm` (pgcrypto works too but adds ~1MB).
+`node build/build-wasm.mjs --extensions=vector,pg_trgm`. Any extension in `@electric-sql/pglite`'s `dist/`
+works, plus the packaged ones listed in `PACKAGED` in the build script. With all 19 defaults the Worker
+uploads 9.5MB gzipped of the 10MB limit; pgcrypto is 1.1MB of that. pg_stat_statements and pg_textsearch are
+added to `shared_preload_libraries` at boot, then each tenant still runs `create extension`.
+
+```sql
+create extension pg_ivm;
+select pgivm.create_immv('order_totals', 'select customer, sum(amount) total from orders group by customer');
+-- inserts, updates and deletes on orders update order_totals in the same transaction
+
+create extension pg_textsearch;
+create index posts_bm25 on posts using bm25 (body) with (text_config = 'english');
+select id from posts order by body <@> 'object storage' limit 10;
+```
 
 ### Configuration (`example/wrangler.jsonc` vars / secrets)
 
@@ -543,11 +557,15 @@ structure changes, not on every delta. A new base is taken when deltas outgrow t
 
 **Workers compatibility** (`build/build-wasm.mjs`, `src/wasm/shim.ts`). Emscripten builds tiny thunk
 modules at runtime and Postgres `dlopen`s `.so` side modules; both are precompiled at build time and served by
-content hash through a `WebAssembly.Module/compile/instantiate` shim. Extension bundles are unpacked into
+content hash through a `WebAssembly.Module/compile/instantiate` shim. `dlopen` only parses a `.so` file's
+leading `dylink.0` section, so `pglite.data` and the extension tars keep a stub in its place (the section, a
+custom section naming the original, zeros) and the bytes ship once, precompiled. Extension bundles are unpacked into
 PGlite's filesystem during startup. `pglite.wasm`'s imported memory minimum is patched from 2048 to 512 pages.
 
 ## Limits and caveats
 
+- `convert_to`/`convert_from` to a non-UTF8 encoding return no rows and hang the tenant's next query. This is
+  stock PGlite 0.6.3 behaviour (it reproduces outside blobgres); avoid encoding conversions.
 - One writer per tenant (by design: the Durable Object). Many tenants scale out independently.
 - Without a bucket (or with `BLOBGRES_TIERING=off`), a tenant holds at most 10GB of *compressed* data (the
   Durable Object limit; typical row data compresses ~4×, vectors barely).
@@ -604,6 +622,7 @@ bun test test/journal.test.ts                                              # com
 bun test test/deferred-writes.test.ts                                      # crashes while data pages lag the WAL
 bun test test/cut-tracking.test.ts                                         # tracked cuts read exactly what a scan reads
 bun test test/vector.test.ts                                               # pgvector params, HNSW, replicate + restore
+bun test test/extensions.test.ts                                           # pgcrypto, pg_uuidv7, pg_stat_statements, pg_textsearch, pg_ivm (+ workerd if running)
 bun test test/pgwire.test.ts                                               # psql/pg wire protocol, Kysely over HTTP and pgwire
 bun test test/pgwire-transports.test.ts                                    # TLS, WebSocket, pgwire-proxy, router relay, limits
 bun test test/template.test.ts                                             # new databases from the template: no initdb, replicate, restore

@@ -19,6 +19,9 @@ export function untar(buf: Uint8Array): { name: string; data: Uint8Array; dir: b
   return out;
 }
 
+/** Extensions Postgres must load at startup; PGlite adds them to shared_preload_libraries. */
+export const PRELOADED_EXTENSIONS = ["pg_stat_statements", "pg_textsearch"];
+
 /**
  * PGlite extensions whose files are unpacked into PGlite's filesystem during preRun.
  * Their .so files are dlopen'ed synchronously at CREATE EXTENSION time, which the WASM shim
@@ -32,6 +35,7 @@ export function bundledExtensions(names: string[], bundles: Record<string, Array
     out[name.replace(/-/g, "_")] = {
       name,
       setup: async (_pg: unknown, emscriptenOpts: any) => ({
+        sharedPreloadLibraries: PRELOADED_EXTENSIONS.includes(name) ? [name] : undefined,
         emscriptenOpts: {
           ...emscriptenOpts,
           preRun: [
