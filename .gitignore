@@ -7,3 +7,5 @@ example/.dev.vars
 .data/
 deploy/fly/.app
 deploy/fly/pgwire-cert.pem
+.vercel
+.env*

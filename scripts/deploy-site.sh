@@ -1,21 +1,13 @@
 #!/usr/bin/env bash
-# Builds the landing page and deploys dist/site to the blobgres Vercel project (linesofcode team).
-# Production is https://blobgres.vercel.app. Safe to re-run.
+# Deploys the landing page to the blobgres Vercel project (linesofcode team) from this checkout,
+# without waiting for a push. Pushes to main deploy on their own when site/, README.md,
+# package.json or vercel.json change. Production is https://blobgres.vercel.app.
 #   bun run deploy:site
-#   BLOBGRES_SITE_SCOPE=my-team BLOBGRES_SITE_PROJECT=my-site bun run deploy:site
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-scope=${BLOBGRES_SITE_SCOPE:-linesofcode}
-project=${BLOBGRES_SITE_PROJECT:-blobgres}
-
-bun run build:site
-cd dist/site
-
-vercel link --yes --project "$project" --scope "$scope" >/dev/null
-# vercel link writes a .gitignore and an .env.local with an OIDC token. A static site needs
-# neither, and both would be uploaded with the pages.
-rm -f .env.local .gitignore
-printf '.vercel\n.env*\n' > .vercelignore
-
-vercel deploy --prod --yes --scope "$scope"
+[[ -f .vercel/project.json ]] || vercel link --yes --project blobgres --scope linesofcode
+vercel pull --yes --environment production >/dev/null
+# Builds with the settings in vercel.json and uploads only dist/site.
+vercel build --prod
+vercel deploy --prebuilt --prod --yes

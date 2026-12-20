@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "true",
+  "buildCommand": "bun site/build.ts --production",
+  "outputDirectory": "dist/site",
+  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- site README.md package.json vercel.json"
+}

@@ -624,9 +624,10 @@ to `dist/site/`. Keep both files together. Each includes its font, styles and sc
 Switch deployments below the diagram to follow Acme’s request on Cloudflare, an AWS host,
 AWS MicroVMs or Fly.io. Dashed arrows show background backups.
 
-`bun run deploy:site` builds the site and deploys `dist/site/` to [blobgres.vercel.app](https://blobgres.vercel.app)
-through the `blobgres` Vercel project on the linesofcode team. Set `BLOBGRES_SITE_SCOPE` and
-`BLOBGRES_SITE_PROJECT` to deploy somewhere else.
+The repo is linked to the `blobgres` Vercel project on the linesofcode team, which serves
+[blobgres.vercel.app](https://blobgres.vercel.app). A push to `main` deploys the site when `site/`,
+`README.md`, `package.json` or `vercel.json` change. `bun run deploy:site` builds and deploys from
+your checkout without a push. `vercel.json` holds the build command and output directory.
 
 Run `bun site/build.ts` to refresh the checked-in previews after changing the site or the
 Docker, Cloudflare, curl, Drizzle or fork examples in this README. The pages use Docker’s
