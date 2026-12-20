@@ -31,4 +31,5 @@ await w.status("after seed");
 for (const c of concs) await w.closedLoop(c, seconds);
 if (rate > 0) await w.openLoop(rate, seconds);
 await w.status("after load");
+await w.statements();
 if (!argv.includes("--keep")) await w.tenant.destroy();

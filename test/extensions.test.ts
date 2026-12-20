@@ -49,6 +49,9 @@ async function checkTextsearch(q: Q) {
   await q(`create index posts_bm25 on posts using bm25 (body) with (text_config = 'english')`);
   const rows = await q(`select id from posts order by body <@> 'object storage' limit 2`);
   expect(rows[0].id).toBe(2);
+  // A bound parameter is plain text: name the index (or cast to bm25query) or the planner refuses it.
+  const bound = await q(`select id from posts order by body <@> to_bm25query($1, 'posts_bm25') limit 2`, ["object storage"]);
+  expect(bound[0].id).toBe(2);
 }
 
 /** pg_ivm: create_immv builds the view and its triggers; plain DML on the base table keeps it current. */
@@ -99,13 +102,13 @@ test("pg_ivm: the view follows DML, rollbacks and a restore from object storage"
   await fresh.shutdown();
 });
 
-// Requires `wrangler dev` of example/ on :8787 (BLOBGRES_TOKEN=dev-token). Skipped otherwise.
+// Requires `wrangler dev` of example/ on :8787, or BLOBGRES_URL and BLOBGRES_TOKEN for a deployed Worker. Skipped otherwise.
 // Runs the Workers build: bundled tars with stubbed .so files and precompiled modules.
 const url = process.env.BLOBGRES_URL ?? "http://127.0.0.1:8787";
 const up = await fetch(`${url}/healthz`).then((r) => r.ok, () => false);
 
 test.skipIf(!up)("every new extension on the Workers build", async () => {
-  const t = createClient({ url, token: "dev-token" }).tenant(`ext-${Date.now()}`);
+  const t = createClient({ url, token: process.env.BLOBGRES_TOKEN ?? "dev-token" }).tenant(`ext-${Date.now()}`);
   const q: Q = async (sql, params) => (await t.query(sql, params)).rows as any[];
   await checkCrypto(q);
   await checkUuidv7(q);

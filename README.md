@@ -131,7 +131,9 @@ Pick extensions at build time to trim the bundle:
 `node build/build-wasm.mjs --extensions=vector,pg_trgm`. Any extension in `@electric-sql/pglite`'s `dist/`
 works, plus the packaged ones listed in `PACKAGED` in the build script. With all 19 defaults the Worker
 uploads 9.5MB gzipped of the 10MB limit; pgcrypto is 1.1MB of that. pg_stat_statements and pg_textsearch are
-added to `shared_preload_libraries` at boot, then each tenant still runs `create extension`.
+added to `shared_preload_libraries` at boot, then each tenant still runs `create extension`. On Cloudflare
+pg_stat_statements counts calls but its times read 0ms: a Worker's clock only moves across I/O. A BM25 index over
+500k rows outgrows a Durable Object's memory ([measurements](docs/workloads.md#results-cloudflare-dec-2026)).
 
 ```sql
 create extension pg_ivm;
@@ -141,6 +143,7 @@ select pgivm.create_immv('order_totals', 'select customer, sum(amount) total fro
 create extension pg_textsearch;
 create index posts_bm25 on posts using bm25 (body) with (text_config = 'english');
 select id from posts order by body <@> 'object storage' limit 10;
+-- with a bound parameter, name the index: body <@> to_bm25query($1, 'posts_bm25')
 ```
 
 ### Configuration (`example/wrangler.jsonc` vars / secrets)

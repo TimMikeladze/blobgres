@@ -38,10 +38,14 @@ function sane(r: Summary) {
 test.skipIf(!up)("seeds the workload schema through the Worker", async () => {
   await w.seed();
   await w.ready();
-  const { rows } = await w.tenant.query<{ users: number; posts: number; comments: number; docs: number }>(
+  const { rows } = await w.tenant.query<{ users: number; posts: number; comments: number; docs: number; sessions: number; counted: number }>(
     `select (select count(*)::int from users) users, (select count(*)::int from posts) posts,
-            (select count(*)::int from comments) comments, (select count(*)::int from docs) docs`);
-  expect(rows[0]).toEqual({ users: profile.users, posts: profile.posts, comments: profile.comments, docs: profile.docs });
+            (select count(*)::int from comments) comments, (select count(*)::int from docs) docs,
+            (select count(*)::int from sessions) sessions, (select sum(comments)::int from post_stats) counted`);
+  expect(rows[0]).toEqual({
+    users: profile.users, posts: profile.posts, comments: profile.comments, docs: profile.docs,
+    sessions: profile.users, counted: profile.comments,
+  });
 }, 600_000);
 
 test.skipIf(!up)("closed loop at concurrency 1 and 8 without errors", async () => {
@@ -60,9 +64,17 @@ test.skipIf(!up)("open loop at the profile rate keeps up", async () => {
   expect(r.requests).toBe(profile.rate * 2 * seconds);
   // Arrivals are paced, so a database that keeps up finishes close to the offered rate.
   expect(r.perSec).toBeGreaterThan(profile.rate);
-  // One request in ten adds a comment; the closed loops sent hundreds.
-  const { rows } = await w.tenant.query<{ c: number }>(`select count(*)::int c from comments`);
+  // About one request in eleven adds a comment; the closed loops sent hundreds.
+  // post_stats (pg_ivm) was maintained by every concurrent insert: it still matches a full count.
+  const { rows } = await w.tenant.query<{ c: number; counted: number; drift: number }>(
+    `select (select count(*)::int from comments) c, (select sum(comments)::int from post_stats) counted,
+       (select count(*)::int from (select post_id, count(*) n from comments group by post_id) a
+          full join post_stats s using (post_id) where a.n is distinct from s.comments) drift`);
   expect(rows[0].c).toBeGreaterThan(profile.comments);
+  expect(rows[0].counted).toBe(rows[0].c);
+  expect(rows[0].drift).toBe(0);
   const s = await w.status("after load");
   expect(s.replication.lastError ?? null).toBeNull();
+  // pg_stat_statements is preloaded and saw the mix.
+  expect((await w.statements()).length).toBeGreaterThan(5);
 }, 120_000 + seconds * 2_000);
