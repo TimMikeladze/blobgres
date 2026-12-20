@@ -9,7 +9,7 @@ The previous interactive example and comparison stay in `site/` for design revie
 
 ## Copy
 
-Keep the hero short. The headline names one Postgres database per tenant on object storage. One sentence under it covers creating a database on the first query, saving it to S3, R2 or Tigris, forks and restores. A two-line TypeScript call shows `client.tenant("acme")`, the database highlighted in the diagram. Prices and versions go in the strip, not the hero. The strip below lists the Postgres version in WASM, storage, pgvector version, ways to connect and the smallest host price. Use figures from the README.
+Keep the hero short. The headline is "Serverless Postgres on object storage." Leave "tenant" out of the hero copy; only the client call uses it. One sentence under it covers creating a database on the first query, saving it to S3, R2 or Tigris, forks and restores. A two-line TypeScript call shows `client.tenant("acme")`, the database highlighted in the diagram. Prices and versions go in the strip, not the hero. The strip below lists the Postgres version in WASM, storage, pgvector version, ways to connect and the smallest host price. Use figures from the README.
 
 How it works covers opening a database, vector search, backups, forks and recovery. Connect shows HTTP, Drizzle, Kysely and pgwire, including the WebSocket proxy. Each task and connection body is also the intro of its section in `guide.html`.
 

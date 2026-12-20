@@ -30,7 +30,7 @@ test("the hero shows where each deployment routes requests and stores changes", 
 
 test("the hero shows the call that creates a database", () => {
   const pitch = render().split('<div class="pitch">')[1].split("</div>")[0];
-  expect(pitch).toContain("<h1>Postgres per tenant, on object storage");
+  expect(pitch).toContain("<h1>Serverless Postgres on object storage");
   const call = pitch.split('<code class="call">')[1].split("</code>")[0];
   expect(call).toContain('client.<span class="fn">tenant</span>(<span class="string">"acme"</span>)');
   expect(call).toContain('db.<span class="fn">query</span>(');
