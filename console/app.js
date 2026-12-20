@@ -49,7 +49,7 @@ function signOut() {
   databases = [];
   selected = null;
   login.hidden = false;
-  $("#dashboard").hidden = $("#logout").hidden = editor.hidden = true;
+  $("#dashboard").hidden = $("#logout").hidden = editor.hidden = $("#empty").hidden = true;
   login.reset();
   editor.reset();
   $("#list").replaceChildren();
@@ -111,7 +111,7 @@ function renderDetails(db, status, history, policy, error, verification) {
   const size = status?.databaseBytes ?? db.databaseBytes;
   details.innerHTML = `
     <div class="row title"><h2>${escape(db.name)}</h2>
-      <span class="row"><span class="dot ${db.state}"></span>${capitalize(db.state)}</span>
+      <span class="row badge"><span class="dot ${db.state}"></span>${capitalize(db.state)}</span>
     </div>
     <p>${capitalize(db.kind)}${db.parent ? " from " + databaseLink(db.parent, db.parentId) : ""}
       ${db.version == null ? "" : " at v" + db.version} · Created ${date(db.createdAt)}
@@ -177,10 +177,7 @@ async function inspect(name, moveFocus = false) {
     list.scrollTop += top < 0 ? top : Math.max(0, overflow);
   }
   const db = databases.find(row => row.name === name);
-  if (!db) {
-    details.innerHTML = "<h2>No databases yet</h2><p>Choose New database to create a database on this server.</p>";
-    return;
-  }
+  if (!db) return details.replaceChildren();
   renderDetails(db);
   if (moveFocus && matchMedia("(max-width: 760px)").matches) {
     details.focus();
@@ -216,6 +213,9 @@ async function refresh(name = selected) {
     $("#dashboard").hidden = $("#logout").hidden = false;
     databases = data.databases;
     $("#quota").textContent = databases.length + " of " + data.limits.maxDatabases;
+    $("#quota").title = data.limits.maxDatabases - databases.length + " databases left on this server";
+    $(".workspace").hidden = !databases.length;
+    $("#empty").hidden = !!databases.length;
     await inspect(databases.some(row => row.name === name) ? name : databases[0]?.name);
   } catch (e) {
     if (!signal.aborted) {
@@ -337,5 +337,7 @@ login.onsubmit = event => {
 $("#origin").textContent = location.origin;
 $("#refresh").insertAdjacentHTML("afterbegin", icon("refresh"));
 $("#create").insertAdjacentHTML("afterbegin", icon("add"));
+$("#empty button").insertAdjacentHTML("afterbegin", icon("add"));
+$("#empty .mark").innerHTML = icon("database");
 if (token) refresh();
 else login.elements.token.focus();

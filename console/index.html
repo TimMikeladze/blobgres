@@ -38,7 +38,7 @@
     <div id="dashboard" hidden>
       <div class="row heading">
         <h1>Databases</h1>
-        <span id="quota"></span>
+        <span id="quota" class="badge"></span>
         <div class="row actions end">
           <button id="refresh">Refresh</button>
           <button id="create" class="primary">New database</button>
@@ -46,16 +46,19 @@
       </div>
       <p role="status" id="message"></p>
       <p role="alert" id="error"></p>
-      <form id="editor" hidden>
+      <form id="editor" class="panel" hidden>
         <h2 id="title"></h2>
         <p id="source"></p>
         <div class="fields">
-          <label>New database name
-            <input name="name" required maxlength="128" placeholder="e.g. orders-dev"
+          <div class="name">
+          <label>Name
+            <input name="name" required maxlength="128" placeholder="orders-dev"
               pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]*"
               title="Start with a letter or number. Use letters, numbers, underscores, dots or hyphens."
-              autocomplete="off" spellcheck="false" autocapitalize="none">
+              autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="rules">
           </label>
+          <small id="rules">Start with a letter or number. Then use letters, numbers, <code>_</code> <code>.</code> or <code>-</code>.</small>
+          </div>
           <label id="when" hidden>Restore at or before (local time)
             <input name="time" type="datetime-local" step="1" disabled>
           </label>
@@ -70,11 +73,19 @@
               <option value="604800">7 days</option>
             </select>
           </label>
-          <button id="save" class="primary"></button>
-          <button type="button" id="cancel">Cancel</button>
         </div>
         <p role="alert"></p>
+        <div class="row buttons">
+          <button type="button" id="cancel">Cancel</button>
+          <button id="save" class="primary"></button>
+        </div>
       </form>
+      <div id="empty" class="panel" hidden>
+        <span class="mark" aria-hidden="true"></span>
+        <h2>No databases yet</h2>
+        <p>Create a database, then open a <code>psql</code> session with <code>bun run blobgres connect NAME</code>.</p>
+        <button class="primary" data-action="create">New database</button>
+      </div>
       <div class="workspace">
         <aside>
           <div class="filters row">
