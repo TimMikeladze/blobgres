@@ -42,6 +42,27 @@ export class BlobgresError extends Error {
   }
 }
 
+/** A NOTIFY delivered to tenant.listen(). */
+export interface Notification {
+  channel: string;
+  payload: string;
+}
+
+/** An open listen or live stream. */
+export interface Subscription {
+  /** End the stream. */
+  close(): void;
+  /** Resolves when the stream ends: undefined after close(), the error otherwise. */
+  readonly closed: Promise<Error | undefined>;
+}
+
+export interface SubscribeOptions {
+  /** Called once when the stream ends, with the error unless close() ended it. */
+  onClose?: (error?: Error) => void;
+  /** Aborting it closes the stream. */
+  signal?: AbortSignal;
+}
+
 // JSON.stringify writes a Float32Array as {"0":…}: send embeddings as plain arrays.
 const floatArrays = (_: string, v: unknown) => (v instanceof Float32Array || v instanceof Float64Array ? Array.from(v) : v);
 
@@ -88,6 +109,122 @@ export class TenantClient {
     }
     if (!res.ok) throw new BlobgresError(res.status, data?.error ?? { message: `HTTP ${res.status}` });
     return data as T;
+  }
+
+  /**
+   * Open a server-sent event stream and resolve once its first event of type `first` arrives.
+   * The timeout covers only that wait.
+   */
+  private async subscribe(action: string, body: unknown, first: string, onEvent: (event: string, data: any) => void, opts: SubscribeOptions): Promise<Subscription> {
+    const f = this.o.fetch ?? fetch;
+    const timeout = this.o.timeoutMs ?? 60_000;
+    const ac = new AbortController();
+    let closedByUser = false;
+    let reader: ReadableStreamDefaultReader<string> | undefined;
+    // A fetch that doesn't wire the signal to the body (in-process handlers) needs the cancel.
+    const stop = () => {
+      ac.abort();
+      void reader?.cancel().catch(() => {});
+    };
+    const close = () => {
+      closedByUser = true;
+      stop();
+    };
+    if (opts.signal?.aborted) throw new BlobgresError(0, { message: `${action} aborted` });
+    opts.signal?.addEventListener("abort", close, { once: true });
+    const timer = timeout > 0 ? setTimeout(stop, timeout) : undefined;
+    let res: Response;
+    try {
+      res = await f(`${this.o.url.replace(/\/+$/, "")}/v1/tenants/${encodeURIComponent(this.tenant)}/${action}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${this.o.token}`, "content-type": "application/json", accept: "text/event-stream" },
+        body: JSON.stringify(body, floatArrays),
+        signal: ac.signal,
+      });
+    } catch (e: any) {
+      clearTimeout(timer);
+      throw new BlobgresError(0, { message: ac.signal.aborted && !closedByUser ? `${action} timed out after ${timeout}ms` : String(e?.message ?? e) });
+    }
+    if (!res.ok || !res.body) {
+      clearTimeout(timer);
+      const text = await res.text().catch(() => "");
+      let error: RpcError = { message: `HTTP ${res.status}: ${text.slice(0, 200)}` };
+      try {
+        error = JSON.parse(text).error ?? error;
+      } catch {}
+      throw new BlobgresError(res.status, error);
+    }
+    let ready!: () => void;
+    let fail!: (e: Error) => void;
+    const started = new Promise<void>((resolve, reject) => ((ready = resolve), (fail = reject)));
+    let done!: (e: Error | undefined) => void;
+    const closed = new Promise<Error | undefined>((r) => (done = r));
+    void (async () => {
+      reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+      let buf = "";
+      let error: Error | undefined;
+      try {
+        for (;;) {
+          const { value, done: end } = await reader!.read();
+          if (end) break;
+          buf += value;
+          let at: number;
+          while ((at = buf.indexOf("\n\n")) >= 0) {
+            const block = buf.slice(0, at);
+            buf = buf.slice(at + 2);
+            let event = "message";
+            const data: string[] = [];
+            for (const line of block.split("\n")) {
+              if (line.startsWith("event:")) event = line.slice(6).trim();
+              else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+            }
+            if (!data.length) continue;
+            const parsed = JSON.parse(data.join("\n"));
+            if (event === "error") {
+              error = new BlobgresError(200, parsed);
+              stop();
+              break;
+            }
+            if (event !== "ready") onEvent(event, parsed);
+            if (event === first) {
+              clearTimeout(timer);
+              ready();
+            }
+          }
+          if (error) break;
+        }
+      } catch (e: any) {
+        if (!closedByUser) error ??= ac.signal.aborted && timer ? new BlobgresError(0, { message: `${action} timed out after ${timeout}ms` }) : e;
+      }
+      clearTimeout(timer);
+      opts.signal?.removeEventListener("abort", close);
+      if (!error && !closedByUser) error = new BlobgresError(0, { message: `${action} stream ended` });
+      fail(error ?? new BlobgresError(0, { message: `${action} closed` }));
+      done(error);
+      opts.onClose?.(error);
+    })();
+    await started;
+    return { close, closed };
+  }
+
+  /**
+   * Receive NOTIFYs on `channels` (any NOTIFY or pg_notify() on this database, from HTTP or
+   * pgwire). Resolves once the database listens, so a NOTIFY sent afterwards is delivered.
+   */
+  listen(channels: string | string[], onNotification: (n: Notification) => void, opts: SubscribeOptions = {}) {
+    return this.subscribe("listen", { channels: typeof channels === "string" ? [channels] : channels }, "ready", (event, data) => {
+      if (event === "notification") onNotification(data as Notification);
+    }, opts);
+  }
+
+  /**
+   * Run a query now and again after every write to the database, calling `onResult` whenever the
+   * result changes. Resolves after the first result has been passed to `onResult`.
+   */
+  live<T = Record<string, unknown>>(sql: string, params: unknown[], onResult: (r: QueryResult<T>) => void, opts: SubscribeOptions & { rowMode?: RowMode } = {}) {
+    return this.subscribe("live", { sql, params, rowMode: opts.rowMode }, "rows", (event, data) => {
+      if (event === "rows") onResult(data as QueryResult<T>);
+    }, opts);
   }
 
   query<T = Record<string, unknown>>(sql: string, params: unknown[] = [], opts: { rowMode?: RowMode } = {}) {

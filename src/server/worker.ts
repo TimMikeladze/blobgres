@@ -1,6 +1,7 @@
 import type { PgliteEnv, TenantDatabase } from "./tenant-database";
 import type { RpcResult } from "../types";
 import { pgwireTenant } from "./pgwire";
+import { EVENT_STREAM_HEADERS } from "../engine/events";
 
 /**
  * HTTP API (all JSON, all require `Authorization: Bearer <BLOBGRES_TOKEN>`):
@@ -16,10 +17,12 @@ import { pgwireTenant } from "./pgwire";
  *   POST /v1/tenants/:tenant/destroy      { confirm: <tenant> }          -> { destroyed, objectsDeleted }
  *   POST /v1/tenants/:tenant/fork         { to, at?, operationId? }                    -> { tenant, from, version }
  *   GET  /v1/tenants/:tenant/history                                     -> { versions, forks }
+ *   POST /v1/tenants/:tenant/listen       { channels }                   -> text/event-stream of notifications
+ *   POST /v1/tenants/:tenant/live         { sql, params?, rowMode? }     -> text/event-stream of results
  *   GET  /healthz
  *
  * Auth: BLOBGRES_TOKEN may call everything. A tenant token (tenantToken(BLOBGRES_TOKEN, id)) may call
- * query, exec, transaction, status and history for that one tenant only (403 otherwise).
+ * query, exec, transaction, listen, live, status and history for that one tenant only (403 otherwise).
  *
  * Errors: { error: { message, code?, detail?, hint?, position?, fenced? } } with 400 (SQL),
  * 401 (auth), 404, 409 (fenced, or a conflict such as an existing fork target), 503 with
@@ -31,7 +34,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 /** Routes a tenant-scoped token may call. Everything else needs BLOBGRES_TOKEN. */
-const TENANT_ROUTES = new Set(["POST query", "POST exec", "POST transaction", "GET status", "GET history"]);
+const TENANT_ROUTES = new Set(["POST query", "POST exec", "POST transaction", "POST listen", "POST live", "GET status", "GET history"]);
 
 /**
  * Token scoped to one tenant: base64url(HMAC-SHA256(BLOBGRES_TOKEN, "tenant:" + id)). Derived, so
@@ -54,6 +57,11 @@ export async function safeEqual(a: string, b: string) {
   return diff === 0;
 }
 
+/** A stream from listen or live, or the error that prevented it. */
+function streamReply(r: RpcResult<ReadableStream<Uint8Array>>) {
+  return r.ok ? new Response(r.result, { headers: EVENT_STREAM_HEADERS }) : reply(r);
+}
+
 function reply<T>(r: RpcResult<T>) {
   if (r.ok) return json(r.result);
   const status = r.error.code === "OUTCOME_UNKNOWN" ? 502 : r.error.retryable ? 503 : r.error.invalid ? 400 : r.error.fenced || r.error.conflict ? 409 : r.error.code ? 400 : /invalid tenant|holds tenant|refusing to destroy/.test(r.error.message) ? 400 : 500;
@@ -68,7 +76,7 @@ export function tenantStub(env: PgliteEnv, tenant: string): DurableObjectStub<Te
 /** What a route needs from a tenant: the Durable Object stub, or an in-process TenantEngine. */
 export type TenantApi = Pick<
   TenantDatabase,
-  "query" | "exec" | "transaction" | "status" | "replicate" | "evict" | "collectGarbage" | "resetFromRemote" | "destroy" | "fork" | "history"
+  "query" | "exec" | "transaction" | "listen" | "live" | "status" | "replicate" | "evict" | "collectGarbage" | "resetFromRemote" | "destroy" | "fork" | "history"
 >;
 
 export function handleRequest(req: Request, env: PgliteEnv): Promise<Response> {
@@ -122,10 +130,10 @@ async function route(req: Request, secret: string | undefined, api: (tenant: str
     } catch {
       return json({ error: { message: "Expected a JSON object" } }, 400);
     }
-    if ((action === "query" || action === "transaction") && body.rowMode !== undefined &&
+    if ((action === "query" || action === "transaction" || action === "live") && body.rowMode !== undefined &&
         body.rowMode !== "array" && body.rowMode !== "object")
       return json({ error: { message: "Invalid rowMode" } }, 400);
-    if (action === "query" && body.params != null && !Array.isArray(body.params))
+    if ((action === "query" || action === "live") && body.params != null && !Array.isArray(body.params))
       return json({ error: { message: "Expected an array of parameters" } }, 400);
     if (action === "replicate" && [body.detach, body.base].some(x => x !== undefined && typeof x !== "boolean"))
       return json({ error: { message: "base and detach must be booleans" } }, 400);
@@ -150,6 +158,13 @@ async function route(req: Request, secret: string | undefined, api: (tenant: str
           return json({ error: { message: `"statements" must be an array of { sql, params? }` } }, 400);
         return reply(await stub.transaction(tenant, st, { rowMode: body.rowMode, idempotencyKey: body.idempotencyKey }));
       }
+      case "POST listen": {
+        const channels = need("channels");
+        if (!Array.isArray(channels)) return json({ error: { message: `"channels" must be an array of channel names` } }, 400);
+        return streamReply(await stub.listen(tenant, channels));
+      }
+      case "POST live":
+        return streamReply(await stub.live(tenant, { sql: need("sql"), params: body.params ?? [], rowMode: body.rowMode }));
       case "GET status":
         return reply(await stub.status(tenant));
       case "POST replicate":

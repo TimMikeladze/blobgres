@@ -27,6 +27,24 @@ export declare class BlobgresError extends Error {
     status: number;
     constructor(status: number, e: RpcError);
 }
+/** A NOTIFY delivered to tenant.listen(). */
+export interface Notification {
+    channel: string;
+    payload: string;
+}
+/** An open listen or live stream. */
+export interface Subscription {
+    /** End the stream. */
+    close(): void;
+    /** Resolves when the stream ends: undefined after close(), the error otherwise. */
+    readonly closed: Promise<Error | undefined>;
+}
+export interface SubscribeOptions {
+    /** Called once when the stream ends, with the error unless close() ended it. */
+    onClose?: (error?: Error) => void;
+    /** Aborting it closes the stream. */
+    signal?: AbortSignal;
+}
 /** HTTP client for one tenant database. Safe to use from Vercel, Node, Bun, browsers, Workers. */
 export declare class TenantClient {
     private o;
@@ -34,6 +52,23 @@ export declare class TenantClient {
     constructor(o: ClientOptions, tenant: string);
     private call;
     private callOnce;
+    /**
+     * Open a server-sent event stream and resolve once its first event of type `first` arrives.
+     * The timeout covers only that wait.
+     */
+    private subscribe;
+    /**
+     * Receive NOTIFYs on `channels` (any NOTIFY or pg_notify() on this database, from HTTP or
+     * pgwire). Resolves once the database listens, so a NOTIFY sent afterwards is delivered.
+     */
+    listen(channels: string | string[], onNotification: (n: Notification) => void, opts?: SubscribeOptions): Promise<Subscription>;
+    /**
+     * Run a query now and again after every write to the database, calling `onResult` whenever the
+     * result changes. Resolves after the first result has been passed to `onResult`.
+     */
+    live<T = Record<string, unknown>>(sql: string, params: unknown[], onResult: (r: QueryResult<T>) => void, opts?: SubscribeOptions & {
+        rowMode?: RowMode;
+    }): Promise<Subscription>;
     query<T = Record<string, unknown>>(sql: string, params?: unknown[], opts?: {
         rowMode?: RowMode;
     }): Promise<QueryResult<T>>;

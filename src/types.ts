@@ -42,6 +42,8 @@ export type RpcResult<T> = { ok: true; result: T } | { ok: false; error: RpcErro
 export interface TenantStatus {
   tenant: string;
   booted: boolean;
+  /** Listening pgwire connections, listen streams and live queries open on this database. */
+  subscriptions: number;
   wasmHeapBytes: number | null;
   /** Chunk cache size in bytes (sized from BLOBGRES_MEMORY_MB when set). */
   cacheBytes: number | null;

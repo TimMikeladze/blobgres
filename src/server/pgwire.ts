@@ -19,6 +19,8 @@ const PROTOCOL_3 = 196608;
 /** Startup and password messages are small; anything bigger before auth is refused. */
 const PRE_AUTH_MAX = 10 * 1024;
 const MESSAGE_MAX = 1 << 30;
+/** Notifications held for a connection that is busy or inside a transaction. */
+const NOTIFY_QUEUE_MAX = 10_000;
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -44,6 +46,9 @@ const concat = (parts: Uint8Array[]) => {
 const cstr = (s: string) => enc.encode(s + "\0");
 const parameterStatus = (k: string, v: string) => msg("S", concat([cstr(k), cstr(v)]));
 const readyForQuery = (s: string) => msg("Z", enc.encode(s));
+
+/** NotificationResponse. */
+export const notificationResponse = (pid: number, channel: string, payload: string) => msg("A", concat([int32(pid), cstr(channel), cstr(payload)]));
 
 /** ErrorResponse; FATAL closes the connection. */
 export function errorResponse(message: string, code: string, severity = "FATAL") {
@@ -101,7 +106,16 @@ export class PgWireConnection {
   private params: Record<string, string> = {};
   private database?: string;
   private wire?: WireHandle;
-  private readonly session: WireSession = { release: null, status: "I" };
+  private readonly session: WireSession = {
+    release: null,
+    status: "I",
+    pid: (Math.random() * 2 ** 31) | 0,
+    notify: (channel, payload, pid) => this.notify(notificationResponse(pid, channel, payload)),
+  };
+  /** Cycles queued or running: notifications wait until none are. */
+  private cycles = 0;
+  private outbox: Uint8Array[] = [];
+  private dropped = 0;
   private pending: Uint8Array[] = [];
   private readonly statements = new Set<string>();
   private readonly statementPrefix = enc.encode(crypto.randomUUID() + "_");
@@ -226,7 +240,7 @@ export class PgWireConnection {
         parameterStatus("standard_conforming_strings", "on"),
         parameterStatus("application_name", this.params.application_name ?? ""),
         parameterStatus("is_superuser", "on"),
-        msg("K", concat([int32((Math.random() * 2 ** 31) | 0), int32((Math.random() * 2 ** 31) | 0)])),
+        msg("K", concat([int32(this.session.pid!), int32((Math.random() * 2 ** 31) | 0)])),
         readyForQuery("I"),
       ]),
     );
@@ -286,6 +300,7 @@ export class PgWireConnection {
     const refused = messages.some((m) => copiesFromStdin(sqlOf(m)));
     const bytes = concat(messages);
     const named = messages.filter((m) => m[0] === 0x50).map((m) => nameOf(m, 5)).filter(Boolean);
+    this.cycles++;
     this.queue = this.queue.then(async () => {
       if (this.phase === "closed") return;
       try {
@@ -299,8 +314,33 @@ export class PgWireConnection {
         this.armIdleTimeout();
       } catch (e: any) {
         this.fatal(String(e?.message ?? e), e instanceof SessionLostError ? "57P01" : "XX000");
+      } finally {
+        this.cycles--;
+        this.flushNotifications();
       }
     });
+  }
+
+  /**
+   * A notification for this connection. Like Postgres, held while a reply is pending or a
+   * transaction is open, and sent once the connection is idle.
+   */
+  private notify(m: Uint8Array) {
+    if (this.phase === "closed") return;
+    if (this.outbox.length >= NOTIFY_QUEUE_MAX) {
+      if (this.dropped++ === 0) console.warn(`[pgwire ${this.database}] notification queue full: dropping notifications`);
+      return;
+    }
+    this.outbox.push(m);
+    this.flushNotifications();
+  }
+
+  private flushNotifications() {
+    if (!this.outbox.length || this.cycles || this.phase !== "ready" || this.session.status !== "I") return;
+    const out = concat(this.outbox);
+    this.outbox = [];
+    this.dropped = 0;
+    this.send(out);
   }
 
   private armIdleTimeout() {

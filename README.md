@@ -164,6 +164,8 @@ select id from posts order by body <@> 'object storage' limit 10;
 | `BLOBGRES_LOCAL_MAX_MB` | `8192` | Local storage high watermark; eviction brings it down to 75%. Keep it under the 10GB Durable Object limit |
 | `BLOBGRES_LAZY_RESTORE` | `on` | Restore from location indexes and fetch data on first read. `off` downloads everything up front |
 | `BLOBGRES_PREFETCH` | `off` | After a lazy restore or fork, keep pulling data in the background while idle and under half the watermark |
+| `BLOBGRES_LIVE_DEBOUNCE_MS` | `50` | Wait after a write before rerunning live queries |
+| `BLOBGRES_LIVE_MAX` | `100` | Live queries per database (409 past it) |
 
 Without a bucket configured, databases live only in Durable Object storage (still durable, no off-site copy).
 
@@ -235,7 +237,8 @@ const rows = await dbFor("acme").select().from(schema.users);
 
 Plain SQL: `client.tenant("acme").query("select * from t where id = $1", [1])`, `.exec(sql)`,
 `.transaction([{ sql, params }, ...])` (atomic, one round trip), `.status()`, `.replicate({ base })`,
-`.destroy()`, `.fork(to, { at })`, `.history()`, `.detach()`. Requests time out after 60s by default
+`.destroy()`, `.fork(to, { at })`, `.history()`, `.detach()`, `.listen(channels, cb)`, `.live(sql, params, cb)`
+([LISTEN/NOTIFY and live queries](#listennotify-and-live-queries)). Requests time out after 60s by default
 (`createClient({ timeoutMs })`).
 
 The client is published as compiled ESM (`npm run build:client`, run automatically on install from git), so
@@ -341,6 +344,49 @@ connection keeps a Fly Machine or MicroVM from suspending. Fly.io was verified o
 with TLS, and the WebSocket). EC2 was rehearsed locally with `up.sh` and Caddy's internal CA, not
 deployed; Fargate and the router relay to MicroVMs have run only locally. `BLOBGRES_PGWIRE_PORT=off bun run deploy:aws` leaves 5432 closed on EC2.
 
+### LISTEN/NOTIFY and live queries
+
+`NOTIFY` and `pg_notify()` work from HTTP and pgwire. Listen from a pgwire connection the usual way,
+or from the HTTP client:
+
+```ts
+const t = client.tenant("acme");
+
+// Resolves once the database listens, so a NOTIFY sent after this arrives.
+const sub = await t.listen(["jobs"], (n) => console.log(n.channel, n.payload));
+await t.query("select pg_notify('jobs', $1)", ["42"]);
+
+// Runs now and again after every write; the callback gets the result whenever it changes.
+const todos = await t.live("select * from todos where done = $1 order by id", [false], (r) => render(r.rows));
+
+sub.close();
+todos.close();
+```
+
+```ts
+const c = new pg.Client("postgres://app:dev-token@127.0.0.1:55432/acme");
+await c.connect();
+c.on("notification", (n) => console.log(n.channel, n.payload));
+await c.query("LISTEN jobs");
+```
+
+Each database is one Postgres session, so the engine routes notifications itself: every pgwire connection
+and HTTP stream gets the channels it listened to, and only after the sending transaction commits and its
+commit is durable. A connection inside a transaction gets them after it ends, as in Postgres. `LISTEN`
+inside a transaction that rolls back does nothing, and one connection's `UNLISTEN *` leaves the others
+listening. `LISTEN`/`UNLISTEN` over HTTP `query`/`exec`/`transaction` returns 400: use `listen`.
+
+A live query reruns as a `READ ONLY` transaction `BLOBGRES_LIVE_DEBOUNCE_MS` (50ms) after any commit that
+wrote, and its result is sent only when it changed. It doesn't track which tables a commit touched, so
+every live query reruns after every write; `BLOBGRES_LIVE_MAX` (100) caps them per database. If a rerun
+fails (the table was dropped), the stream ends with that error, and `onClose(err)` and `sub.closed` report
+it. There's no automatic reconnect.
+
+Both are server-sent event streams (`POST /v1/tenants/:t/listen`, `POST /v1/tenants/:t/live`), so they go
+through the router and Cloudflare like the rest of the API. On Cloudflare a Durable Object with a stream
+open stays awake. It only notices a client that went away on its next write, and pings every 10s, so a
+closed stream lingers up to ~20s there. Design notes: [docs/realtime.md](docs/realtime.md).
+
 ### Vectors (pgvector)
 
 pgvector 0.8.7 is bundled on every host: `vector`, `halfvec`, `sparsevec`, `bit`, HNSW and IVFFlat indexes.
@@ -424,7 +470,7 @@ Two kinds of token:
 
 - `BLOBGRES_TOKEN` can call every route for every tenant.
 - A tenant token, `await tenantToken(BLOBGRES_TOKEN, "acme")` from `blobgres/client`, can call only `query`,
-  `exec`, `transaction`, `status` and `history`, and only for `acme` (401 for other tenants, 403 for other
+  `exec`, `transaction`, `listen`, `live`, `status` and `history`, and only for `acme` (401 for other tenants, 403 for other
   routes). It is an HMAC of the tenant id, so nothing is stored, and rotating `BLOBGRES_TOKEN` revokes all of
   them. These tokens survive name reuse. For independent revocation and expiry use
   [management grants](docs/management.md). Both grant unrestricted SQL on the target database.
@@ -434,7 +480,9 @@ Two kinds of token:
 | `POST /v1/tenants/:t/query` | `{ sql, params?, rowMode? }` | `{ rows, fields, affectedRows }` |
 | `POST /v1/tenants/:t/exec` | `{ sql }` (multi-statement) | `QueryResult[]` |
 | `POST /v1/tenants/:t/transaction` | `{ statements: [{ sql, params? }], rowMode?, idempotencyKey? }` | `QueryResult[]` |
-| `GET /v1/tenants/:t/status` | | sizes, heap, cache stats, replication state |
+| `POST /v1/tenants/:t/listen` | `{ channels: string[] }` (1–100 names, ≤63 bytes) | `text/event-stream`: `ready`, then `notification` events `{ channel, payload }` |
+| `POST /v1/tenants/:t/live` | `{ sql, params?, rowMode? }` | `text/event-stream`: a `rows` event (`QueryResult`) now and after each change; `error` ends it |
+| `GET /v1/tenants/:t/status` | | sizes, heap, cache stats, replication state, open subscriptions |
 | `POST /v1/tenants/:t/replicate` | `{ base?, detach? }` (booleans) | ship now; `base` takes a new base snapshot, `detach` also copies data still owned by the parent (forks) |
 | `POST /v1/tenants/:t/evict` | `{ bytes? }` | drop cold data locally now (default: all that is eligible); the server also does this on its own |
 | `POST /v1/tenants/:t/gc` | `{ minAgeMs? }` | delete unreferenced objects |
@@ -595,6 +643,8 @@ PGlite's filesystem during startup. `pglite.wasm`'s imported memory minimum is p
   Use [keyed batches](docs/sql-safety.md) to retry a write whose response was lost.
 - No interactive transactions over HTTP (Drizzle's `pg-proxy` has none either); use `transaction([...])`, or
   pgwire on a Bun host.
+- Live queries rerun after every write to the database, not only writes to the tables they read: on a
+  write-heavy database each one costs a query per debounce window.
 - A Durable Object does not serve requests while an alarm runs, so replication runs in short slices; while a
   large base snapshot ships, queries can wait up to ~one slice (~0.3–1s locally). Writes are slower while a
   cut is open because overwritten chunks are copied aside.

@@ -152,6 +152,12 @@ export class TenantDatabase extends DurableObject<PgliteEnv> {
   transaction(tenant: string, statements: Statement[], opts: TransactionOptions = {}) {
     return this.engine.transaction(tenant, statements, opts);
   }
+  listen(tenant: string, channels: string[]) {
+    return this.engine.listen(tenant, channels);
+  }
+  live(tenant: string, q: { sql: string; params?: unknown[]; rowMode?: RowMode }) {
+    return this.engine.live(tenant, q);
+  }
   status(tenant: string) {
     return this.engine.status(tenant);
   }

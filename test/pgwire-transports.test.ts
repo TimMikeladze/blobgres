@@ -11,6 +11,7 @@ import { Router } from "../src/node/router";
 import { LocalProcessSpawner } from "../src/node/spawners";
 import { MemoryStore } from "../src/replication/blobstore";
 import { copiesFromStdin } from "../src/engine/tenant-engine";
+import { createClient } from "../src/client/index";
 
 const host = new TenantHost({ BLOBGRES_TOKEN: "secret", BLOBGRES_TENANT_IDLE_MS: "0" }, { store: null });
 const cleanup: (() => unknown)[] = [];
@@ -294,4 +295,20 @@ test("the router checks the password, starts a host, and relays pgwire to it", a
   await again.end();
   expect(router.stats.spawned).toBe(2);
   expect((await http("secret")).status).toBe(200);
+
+  // listen streams pass through the router unbuffered; pgwire notifications through the relay.
+  const routed = createClient({ url: `http://127.0.0.1:${server.port}`, token: "secret" }).tenant("routed");
+  const streamed: string[] = [];
+  const sub = await routed.listen("jobs", (n) => streamed.push(n.payload));
+  const l = new pg.Client({ ...opts, password: "secret" });
+  await l.connect();
+  const wired: string[] = [];
+  l.on("notification", (n) => wired.push(n.payload!));
+  await l.query("LISTEN jobs");
+  await routed.query("select pg_notify('jobs', 'routed')");
+  for (let i = 0; i < 150 && (!streamed.length || !wired.length); i++) await Bun.sleep(20);
+  expect(streamed).toEqual(["routed"]);
+  expect(wired).toEqual(["routed"]);
+  sub.close();
+  await l.end();
 }, 120_000);

@@ -255,3 +255,40 @@ test.skipIf(!up)("Worker SQL boundaries and keyed batch retries", async () => {
   await expect(t.transaction([{ sql: "select 1" }], opts)).rejects.toMatchObject({ status: 409 });
   expect((await t.query("select n from t")).rows).toEqual([{ n: 1 }]);
 }, 60_000);
+
+test.skipIf(!up)("LISTEN/NOTIFY and live queries through the Worker and Durable Object", async () => {
+  const pg = (await import("pg")).default;
+  const { proxyPgWire } = await import("../src/node/pgwire-proxy");
+  const proxy = await proxyPgWire({ url, port: 0 });
+  const db = `rt-${Date.now()}`;
+  const t = client.tenant(db);
+  const c = new pg.Client({ host: "127.0.0.1", port: proxy.port, database: db, user: "app", password: "dev-token" });
+  try {
+    await t.exec("create table todos(id serial primary key, title text)");
+    const streamed: string[] = [];
+    const sub = await t.listen("jobs", (n) => streamed.push(n.payload));
+    await c.connect();
+    const wired: string[] = [];
+    c.on("notification", (n) => wired.push(n.payload!));
+    await c.query("LISTEN jobs");
+    const counts: number[] = [];
+    const live = await t.live<{ n: number }>("select count(*)::int n from todos", [], (r) => counts.push(r.rows[0].n));
+    expect((await t.status()).subscriptions).toBe(3);
+    await t.query("insert into todos(title) values ('a')");
+    await c.query("NOTIFY jobs, 'from pgwire'");
+    await t.query("select pg_notify('jobs', 'from http')");
+    for (let i = 0; i < 200 && (streamed.length < 2 || wired.length < 2 || counts.length < 2); i++) await Bun.sleep(25);
+    expect(streamed).toEqual(["from pgwire", "from http"]);
+    expect(wired).toEqual(["from pgwire", "from http"]);
+    expect(counts).toEqual([0, 1]);
+    // The Durable Object notices closed streams when a ping write fails (every 10s): within ~20s.
+    sub.close();
+    live.close();
+    let left = -1;
+    for (let i = 0; i < 60 && left !== 1; i++) (left = (await t.status()).subscriptions), await Bun.sleep(500);
+    expect(left).toBe(1);
+  } finally {
+    await c.end().catch(() => {});
+    proxy.stop();
+  }
+}, 120_000);

@@ -21,6 +21,7 @@ After startup, auth (cleartext password: `BLOBGRES_TOKEN` or the database's tena
 - Replies wait for the journal append.
 - A cycle that failed on cold data fetches it, drops the named statements it prepared, and is replayed when it is one statement outside a transaction.
 - When Postgres restarts under a connection (eviction, fencing, crash), the connection's next message gets FATAL 57P01 and it is closed; pools reconnect.
+- `LISTEN`/`UNLISTEN` in a cycle are parsed and applied to the connection's channel set when its transaction commits; NotificationResponse messages are stripped from replies and the engine pushes them to the listening connections once each is idle ([realtime.md](realtime.md)).
 - `COPY FROM STDIN` makes Postgres wait for COPY data PGlite can't send, which spins the WASM and hangs the whole process, so the engine refuses it on every path (HTTP, Cloudflare, pgwire).
 
 Pre-auth limits: 10KB startup and password messages, 15s to finish startup, bytes pipelined after an SSLRequest are refused. TCP keepalive on.

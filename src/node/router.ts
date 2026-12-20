@@ -336,12 +336,19 @@ export class Router {
     for (const [k, v] of Object.entries((await this.o.spawner.headers?.(ref)) ?? {})) headers.set(k, v);
     const ac = new AbortController();
     const t = setTimeout(() => ac.abort(), this.o.timeoutMs ?? 60_000);
+    // A listen or live stream ends when the client goes away.
+    req.signal?.addEventListener("abort", () => ac.abort(), { once: true });
     try {
       const r = await fetch(`${ref.endpoint.replace(/\/+$/, "")}${url.pathname}${url.search}`, { method: req.method, headers, body: body as BodyInit | undefined, signal: ac.signal, redirect: "error" })
         .catch((e) => {
           if (e?.code === "ECONNREFUSED" || e?.cause?.code === "ECONNREFUSED") throw new ConnectionRefused();
           throw e;
         });
+      if (r.headers.get("content-type")?.startsWith("text/event-stream")) {
+        // Streams run as long as the client keeps them: no request timeout, no buffering.
+        clearTimeout(t);
+        return new Response(r.body, { status: r.status, headers: r.headers });
+      }
       return new Response(await r.arrayBuffer(), { status: r.status, headers: { "content-type": r.headers.get("content-type") ?? "application/json" } });
     } finally {
       clearTimeout(t);

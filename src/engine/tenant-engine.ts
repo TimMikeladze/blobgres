@@ -11,6 +11,8 @@ import { Replicator, FencedError, ForkError, forkDatabase, livePins, readHistory
 import type { BlobStore } from "../replication/blobstore";
 import { DRIVER_PARSERS, TOUCHES_EXTENSIONS, hasArrayParam, vectorSerializers, type Serializers } from "../server/parsers";
 import type { QueryResult, RpcResult, Statement, RowMode, TransactionOptions, TenantStatus } from "../types";
+import { lastCommandTag, listenOps, messagesSql, quoteIdent, stripNotifications, validChannel, type ListenOp } from "./notify";
+import { eventStream, type EventSink } from "./events";
 
 /**
  * Everything the engine needs from the platform it runs on. Cloudflare: a Durable Object.
@@ -101,6 +103,10 @@ export interface EngineEnv {
    * "objects" (any S3), or unset (none; local storage is durable, as on Cloudflare).
    */
   BLOBGRES_JOURNAL?: string;
+  /** Wait this long after a write before rerunning live queries. Default 50ms. */
+  BLOBGRES_LIVE_DEBOUNCE_MS?: string;
+  /** Live queries per tenant. Default 100. */
+  BLOBGRES_LIVE_MAX?: string;
 }
 
 const MB = 2 ** 20;
@@ -120,10 +126,46 @@ export interface WireSession {
   status: "I" | "T" | "E";
   /** The Postgres instance the connection's session lives in; a different one means it restarted. */
   pg?: unknown;
+  /** BackendKeyData pid: the sender pid of notifications this connection commits. */
+  pid?: number;
+  /** Delivers a notification on one of `channels`. Set by connections that can receive them. */
+  notify?: (channel: string, payload: string, pid: number) => void;
+  /** Channels this connection listens to (committed LISTENs). */
+  channels?: Set<string>;
+  /** LISTEN/UNLISTEN run in the current transaction, applied when it commits. */
+  listenPending?: ListenOp[];
+  /** The current transaction hit an error: its pending LISTENs are dropped. */
+  listenFailed?: boolean;
+}
+
+/** Receives notifications on its channels: a pgwire connection or an HTTP stream. */
+interface Subscriber {
+  channels: Set<string>;
+  notify(channel: string, payload: string, pid: number): void;
+}
+
+type Note = { channel: string; payload: string; pid: number };
+
+interface LiveQuery {
+  tenant: string;
+  sql: string;
+  params: unknown[];
+  rowMode: RowMode;
+  digest?: string;
+  sink: EventSink;
 }
 
 /** Postgres restarted under a pgwire connection: its session (prepared statements, settings) is gone. */
 export class SessionLostError extends Error {}
+
+class LimitReached extends Error {
+  readonly code = "53300";
+}
+
+async function digestOf(r: QueryResult) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([r.fields, r.rows])));
+  return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 class SessionBusy extends Error {
   readonly code = "53300";
@@ -210,9 +252,16 @@ const errorOf = (e: any) => ({
   hint: e?.hint as string | undefined,
   position: e?.position as string | undefined,
   fenced: !(e instanceof UnknownCommit) && (e instanceof FencedError || e?.name === "FencedError") || undefined,
-  conflict: e instanceof SessionBusy || e instanceof KeyConflict || ((e instanceof ForkError || e?.name === "ForkError") && e.status !== 400) || undefined,
+  conflict: e instanceof SessionBusy || e instanceof LimitReached || e instanceof KeyConflict || ((e instanceof ForkError || e?.name === "ForkError") && e.status !== 400) || undefined,
   invalid: e instanceof InvalidSqlRequest || ((e instanceof ForkError || e?.name === "ForkError") && e.status === 400) || undefined,
 });
+
+/** LISTEN over HTTP would change the shared session's listens behind the engine's back. */
+function refuseListen(sql: string) {
+  if (listenOps(sql).length) {
+    throw new InvalidSqlRequest("LISTEN and UNLISTEN need a pgwire connection or POST /v1/tenants/:id/listen");
+  }
+}
 
 const toResult = (r: Results<any>): QueryResult => ({
   rows: r.rows,
@@ -259,6 +308,25 @@ export class TenantEngine {
   private lastSizeCheck = 0;
   private evictions = 0;
   private evictedBytes = 0;
+  /** Listening pgwire connections and HTTP streams. The session listens to their union. */
+  private readonly subscribers = new Set<Subscriber>();
+  /** HTTP streams (listen and live), ended when the tenant is destroyed. */
+  private readonly sinks = new Set<EventSink>();
+  /** Notifications from the running operation, delivered once its commit is durable. */
+  private notes: Note[] = [];
+  /** Pid of the connection whose operation is running (0: HTTP). */
+  private sender = 0;
+  private readonly lives = new Set<LiveQuery>();
+  private liveTimer: ReturnType<typeof setTimeout> | null = null;
+  private liveRunning = false;
+  private liveDirty = false;
+  /** Operations that wrote, counted. */
+  private writes = 0;
+
+  /** Open subscriptions (listening connections, HTTP streams): a host keeps the tenant open for these. */
+  get subscriptions() {
+    return this.subscribers.size + this.lives.size;
+  }
 
   private get tiering(): boolean | undefined {
     const t = this.env.BLOBGRES_TIERING;
@@ -483,6 +551,9 @@ export class TenantEngine {
           await this.durable({ force: true });
           if (!this.fs!.getMeta("pg_ready")) this.fs!.putMeta("pg_ready", 1);
           this.dropSerializers();
+          pg.onNotification((channel, payload) => this.notes.push({ channel, payload, pid: this.sender }));
+          // A new instance listens to nothing: take up the subscribers' channels again.
+          await this.reconcileListens(pg, true);
           this.pg = pg;
           return pg;
         } catch (e: any) {
@@ -546,9 +617,10 @@ export class TenantEngine {
    * them and run it again. Each retry fetches more (readahead widens on sequential access), so a
    * cold scan converges in a few rounds.
    */
-  private async withFaults<T>(tenant: string, fn: (pg: PGlite) => Promise<T>, o: { replay?: boolean } = {}): Promise<T> {
+  private async withFaults<T>(tenant: string, fn: (pg: PGlite) => Promise<T>, o: { replay?: boolean; quiet?: boolean } = {}): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       this.active++;
+      let notes: Note[] = [];
       try {
         // Lock first: a pgwire transaction may hold the session, and Postgres must not be swapped
         // between taking a reference to it and using it.
@@ -558,6 +630,7 @@ export class TenantEngine {
           if (this.lease) throw new SessionBusy();
           const pg = await this.writable(tenant);
           this.fs!.takeMisses();
+          const flushes = this.fs!.stats.flushes;
           let completed = false;
           try {
             v = await fn(pg);
@@ -570,13 +643,18 @@ export class TenantEngine {
           // would sit in memory until the next query, and be lost if the object were evicted first.
           this.fs!.flush(true);
           this.fitCache(pg);
+          // Live reruns are read-only: only other operations' writes schedule them.
+          if (!o.quiet && this.fs!.stats.flushes !== flushes) this.wrote();
         } finally {
+          notes = this.takeNotes();
           release();
         }
         // Acknowledge only once the commit is durable (a no-op without a journal).
         await this.durable();
+        this.deliver(notes);
         return v;
       } catch (e) {
+        this.deliver(notes);
         if (e instanceof FencedError) throw e;
         const misses = this.fs?.takeMisses() ?? [];
         if (!misses.length || !this.tier || attempt >= 200) throw e;
@@ -788,6 +866,7 @@ export class TenantEngine {
   query(tenant: string, sql: string, params: unknown[] = [], opts: { rowMode?: RowMode } = {}) {
     return this.run(async () => {
       validateSql(sql);
+      refuseListen(sql);
       // Read in its own withFaults: a fault there must not replay the statement.
       const serializers = await this.vectorParams(params, () => this.withFaults(tenant, vectorSerializers));
       try {
@@ -804,6 +883,7 @@ export class TenantEngine {
   exec(tenant: string, sql: string) {
     return this.run(() => {
       validateSql(sql, true);
+      refuseListen(sql);
       return this.withFaults(tenant, async (pg) => {
         try {
           return (await pg.exec(sql, { parsers: DRIVER_PARSERS })).map(toResult);
@@ -821,7 +901,7 @@ export class TenantEngine {
         throw new InvalidSqlRequest("idempotencyKey must be a nonempty string up to 256 characters");
       }
       if (rowMode !== "object" && rowMode !== "array") throw new InvalidSqlRequest("invalid rowMode");
-      for (const s of statements) validateSql(s.sql);
+      for (const s of statements) (validateSql(s.sql), refuseListen(s.sql));
       const digest = key && await batchDigest(statements, rowMode);
       return this.withFaults(tenant, async (pg) => {
         try {
@@ -918,26 +998,55 @@ export class TenantEngine {
       }
       s.pg = pg;
       const before = s.status;
+      const text = new TextDecoder().decode(bytes);
+      const ops = s.notify && /listen/i.test(text) ? messagesSql(bytes).flatMap(listenOps) : [];
       this.fs!.takeMisses();
+      const flushes = this.fs!.stats.flushes;
       // A throw leaves the session in an unknown state: keep the lock; the connection is closed
       // and wireClose rolls back.
-      const out = await pg.execProtocolRaw(bytes);
+      this.sender = s.pid ?? 0;
+      let out: Uint8Array;
+      try {
+        out = await pg.execProtocolRaw(bytes);
+      } finally {
+        this.sender = 0;
+      }
       this.fs!.flush(true);
       this.fitCache(pg);
       const ready = readyStatus(out);
       if (ready) s.status = ready;
-      const misses = hasError(out) ? this.fs!.takeMisses() : [];
+      const failed = hasError(out);
+      const misses = failed ? this.fs!.takeMisses() : [];
       if (misses.length && ready === "I" && o.named.length) {
         for (const n of o.named) await pg.execProtocolRaw(closeStatement(n)).catch(() => {});
       }
+      if (ops.length) (s.listenPending ??= []).push(...ops);
+      if (failed) s.listenFailed = true;
+      if (ready === "I") {
+        const pending = s.listenPending;
+        const committed = !s.listenFailed && lastCommandTag(out) !== "ROLLBACK";
+        s.listenPending = undefined;
+        s.listenFailed = false;
+        if (pending) {
+          if (committed) this.applyListens(Object.assign(s, { channels: s.channels ?? new Set<string>() }) as WireSession & Subscriber, pending);
+          // The cycle changed the session's listens directly; put back what others listen to.
+          await this.reconcileListens(pg).catch((e) => console.warn("[blobgres] LISTEN reconcile failed", String(e)));
+        }
+      }
+      const notes = this.takeNotes();
+      if (this.fs!.stats.flushes !== flushes) this.wrote();
       if (ready === "I") this.endWire(s);
-      if (TOUCHES_EXTENSIONS.test(new TextDecoder().decode(bytes))) this.dropSerializers();
-      await this.durable();
+      if (TOUCHES_EXTENSIONS.test(text)) this.dropSerializers();
+      try {
+        await this.durable();
+      } finally {
+        this.deliver(notes);
+      }
       if (misses.length && this.tier && attempt < 200) {
         await this.tier.fetchMisses(misses);
         if (o.replay && before === "I" && ready === "I") continue;
       }
-      return out;
+      return stripNotifications(out);
     }
   }
 
@@ -946,6 +1055,8 @@ export class TenantEngine {
    * cycle, a transaction), drop its named statements, and free the session.
    */
   async wireClose(tenant: string, s: WireSession, statements: string[]) {
+    this.subscribers.delete(s as WireSession & Subscriber);
+    s.channels?.clear();
     if (this.lease === s) {
       try {
         // Closing the backend also removes session settings, prepared statements, locks,
@@ -979,6 +1090,172 @@ export class TenantEngine {
       s.status = "I";
     } finally {
       this.endWire(s);
+    }
+  }
+
+  // ------------------------------------------------------------------ LISTEN/NOTIFY, live queries
+
+  private takeNotes() {
+    const n = this.notes;
+    this.notes = [];
+    return n;
+  }
+
+  private deliver(notes: Note[]) {
+    for (const n of notes) {
+      for (const sub of this.subscribers) {
+        if (!sub.channels.has(n.channel)) continue;
+        try {
+          sub.notify(n.channel, n.payload, n.pid);
+        } catch (e) {
+          console.warn("[blobgres] notification delivery failed", String(e));
+        }
+      }
+    }
+  }
+
+  private applyListens(sub: Subscriber, ops: ListenOp[]) {
+    for (const op of ops) {
+      if (op.op === "listen") sub.channels.add(op.channel);
+      else if (op.op === "unlisten") sub.channels.delete(op.channel);
+      else sub.channels.clear();
+    }
+    if (sub.channels.size) this.subscribers.add(sub);
+    else this.subscribers.delete(sub);
+  }
+
+  /** Make the session listen to exactly the subscribers' channels. Call with the session lock held. */
+  private async reconcileListens(pg: PGlite, fresh = false) {
+    const want = new Set<string>();
+    for (const sub of this.subscribers) for (const c of sub.channels) want.add(c);
+    if (fresh && !want.size) return;
+    const have = fresh
+      ? new Set<string>()
+      : new Set((await pg.query<{ c: string }>("select pg_listening_channels() c")).rows.map((r) => r.c));
+    const sql = [
+      ...[...want].filter((c) => !have.has(c)).map((c) => `LISTEN ${quoteIdent(c)}`),
+      ...[...have].filter((c) => !want.has(c)).map((c) => `UNLISTEN ${quoteIdent(c)}`),
+    ];
+    if (sql.length) await pg.exec(sql.join(";"));
+  }
+
+  /**
+   * Stream notifications on `channels` as server-sent events. `ready` is sent once the session
+   * listens, so a NOTIFY sent after it arrives.
+   */
+  listen(tenant: string, channels: string[]): Promise<RpcResult<ReadableStream<Uint8Array>>> {
+    return this.run(async () => {
+      if (!Array.isArray(channels) || !channels.length || channels.length > 100 || !channels.every(validChannel)) {
+        throw new InvalidSqlRequest('"channels" must be 1 to 100 channel names of at most 63 bytes');
+      }
+      const sub: Subscriber = { channels: new Set(channels), notify: (channel, payload) => sink.send("notification", { channel, payload }) };
+      const { stream, sink } = eventStream(() => {
+        this.subscribers.delete(sub);
+        this.sinks.delete(sink);
+      });
+      this.sinks.add(sink);
+      try {
+        await this.withFaults(tenant, async (pg) => {
+          if (sink.closed) return;
+          this.subscribers.add(sub);
+          await this.reconcileListens(pg);
+        }, { quiet: true });
+      } catch (e) {
+        sink.close();
+        throw e;
+      }
+      sink.send("ready", {});
+      return stream;
+    });
+  }
+
+  /**
+   * Stream a query's result as server-sent events: now, and again after every write that changes
+   * it. Each run is a READ ONLY transaction.
+   */
+  live(tenant: string, q: { sql: string; params?: unknown[]; rowMode?: RowMode }): Promise<RpcResult<ReadableStream<Uint8Array>>> {
+    return this.run(async () => {
+      const { sql, params = [], rowMode = "object" } = q ?? ({} as typeof q);
+      validateSql(sql);
+      refuseListen(sql);
+      if (!Array.isArray(params)) throw new InvalidSqlRequest("Expected an array of parameters");
+      if (rowMode !== "object" && rowMode !== "array") throw new InvalidSqlRequest("invalid rowMode");
+      const max = Number(this.env.BLOBGRES_LIVE_MAX ?? 100);
+      if (this.lives.size >= max) throw new LimitReached(`live query limit reached (${max} per database, BLOBGRES_LIVE_MAX)`);
+      const lq: LiveQuery = { tenant, sql, params, rowMode, sink: undefined as unknown as EventSink };
+      const { stream, sink } = eventStream(() => {
+        this.lives.delete(lq);
+        this.sinks.delete(sink);
+      });
+      lq.sink = sink;
+      const writes = this.writes;
+      let first: QueryResult;
+      try {
+        first = await this.runLive(lq);
+      } catch (e) {
+        sink.close();
+        throw e;
+      }
+      lq.digest = await digestOf(first);
+      this.lives.add(lq);
+      this.sinks.add(sink);
+      sink.send("rows", first);
+      // A commit between the first run and now would otherwise go unseen.
+      if (this.writes !== writes) this.wrote();
+      return stream;
+    });
+  }
+
+  private async runLive(q: LiveQuery): Promise<QueryResult> {
+    const serializers = await this.vectorParams(q.params, () => this.withFaults(q.tenant, vectorSerializers, { quiet: true }));
+    return this.withFaults(q.tenant, (pg) =>
+      pg.transaction(async (tx) => {
+        await tx.exec("SET TRANSACTION READ ONLY");
+        return toResult(await tx.query(q.sql, q.params, { rowMode: q.rowMode, parsers: DRIVER_PARSERS, serializers }));
+      }),
+      { quiet: true },
+    );
+  }
+
+  /** Something was committed: rerun live queries after the debounce. */
+  private wrote(delayMs = Number(this.env.BLOBGRES_LIVE_DEBOUNCE_MS ?? 50)) {
+    this.writes++;
+    if (!this.lives.size) return;
+    this.liveDirty = true;
+    if (this.liveRunning || this.liveTimer) return;
+    this.liveTimer = setTimeout(() => void this.rerunLive(), delayMs);
+  }
+
+  private async rerunLive() {
+    this.liveTimer = null;
+    if (this.liveRunning) return;
+    this.liveRunning = true;
+    let busy = false;
+    try {
+      while (this.liveDirty && !busy) {
+        this.liveDirty = false;
+        for (const q of [...this.lives]) {
+          if (q.sink.closed) continue;
+          try {
+            const r = await this.runLive(q);
+            const d = await digestOf(r);
+            if (d !== q.digest && !q.sink.closed) {
+              q.digest = d;
+              q.sink.send("rows", r);
+            }
+          } catch (e) {
+            // An exclusive pgwire lease holds the session: try again shortly.
+            if (e instanceof SessionBusy) busy = true;
+            else q.sink.close(errorOf(e));
+          }
+        }
+      }
+    } finally {
+      this.liveRunning = false;
+      if (busy) this.liveDirty = true;
+      if (this.liveDirty && this.lives.size && !this.liveTimer) {
+        this.liveTimer = setTimeout(() => void this.rerunLive(), busy ? 1000 : 0);
+      }
     }
   }
 
@@ -1021,6 +1298,7 @@ export class TenantEngine {
       return {
         tenant,
         booted: !!pg,
+        subscriptions: this.subscriptions,
         wasmHeapBytes: (pg as any)?.mod?.HEAPU8?.byteLength ?? null,
         cacheBytes: this.fs?.cacheBytes ?? null,
         bootMs: this.bootMs,
@@ -1210,6 +1488,7 @@ export class TenantEngine {
         await this.closePg();
       }
       await this.host.wipe();
+      for (const sink of [...this.sinks]) sink.close({ message: "database destroyed" });
       this.tier = null;
       this.dropSerializers();
       this.pg = undefined;

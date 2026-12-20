@@ -81,7 +81,7 @@ interface Slot {
 }
 
 const ENGINE_METHODS = [
-  "query", "exec", "transaction", "status", "replicate", "evict", "collectGarbage", "resetFromRemote", "destroy", "fork", "history",
+  "query", "exec", "transaction", "listen", "live", "status", "replicate", "evict", "collectGarbage", "resetFromRemote", "destroy", "fork", "history",
 ] as const;
 
 /**
@@ -124,7 +124,7 @@ export class TenantHost {
     const idle = Number(env.BLOBGRES_IDLE_EXIT_MS ?? 0);
     if (idle > 0) {
       this.idleTimer = setInterval(() => {
-        if (this.inflight === 0 && Date.now() - this.lastRequest > idle) void this.shutdown().then(() => this.onIdleExit?.());
+        if (this.inflight === 0 && Date.now() - this.lastRequest > idle && !this.subscribed()) void this.shutdown().then(() => this.onIdleExit?.());
       }, Math.min(idle, 1000));
     }
     const tenantIdle = Number(env.BLOBGRES_TENANT_IDLE_MS ?? 60_000);
@@ -144,7 +144,8 @@ export class TenantHost {
     // One tenant per host (MicroVM): it suspends with the tenant warm, and reopening would
     // re-claim the tenant instead of letting a newer owner fence this host.
     if (!this.reopenable || this.env.BLOBGRES_HOST_TENANT || this.env.BLOBGRES_MICROVM === "1") return;
-    const idle = (slot: Slot) => !slot.closing && !slot.busy && !slot.gate && !slot.wires && Date.now() - slot.last >= ms;
+    const idle = (slot: Slot) =>
+      !slot.closing && !slot.busy && !slot.gate && !slot.wires && !slot.engine.subscriptions && Date.now() - slot.last >= ms;
     for (const [tenant, slot] of [...this.slots].sort((a, b) => a[1].last - b[1].last)) {
       if (needSpace && !this.atCapacity()) break;
       if (!idle(slot)) continue;
@@ -183,6 +184,12 @@ export class TenantHost {
       await slot.closing;
       slot.closing = null;
     }
+  }
+
+  /** A listen or live stream, or a listening pgwire connection, is open on some tenant. */
+  private subscribed() {
+    for (const s of this.slots.values()) if (s.engine.subscriptions) return true;
+    return false;
   }
 
   /** BLOBGRES_MEMORY_MB is the process's budget: each open tenant gets an equal share. */
