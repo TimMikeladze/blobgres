@@ -42,7 +42,7 @@ export const layouts = [...pages, "workbench"] as const;
 type Layout = typeof layouts[number];
 
 const description = "Serverless Postgres on object storage. Postgres 19 compiled to WASM, with its data in S3, R2 or Tigris.";
-const docker = snippet("docker compose up --build").split("#")[0].trim();
+const [docker, alternatePort] = snippet("docker compose up --build").split("\n").map(line => line.split("#")[0].trim());
 const request = snippet(`-d '{"sql":"select 1 as one"}'`).split("\n#")[0]
   .replace("localhost:8787", "localhost:8080")
   .replace(" -H 'content-type", " \\\n  -H 'content-type");
@@ -113,8 +113,8 @@ if (versions.length) {
 ] as const;
 
 const recipes = [
-  { id: "local", label: "Run locally", symbol: "terminal", note: "Run it from the repository root. It starts the API on port 8080 and RustFS as the bucket.", code: docker, file: "Shell" },
-  { id: "request", label: "Send a query", symbol: "code", note: "In another terminal, query the acme database. The first request creates it.", code: request, file: "curl" },
+  { id: "local", label: "Run locally", symbol: "terminal", note: "You need access to the private repository. From the project root, use Docker Compose to start the API and a local RustFS bucket. Leave this terminal running.", code: docker, file: "Shell" },
+  { id: "request", label: "Send a query", symbol: "code", note: "In a second terminal, query acme. The first request creates the database. The response should include {\"one\":1}.", code: request, file: "curl" },
   { id: "history", label: "Choose a saved version", symbol: "branch", note: "Fork the current database, or a version from its history. This example needs at least four saved versions.", code: fork, file: "preview.ts" },
   { id: "deploy", label: "Deploy to Cloudflare", symbol: "cloud", note: "Needs Workers Paid for its 5-minute CPU limit. The first deploy prints the access token once.", code: snippet("bun run deploy"), file: "Shell" },
 ] as const;
@@ -164,7 +164,7 @@ const brand = (home = "#top") => `<a class="brand" href="${home}">${mark}blobgre
 const logo = (path: string) => `<svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${path}</svg>`;
 const theme = `<button type="button" id="theme" aria-label="Switch theme">${glyph("sun")}${glyph("moon")}</button>`;
 const github = `<a class="github" href="${repo}" title="Private repository">${logo(icon.github)}GitHub${glyph("external")}</a>`;
-const copy = `<button type="button" class="copy-code" aria-label="Copy code" title="Copy code">${glyph("copy")}${glyph("check")}</button>`;
+const copyButton = (label = "Copy code") => `<button type="button" class="copy-code" aria-label="${label}" title="${label}">${glyph("copy")}${glyph("check")}</button>`;
 
 function highlight(source: string) {
   const token = /(\/\/[^\n]*|#[^\n]*|"(?:\\.|[^"\\])*"|'[^']*'|\b(?:async|await|const|from|import|export|function|return|as|new)\b|\b\w+(?=\()|\b\d+\b)/g;
@@ -176,20 +176,20 @@ function highlight(source: string) {
   }).join("");
 }
 
-function editor(file: string, code: string) {
+function editor(file: string, code: string, copyLabel?: string) {
   const isTS = file.endsWith(".ts");
   const content = isTS ? code.split("\n").map(line => `<span class="line">${highlight(line)}</span>`).join("\n") : esc(code);
   return `<div class="editor">
-    <div class="bar">${isTS ? '<span class="ts">TS</span>' : glyph("terminal")}${file}${copy}</div>
+    <div class="bar">${isTS ? '<span class="ts">TS</span>' : glyph("terminal")}${file}${copyButton(copyLabel)}</div>
     <pre tabindex="0" aria-label="${file} example"><code${isTS ? ' class="numbered"' : ""}>${content}</code></pre>
   </div>`;
 }
 
 function header(section: string, connect = true) {
   return `<header><nav class="wrap" aria-label="Main">${brand()}
+    <a class="local" href="#examples">Quickstart</a>
     <a class="local" href="#how-it-works">${section}</a>
     ${connect ? '<a class="local" href="#connect">Connect</a>' : ""}
-    <a class="local" href="#examples">Quickstart</a>
     <a href="./guide.html">Docs</a>${github}${theme}
   </nav></header>`;
 }
@@ -209,16 +209,17 @@ function topology() {
     <section class="hero frame">
       <div class="pitch">
         <h1>Serverless<br>Postgres on<br>object storage<span>.</span></h1>
-        <p>Postgres 19 compiled to WASM, with its data in S3, R2 or Tigris. Create as many databases as you need. On Cloudflare, an idle database costs only its storage.</p>
-        <div class="actions">${cta}<a class="secondary" href="./guide.html">${glyph("book")}Read docs</a></div>
+        <p>Create a Postgres database with your first query. Fork it for testing or restore it from S3, R2 or Tigris. On Cloudflare, you pay only for storage while it’s idle.</p>
+        <div class="actions"><a class="primary" href="#examples">${glyph("terminal")}Run locally</a><a class="secondary" href="./guide.html">${glyph("book")}Read docs</a></div>
       </div>
       ${overview}
     </section>
     <dl class="spec frame">${spec.map(([symbol, label, value]) =>
        `<div><dt>${glyph(symbol)}${label}</dt><dd>${value}</dd></div>`).join("")}</dl>
+    ${localStart()}
     ${flows("how-it-works", "How it works", "flow", tasks.map(t => ({...t, file: t.id + ".ts"})))}
     ${flows("connect", "Connect", "connection", connections)}
-    ${quickstart()}
+    ${moreExamples("index")}
   </main>`;
 }
 
@@ -266,7 +267,7 @@ function workbench() {
             <h3><span id="customer">acme</span><span>/</span>orders</h3>
             <button id="branch">${glyph("branch")}Create test copy</button>
           </div>
-          <div class="statement"><code>client.tenant(<span id="account">"acme"</span>).query(<span>"select * from orders"</span>)</code>${copy}</div>
+          <div class="statement"><code>client.tenant(<span id="account">"acme"</span>).query(<span>"select * from orders"</span>)</code>${copyButton()}</div>
           <div class="results" tabindex="0" aria-label="Example orders">
             <table><thead><tr><th>Order</th><th>Item</th><th>Total</th><th>Status</th><th id="action" hidden>Action</th></tr></thead>
               <tbody id="rows"></tbody>
@@ -276,20 +277,53 @@ function workbench() {
       </div>
       <p id="hint" role="status">Create a test copy, mark an order as shipped and compare it with the original.</p>
     </section>
-    ${quickstart()}
+    ${moreExamples("workbench")}
   </main>`;
 }
 
-function quickstart() {
-  return `<section id="examples" class="quick frame">
+function localStart() {
+  const clients = [
+    { name: "curl", command: request, result: '{"one":1}' },
+    { name: "psql", command: `${psql} \\
+  -c 'select 1 as one'`, result: "one = 1" },
+  ];
+  return `<section id="examples" class="start frame" aria-labelledby="start-title">
     <div>
-      <h2>Quickstart</h2>
-      <p>Run blobgres in Docker with a local bucket, then send it a query.</p>
+      <h2 id="start-title">Run your first query</h2>
+      <p>From the root of the <a href="${repo}">private repository${glyph("external")}</a>, run Docker Compose to start blobgres and a local S3 bucket.</p>
+      <p>Leave the server running. In a second terminal, send a query to create the <code>acme</code> database.</p>
+      <a class="setup" href="./guide.html#local">Setup guide${glyph("arrow")}</a>
+    </div>
+    <div class="shell">
+      ${editor("Start the server", docker, "Copy Docker command")}
+      <div class="editor">
+        <div class="bar">${glyph("terminal")}Query acme
+          <div class="platforms" role="radiogroup" aria-label="Query client">
+            ${clients.map(({name}, i) => `<label><input type="radio" name="client" aria-controls="try-${name}"${!i ? " checked" : ""}><span>${name}</span></label>`).join("")}
+          </div>
+          ${copyButton("Copy query command")}
+        </div>
+        ${clients.map(({name, command, result}, i) => `<div id="try-${name}"${i ? " hidden" : ""}>
+          <pre tabindex="0" aria-label="${name} command"><code>${esc(command)}</code></pre>
+          <div class="expected">Expected row <samp>${esc(result)}</samp></div>
+        </div>`).join("")}
+      </div>
+    </div>
+  </section>`;
+}
+
+function moreExamples(layout: "index" | "workbench") {
+  const advanced = layout === "index";
+  const items = advanced ? recipes.filter(r => r.id === "history" || r.id === "deploy") : recipes;
+  return `<section id="${advanced ? "next-steps" : "examples"}" class="quick frame">
+    <div>
+      ${advanced ? "<h2>Next steps</h2>" : `<h2>Quickstart</h2>
+      <p>Run blobgres in Docker with a local bucket, then send it a query.</p>`}
       <a href="./guide.html#local">Setup guide${glyph("arrow")}</a>
       <a href="./guide.html#limits">Current limits${glyph("arrow")}</a>
     </div>
     <div class="recipes">
-      ${recipes.map(({ label, note, code, file }, i) => `<details${!i ? " open" : ""}>
+      ${items.map(({ label, note, code, file }, i) => `<details${!advanced && !i ? " open" : ""}>
         <summary>${label}${glyph("down")}</summary>
         <p>${note}</p>
         ${editor(file, code)}
@@ -322,7 +356,15 @@ function guide() {
         <a href="#deploy">Deploy to Cloudflare${glyph("down")}</a>
       </div>
       ${contents.map(({id, label, note, file, code}) => `<section id="${id}">
-        <div><h2>${label}</h2><p>${note}</p></div>${editor(file, code)}
+        <div><h2>${label}</h2><p>${note}</p></div>${id === "local" ? `<div class="commands">
+          ${editor("Clone once", `git clone ${repo}.git && cd blobgres`, "Copy clone command")}
+          ${editor("Start the server", code, "Copy Docker command")}
+          <details>
+            <summary>Port 8080 in use?${glyph("down")}</summary>
+            <p>Start the server on port 8793 instead. Change localhost:8080 to localhost:8793 in the curl command below.</p>
+            ${editor("Alternate port", alternatePort, "Copy alternate Docker command")}
+          </details>
+        </div>` : editor(file, code)}
       </section>`).join("\n")}
       <section id="limits">
         <h2>Current limits</h2>

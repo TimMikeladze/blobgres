@@ -250,10 +250,11 @@ main { border-inline: 1px solid var(--rule); }
 }
 .frame::after { left: auto; right: -6px; }
 .hero { display: grid; grid-template-columns: 47% 53%; align-items: center; padding-block: 20px; }
-.pitch { padding-block: 28px; }
+.pitch { padding-block: 28px; padding-right: 24px; }
 h1 { font-size: clamp(42px, 4.9vw, 65px); font-weight: 570; }
 h1 span { color: var(--accent); }
-.pitch p { font-size: clamp(16px, 1.35vw, 18px); margin-top: 19px; max-width: 25em; line-height: 1.5; }
+.pitch p { font-size: clamp(16px, 1.35vw, 18px); margin-top: 19px; max-width: 25em; line-height: 1.5; text-wrap: pretty; }
+.primary, .secondary { min-height: 44px; }
 .topology { width: 106%; margin: 0 0 0 -2%; container-type: inline-size; }
 .topology svg { display: block; width: 100%; stroke-linejoin: round; text-anchor: middle; }
 .topology text {
@@ -312,8 +313,45 @@ h1 span { color: var(--accent); }
 .spec dt { display: contents; font-size: 12px; color: var(--muted); }
 .spec svg { grid-row: span 2; align-self: center; height: 20px; width: 20px; color: var(--accent); }
 .spec dd { font-size: 14px; font-weight: 540; color: var(--ink); }
-.flows + .flows { border-top: 1px solid var(--rule); }
-.flows { display: grid; grid-template-columns: 38% minmax(0,1fr); gap: 6%; padding-block: 37px 40px; }
+.flows { border-top: 1px solid var(--rule); }
+.flows, .start { display: grid; grid-template-columns: 38% minmax(0,1fr); gap: 6%; padding-block: 37px 40px; }
+.start p { margin-top: 14px; max-width: 39ch; text-wrap: pretty; }
+.start a { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-weight: 550; }
+.start a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.start .setup { margin-top: 16px; font-size: 14px; }
+.start p code { color: var(--ink); font-size: .92em; }
+.shell {
+  min-width: 0; container-type: inline-size;
+  /* The terminal stays dark in both themes. */
+  --accent: #6af3bd; --selected: #101d1a; --ink: #f3f6f6; --muted: #98a1af;
+}
+.shell .editor + .editor { margin-top: 14px; }
+.shell .bar { font: 550 14px "DM Sans", sans-serif; height: 46px; }
+.shell .terminal { color: var(--accent); }
+.shell pre { padding-block: 13px; }
+.shell .platforms { margin: 0 0 0 auto; padding: 0; border: 0; background: none; }
+.shell .platforms span { font: 13px/1.5 var(--mono); padding: 5px 10px; }
+.shell .platforms + .copy-code { margin-left: 0; }
+.shell .copy-code { display: flex; gap: 5px; justify-content: center; width: 76px; height: 36px; font-size: 13px; }
+.shell .copy-code::after { content: "Copy"; }
+.shell .copy-code[data-feedback]::after { content: attr(data-feedback); }
+.shell .copy-code[data-feedback]::before, .shell .copy-code[data-feedback="Select Copy"] svg { display: none; }
+.expected { display: flex; gap: 6px 16px; flex-wrap: wrap; border-top: 1px solid #282e37; color: var(--muted); padding: 11px 20px; font: 13px/1.5 "DM Sans", sans-serif; }
+.expected samp { font-family: var(--mono); color: var(--accent); }
+@container (max-width: 370px) {
+  .shell .bar { padding-inline: 12px 6px; gap: 6px; }
+  .shell .platforms span { padding-inline: 7px; }
+  .shell .bar .terminal { display: none; }
+}
+@container (max-width: 295px) {
+  .shell .copy-code { width: 34px; }
+  .shell .copy-code::after { display: none; }
+  .shell .copy-code[data-feedback="Select Copy"]::after { display: block; font-size: 11px; line-height: 1.2; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .deployment[aria-hidden=false] .route.backup { animation: backup 650ms ease-out; }
+  @keyframes backup { from { stroke-dashoffset: 36; } }
+}
 .choices { margin: 20px 0 0 -12px; }
 .choices label { display: block; position: relative; cursor: pointer; }
 .choices input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
@@ -334,20 +372,22 @@ h1 span { color: var(--accent); }
   .spec { gap: 12px; }
   .spec svg { display: none; }
   .spec div { display: block; }
-  .flows { gap: 4%; }
-  .samples .editor { font-size: 12px; }
+  .flows, .start { gap: 4%; }
+  .samples .editor, .shell .editor { font-size: 12px; }
 }
 @media (max-width: 800px) {
   :root { --inset: 20px; }
-  .hero { grid-template-columns: 49% 51%; }
+  .actions { gap: 9px; }
+  .primary, .secondary { padding-inline: 13px; }
   h1 { font-size: 37px; }
-  .pitch { padding-block: 14px; }
+  .pitch { padding: 14px 18px 14px 0; }
   .pitch p { font-size: 15px; }
   .spec { display: grid; grid-template-columns: repeat(2,1fr); gap: 15px; }
   .spec div:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .spec div { display: grid; }
   .spec svg { display: block; }
-  .flows { grid-template-columns: minmax(0,1fr); gap: 20px; padding-block: 26px; }
+  .flows, .start { grid-template-columns: minmax(0,1fr); gap: 20px; padding-block: 26px; }
+  .start p { max-width: 65ch; margin-top: 10px; }
   .choices { margin: 12px 0 0; }
   .samples .editor { min-height: auto; }
 }
@@ -355,7 +395,7 @@ h1 span { color: var(--accent); }
   header .wrap, footer .wrap { padding-inline: 0; }
   header .github { border-left: 0; padding: 0; }
   .hero { grid-template-columns: minmax(0,1fr); padding-block: 18px 10px; }
-  .pitch { padding-bottom: 10px; }
+  .pitch { padding: 14px 0 10px; }
   h1 { font-size: clamp(32px, 9vw, 48px); }
   .topology { width: min(106%, 540px); margin: 10px auto; justify-self: center; }
   .spec svg { display: none; }
@@ -368,7 +408,10 @@ h1 span { color: var(--accent); }
   .topology { width: 110%; margin-left: -5%; }
   .actions { gap: 7px; }
   .primary, .secondary { font-size: 13px; }
-  .spec { grid-template-columns: 38% 1fr; }
+  .spec { grid-template-columns: 1fr 1fr; gap: 12px; }
+  .spec div:nth-child(4) { order: 1; grid-column: 1 / -1; }
+  .spec div:last-child:nth-child(odd) { grid-column: auto; }
+  .expected { padding-inline: 14px; }
 }
 @media (max-width: 360px) {
   .secondary svg { display: none; }
@@ -398,13 +441,23 @@ h1 span { color: var(--accent); }
     };
 
     for (const button of document.querySelectorAll(".copy-code")) {
+      const label = button.getAttribute("aria-label");
       let reset;
+      const container = button.closest(".editor, .statement");
+      function clearFeedback() {
+        clearTimeout(reset);
+        delete button.dataset.feedback;
+        button.setAttribute("aria-label", label);
+      }
+      container.addEventListener("change", clearFeedback);
       button.onclick = async () => {
-        const code = button.closest(".editor, .statement").querySelector("code");
+        const code = container.querySelector("code:not([hidden] *)");
         try {
           await navigator.clipboard.writeText(code.textContent);
+          if (code.closest("[hidden]")) return;
           button.dataset.feedback = "Copied";
         } catch {
+          if (code.closest("[hidden]")) return;
           const range = document.createRange();
           range.selectNodeContents(code);
           const selection = window.getSelection();
@@ -414,10 +467,7 @@ h1 span { color: var(--accent); }
         }
         button.setAttribute("aria-label", button.dataset.feedback);
         clearTimeout(reset);
-        reset = setTimeout(() => {
-          delete button.dataset.feedback;
-          button.setAttribute("aria-label", "Copy code");
-        }, 1800);
+        reset = setTimeout(clearFeedback, 1800);
       };
     }
 
@@ -456,17 +506,17 @@ h1 span { color: var(--accent); }
 </head>
 <body id="top">
 <header><nav class="wrap" aria-label="Main"><a class="brand" href="#top"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="2" y="2" width="9" height="9" rx="1.5" fill="var(--accent)"/><rect x="13" y="2" width="9" height="9" rx="1.5" fill="var(--accent)"/><rect x="2" y="13" width="9" height="9" rx="1.5" fill="var(--accent)"/><rect x="13" y="13" width="9" height="9" rx="1.5" fill="var(--mark-detail)"/></svg>blobgres</a><span class="version">v0.1.0</span>
+    <a class="local" href="#examples">Quickstart</a>
     <a class="local" href="#how-it-works">How it works</a>
     <a class="local" href="#connect">Connect</a>
-    <a class="local" href="#examples">Quickstart</a>
     <a href="./guide.html">Docs</a><a class="github" href="https://github.com/TimMikeladze/blobgres" title="Private repository"><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2 0 1.9 1.2 1.9 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.4 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8 0 3.2.9.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1 .9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"/></svg>GitHub<svg viewBox="0 0 24 24" class="icon external" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a><button type="button" id="theme" aria-label="Switch theme"><svg viewBox="0 0 24 24" class="icon sun" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><svg viewBox="0 0 24 24" class="icon moon" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></svg></button>
   </nav></header>
   <main class="wrap">
     <section class="hero frame">
       <div class="pitch">
         <h1>Serverless<br>Postgres on<br>object storage<span>.</span></h1>
-        <p>Postgres 19 compiled to WASM, with its data in S3, R2 or Tigris. Create as many databases as you need. On Cloudflare, an idle database costs only its storage.</p>
-        <div class="actions"><a class="primary" href="#examples">Get started<svg viewBox="0 0 24 24" class="icon arrow" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a><a class="secondary" href="./guide.html"><svg viewBox="0 0 24 24" class="icon book" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14"/></svg>Read docs</a></div>
+        <p>Create a Postgres database with your first query. Fork it for testing or restore it from S3, R2 or Tigris. On Cloudflare, you pay only for storage while it’s idle.</p>
+        <div class="actions"><a class="primary" href="#examples"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Run locally</a><a class="secondary" href="./guide.html"><svg viewBox="0 0 24 24" class="icon book" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14"/></svg>Read docs</a></div>
       </div>
       <figure class="topology">
   <svg viewBox="0 0 600 360" xmlns="http://www.w3.org/2000/svg">
@@ -696,6 +746,39 @@ h1 span { color: var(--accent); }
 </figure>
     </section>
     <dl class="spec frame"><div><dt><svg viewBox="0 0 24 24" class="icon database" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5c0 4-16 4-16 0s16-4 16 0Zm0 0v14c0 4-16 4-16 0V5m0 7c0 4 16 4 16 0"/></svg>Database</dt><dd>Postgres 19 in WASM</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon storage" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 9-4 9 4-9 4-9-4Zm0 0v12l9 4 9-4V6m-9 4v12"/></svg>Storage</dt><dd>S3 / R2 / Tigris</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon vector" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16M8 16l9-9m0 0h-5m5 0v5"/></svg>Vectors</dt><dd>pgvector 0.8.7</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon code" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>Connect</dt><dd>HTTP / Drizzle / Kysely / pgwire</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon coin" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-6-3.5c-.6-.9-1.7-1.5-3-1.5-1.7 0-3 .9-3 2.2 0 3 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2-1.3 0-2.4-.6-3-1.5M12 5.5v13"/></svg>Smallest host</dt><dd>Fly.io, $6.70/month</dd></div></dl>
+    <section id="examples" class="start frame" aria-labelledby="start-title">
+    <div>
+      <h2 id="start-title">Run your first query</h2>
+      <p>From the root of the <a href="https://github.com/TimMikeladze/blobgres">private repository<svg viewBox="0 0 24 24" class="icon external" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>, run Docker Compose to start blobgres and a local S3 bucket.</p>
+      <p>Leave the server running. In a second terminal, send a query to create the <code>acme</code> database.</p>
+      <a class="setup" href="./guide.html#local">Setup guide<svg viewBox="0 0 24 24" class="icon arrow" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
+    </div>
+    <div class="shell">
+      <div class="editor">
+    <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Start the server<button type="button" class="copy-code" aria-label="Copy Docker command" title="Copy Docker command"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
+    <pre tabindex="0" aria-label="Start the server example"><code>docker compose up --build</code></pre>
+  </div>
+      <div class="editor">
+        <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Query acme
+          <div class="platforms" role="radiogroup" aria-label="Query client">
+            <label><input type="radio" name="client" aria-controls="try-curl" checked><span>curl</span></label><label><input type="radio" name="client" aria-controls="try-psql"><span>psql</span></label>
+          </div>
+          <button type="button" class="copy-code" aria-label="Copy query command" title="Copy query command"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button>
+        </div>
+        <div id="try-curl">
+          <pre tabindex="0" aria-label="curl command"><code>curl -X POST localhost:8080/v1/tenants/acme/query \
+  -H 'authorization: Bearer dev-token' \
+  -H 'content-type: application/json' \
+  -d '{"sql":"select 1 as one"}'</code></pre>
+          <div class="expected">Expected row <samp>{"one":1}</samp></div>
+        </div><div id="try-psql" hidden>
+          <pre tabindex="0" aria-label="psql command"><code>psql "postgres://app:dev-token@127.0.0.1:55432/acme" \
+  -c 'select 1 as one'</code></pre>
+          <div class="expected">Expected row <samp>one = 1</samp></div>
+        </div>
+      </div>
+    </div>
+  </section>
     <section class="flows frame" id="how-it-works">
       <div>
         <h2>How it works</h2>
@@ -851,34 +934,14 @@ h1 span { color: var(--accent); }
   </div></div>
       </div>
     </section>
-    <section id="examples" class="quick frame">
+    <section id="next-steps" class="quick frame">
     <div>
-      <h2>Quickstart</h2>
-      <p>Run blobgres in Docker with a local bucket, then send it a query.</p>
+      <h2>Next steps</h2>
       <a href="./guide.html#local">Setup guide<svg viewBox="0 0 24 24" class="icon arrow" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
       <a href="./guide.html#limits">Current limits<svg viewBox="0 0 24 24" class="icon arrow" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
     </div>
     <div class="recipes">
-      <details open>
-        <summary>Run locally<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <p>Run it from the repository root. It starts the API on port 8080 and RustFS as the bucket.</p>
-        <div class="editor">
-    <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Shell<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
-    <pre tabindex="0" aria-label="Shell example"><code>docker compose up --build</code></pre>
-  </div>
-      </details>
-<details>
-        <summary>Send a query<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <p>In another terminal, query the acme database. The first request creates it.</p>
-        <div class="editor">
-    <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>curl<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
-    <pre tabindex="0" aria-label="curl example"><code>curl -X POST localhost:8080/v1/tenants/acme/query \
-  -H 'authorization: Bearer dev-token' \
-  -H 'content-type: application/json' \
-  -d '{"sql":"select 1 as one"}'</code></pre>
-  </div>
-      </details>
-<details>
+      <details>
         <summary>Choose a saved version<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
         <p>Fork the current database, or a version from its history. This example needs at least four saved versions.</p>
         <div class="editor">

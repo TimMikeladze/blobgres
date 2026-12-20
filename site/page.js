@@ -20,13 +20,23 @@
     };
 
     for (const button of document.querySelectorAll(".copy-code")) {
+      const label = button.getAttribute("aria-label");
       let reset;
+      const container = button.closest(".editor, .statement");
+      function clearFeedback() {
+        clearTimeout(reset);
+        delete button.dataset.feedback;
+        button.setAttribute("aria-label", label);
+      }
+      container.addEventListener("change", clearFeedback);
       button.onclick = async () => {
-        const code = button.closest(".editor, .statement").querySelector("code");
+        const code = container.querySelector("code:not([hidden] *)");
         try {
           await navigator.clipboard.writeText(code.textContent);
+          if (code.closest("[hidden]")) return;
           button.dataset.feedback = "Copied";
         } catch {
+          if (code.closest("[hidden]")) return;
           const range = document.createRange();
           range.selectNodeContents(code);
           const selection = window.getSelection();
@@ -36,10 +46,7 @@
         }
         button.setAttribute("aria-label", button.dataset.feedback);
         clearTimeout(reset);
-        reset = setTimeout(() => {
-          delete button.dataset.feedback;
-          button.setAttribute("aria-label", "Copy code");
-        }, 1800);
+        reset = setTimeout(clearFeedback, 1800);
       };
     }
 

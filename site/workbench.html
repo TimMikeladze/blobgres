@@ -350,13 +350,23 @@ td button:hover { text-decoration: underline; }
     };
 
     for (const button of document.querySelectorAll(".copy-code")) {
+      const label = button.getAttribute("aria-label");
       let reset;
+      const container = button.closest(".editor, .statement");
+      function clearFeedback() {
+        clearTimeout(reset);
+        delete button.dataset.feedback;
+        button.setAttribute("aria-label", label);
+      }
+      container.addEventListener("change", clearFeedback);
       button.onclick = async () => {
-        const code = button.closest(".editor, .statement").querySelector("code");
+        const code = container.querySelector("code:not([hidden] *)");
         try {
           await navigator.clipboard.writeText(code.textContent);
+          if (code.closest("[hidden]")) return;
           button.dataset.feedback = "Copied";
         } catch {
+          if (code.closest("[hidden]")) return;
           const range = document.createRange();
           range.selectNodeContents(code);
           const selection = window.getSelection();
@@ -366,10 +376,7 @@ td button:hover { text-decoration: underline; }
         }
         button.setAttribute("aria-label", button.dataset.feedback);
         clearTimeout(reset);
-        reset = setTimeout(() => {
-          delete button.dataset.feedback;
-          button.setAttribute("aria-label", "Copy code");
-        }, 1800);
+        reset = setTimeout(clearFeedback, 1800);
       };
     }
 
@@ -495,9 +502,9 @@ addEventListener("DOMContentLoaded", () => {
 </head>
 <body id="top">
 <header><nav class="wrap" aria-label="Main"><a class="brand" href="#top"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="2" y="2" width="9" height="9" rx="1.5" fill="var(--accent)"/><rect x="13" y="2" width="9" height="9" rx="1.5" fill="var(--accent)"/><rect x="2" y="13" width="9" height="9" rx="1.5" fill="var(--accent)"/><rect x="13" y="13" width="9" height="9" rx="1.5" fill="var(--mark-detail)"/></svg>blobgres</a><span class="version">v0.1.0</span>
+    <a class="local" href="#examples">Quickstart</a>
     <a class="local" href="#how-it-works">Example</a>
     
-    <a class="local" href="#examples">Quickstart</a>
     <a href="./guide.html">Docs</a><a class="github" href="https://github.com/TimMikeladze/blobgres" title="Private repository"><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2 0 1.9 1.2 1.9 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.4 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8 0 3.2.9.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1 .9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"/></svg>GitHub<svg viewBox="0 0 24 24" class="icon external" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a><button type="button" id="theme" aria-label="Switch theme"><svg viewBox="0 0 24 24" class="icon sun" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><svg viewBox="0 0 24 24" class="icon moon" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></svg></button>
   </nav></header>
   <main class="wrap">
@@ -541,7 +548,7 @@ addEventListener("DOMContentLoaded", () => {
     <div class="recipes">
       <details open>
         <summary>Run locally<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <p>Run it from the repository root. It starts the API on port 8080 and RustFS as the bucket.</p>
+        <p>You need access to the private repository. From the project root, use Docker Compose to start the API and a local RustFS bucket. Leave this terminal running.</p>
         <div class="editor">
     <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Shell<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
     <pre tabindex="0" aria-label="Shell example"><code>docker compose up --build</code></pre>
@@ -549,7 +556,7 @@ addEventListener("DOMContentLoaded", () => {
       </details>
 <details>
         <summary>Send a query<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <p>In another terminal, query the acme database. The first request creates it.</p>
+        <p>In a second terminal, query acme. The first request creates the database. The response should include {"one":1}.</p>
         <div class="editor">
     <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>curl<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
     <pre tabindex="0" aria-label="curl example"><code>curl -X POST localhost:8080/v1/tenants/acme/query \

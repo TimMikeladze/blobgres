@@ -285,6 +285,12 @@ article section { scroll-margin-top: 20px; }
   .manual-title p { font-size: 15px; }
   .wrap { width: calc(100% - 32px); }
 }
+.commands { min-width: 0; }
+.commands .editor + .editor { margin-top: 12px; }
+.commands details { border: 0; }
+.commands summary { font-size: 14px; }
+.commands details p { margin-bottom: 12px; }
+.commands details .editor { margin-bottom: 0; }
 
 </style>
 <script>(() => {
@@ -309,13 +315,23 @@ article section { scroll-margin-top: 20px; }
     };
 
     for (const button of document.querySelectorAll(".copy-code")) {
+      const label = button.getAttribute("aria-label");
       let reset;
+      const container = button.closest(".editor, .statement");
+      function clearFeedback() {
+        clearTimeout(reset);
+        delete button.dataset.feedback;
+        button.setAttribute("aria-label", label);
+      }
+      container.addEventListener("change", clearFeedback);
       button.onclick = async () => {
-        const code = button.closest(".editor, .statement").querySelector("code");
+        const code = container.querySelector("code:not([hidden] *)");
         try {
           await navigator.clipboard.writeText(code.textContent);
+          if (code.closest("[hidden]")) return;
           button.dataset.feedback = "Copied";
         } catch {
+          if (code.closest("[hidden]")) return;
           const range = document.createRange();
           range.selectNodeContents(code);
           const selection = window.getSelection();
@@ -325,10 +341,7 @@ article section { scroll-margin-top: 20px; }
         }
         button.setAttribute("aria-label", button.dataset.feedback);
         clearTimeout(reset);
-        reset = setTimeout(() => {
-          delete button.dataset.feedback;
-          button.setAttribute("aria-label", "Copy code");
-        }, 1800);
+        reset = setTimeout(clearFeedback, 1800);
       };
     }
 
@@ -382,13 +395,27 @@ article section { scroll-margin-top: 20px; }
         <a href="#deploy">Deploy to Cloudflare<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></a>
       </div>
       <section id="local">
-        <div><h2>Run locally</h2><p>Run it from the repository root. It starts the API on port 8080 and RustFS as the bucket.</p></div><div class="editor">
-    <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Shell<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
-    <pre tabindex="0" aria-label="Shell example"><code>docker compose up --build</code></pre>
+        <div><h2>Run locally</h2><p>You need access to the private repository. From the project root, use Docker Compose to start the API and a local RustFS bucket. Leave this terminal running.</p></div><div class="commands">
+          <div class="editor">
+    <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Clone once<button type="button" class="copy-code" aria-label="Copy clone command" title="Copy clone command"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
+    <pre tabindex="0" aria-label="Clone once example"><code>git clone https://github.com/TimMikeladze/blobgres.git &amp;&amp; cd blobgres</code></pre>
   </div>
+          <div class="editor">
+    <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Start the server<button type="button" class="copy-code" aria-label="Copy Docker command" title="Copy Docker command"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
+    <pre tabindex="0" aria-label="Start the server example"><code>docker compose up --build</code></pre>
+  </div>
+          <details>
+            <summary>Port 8080 in use?<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+            <p>Start the server on port 8793 instead. Change localhost:8080 to localhost:8793 in the curl command below.</p>
+            <div class="editor">
+    <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Alternate port<button type="button" class="copy-code" aria-label="Copy alternate Docker command" title="Copy alternate Docker command"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
+    <pre tabindex="0" aria-label="Alternate port example"><code>PORT=8793 docker compose up --build</code></pre>
+  </div>
+          </details>
+        </div>
       </section>
 <section id="request">
-        <div><h2>Send a query</h2><p>In another terminal, query the acme database. The first request creates it.</p></div><div class="editor">
+        <div><h2>Send a query</h2><p>In a second terminal, query acme. The first request creates the database. The response should include {"one":1}.</p></div><div class="editor">
     <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>curl<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
     <pre tabindex="0" aria-label="curl example"><code>curl -X POST localhost:8080/v1/tenants/acme/query \
   -H 'authorization: Bearer dev-token' \

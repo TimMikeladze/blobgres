@@ -9,9 +9,17 @@ The previous interactive example and comparison stay in `site/` for design revie
 
 ## Copy
 
-The hero says what blobgres is: serverless Postgres on object storage. The pitch names WASM, S3, R2 and Tigris, and the idle cost on Cloudflare. Don't describe it as a database per customer. The strip under it lists the database, storage, pgvector version, ways to connect and the smallest host price from the README. Take every number from the README; don't quote `COSTS.md` redesign figures.
+The hero introduces serverless Postgres on object storage. The pitch covers creating a database on first query, forks, restores from S3, R2 or Tigris, and the idle cost on Cloudflare. The strip below lists the Postgres version in WASM, storage, pgvector version, ways to connect and the smallest host price. Use figures from the README.
 
-How it works covers opening a database, vector search, backups, forks and recovery. Connect shows HTTP, Drizzle, Kysely and pgwire, and says pgwire is Bun host only. Each task and connection body is also the intro of its section in `guide.html`.
+How it works covers opening a database, vector search, backups, forks and recovery. Connect shows HTTP, Drizzle, Kysely and pgwire, including the WebSocket proxy. Each task and connection body is also the intro of its section in `guide.html`.
+
+## Local quickstart
+
+Keep the dark overview and make the first query the primary action. The two HTML pages must work offline. Running the server requires access to the private repository.
+
+- [x] Put the local commands directly after the hero and specs. Link to them from the hero and navigation.
+- [x] Pair each instruction with its copyable command. Show the expected result and offer curl and psql.
+- [x] Check both commands against the Docker host and verify mobile, keyboard and theme behavior.
 
 ## Hero diagram
 

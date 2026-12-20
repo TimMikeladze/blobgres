@@ -28,7 +28,28 @@ test("the hero shows where each deployment routes requests and stores changes", 
   }
 });
 
-test("the overview shows each way to connect, with pgwire limited to the Bun host", () => {
+test("Run locally leads straight to the Docker command and a first query", () => {
+  const html = render();
+  expect(html).toMatch(/class="primary" href="#examples">.*Run locally<\/a>/);
+  const start = html.slice(html.indexOf('<section id="examples"'), html.indexOf('id="how-it-works"'));
+  expect(start).toContain("private repository");
+  expect(start).not.toContain("<details");
+  expect(start).toContain("<code>docker compose up --build</code>");
+  expect(start).toContain('aria-controls="try-curl" checked');
+  expect(start).toContain('aria-controls="try-psql"');
+  expect(start).toContain('<div id="try-psql" hidden>');
+  const commands = [...start.matchAll(/<pre[^>]*><code>([^<]+)<\/code><\/pre>/g)].map(m => m[1]);
+  expect(commands).toHaveLength(3);
+  expect(commands[1]).toContain("localhost:8080/v1/tenants/acme/query");
+  expect(commands[1]).toContain('{"sql":"select 1 as one"}');
+  expect(commands[2]).toContain('psql "postgres://app:dev-token@127.0.0.1:55432/acme"');
+  expect(commands[2]).toContain("-c 'select 1 as one'");
+  const guide = render("guide");
+  expect(guide).toContain("git clone https://github.com/TimMikeladze/blobgres.git &amp;&amp; cd blobgres");
+  expect(guide).toContain("<code>PORT=8793 docker compose up --build</code>");
+});
+
+test("the overview covers direct pgwire and the WebSocket proxy", () => {
   const html = render();
   for (const id of ["http", "drizzle", "kysely", "pgwire"]) expect(html).toContain(`aria-controls="${id}"`);
   expect(html).toContain('href="#connect"');

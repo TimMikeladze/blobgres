@@ -50,3 +50,9 @@ article section { scroll-margin-top: 20px; }
   .manual-title p { font-size: 15px; }
   .wrap { width: calc(100% - 32px); }
 }
+.commands { min-width: 0; }
+.commands .editor + .editor { margin-top: 12px; }
+.commands details { border: 0; }
+.commands summary { font-size: 14px; }
+.commands details p { margin-bottom: 12px; }
+.commands details .editor { margin-bottom: 0; }
