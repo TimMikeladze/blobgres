@@ -653,8 +653,9 @@ The repo is linked to the `blobgres` Vercel project on the linesofcode team, whi
 your checkout without a push. `vercel.json` holds the build command and output directory.
 
 Run `bun site/build.ts` to refresh the checked-in previews after changing the site or the
-Docker, Cloudflare, curl, Drizzle or fork examples in this README. The pages use Docker’s
-port 8080 for the curl example.
+Cloudflare, curl, Drizzle or fork examples in this README. The pages are written for the
+released project: the quickstart runs the published `ghcr.io/timmikeladze/blobgres` image on
+port 8080 and installs the client with `bun add blobgres`.
 
 ## Costs
 

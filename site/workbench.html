@@ -547,7 +547,7 @@ addEventListener("DOMContentLoaded", () => {
     <a class="local" href="#examples">Quickstart</a>
     <a class="local" href="#how-it-works">Example</a>
     
-    <a href="./guide.html">Docs</a><a class="github" href="https://github.com/TimMikeladze/blobgres" title="Private repository"><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2 0 1.9 1.2 1.9 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.4 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8 0 3.2.9.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1 .9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"/></svg>GitHub<svg viewBox="0 0 24 24" class="icon external" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a><button type="button" id="theme" aria-label="Switch theme"><svg viewBox="0 0 24 24" class="icon sun" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><svg viewBox="0 0 24 24" class="icon moon" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></svg></button>
+    <a href="./guide.html">Docs</a><a class="github" href="https://github.com/TimMikeladze/blobgres"><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2 0 1.9 1.2 1.9 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.4 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8 0 3.2.9.8 1.3 1.9 1.3 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1 .9 2.2v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3"/></svg>GitHub<svg viewBox="0 0 24 24" class="icon external" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a><button type="button" id="theme" aria-label="Switch theme"><svg viewBox="0 0 24 24" class="icon sun" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><svg viewBox="0 0 24 24" class="icon moon" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></svg></button>
   </nav></header>
   <main class="wrap">
     <section class="intro">
@@ -583,28 +583,48 @@ addEventListener("DOMContentLoaded", () => {
     <section id="examples" class="quick frame">
     <div>
       <h2>Quickstart</h2>
-      <p>Run blobgres in Docker with a local bucket, then send it a query.</p>
+      <p>Run blobgres in Docker, then send it a query.</p>
       <a href="./guide.html#local">Setup guide<svg viewBox="0 0 24 24" class="icon arrow" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
       <a href="./guide.html#limits">Current limits<svg viewBox="0 0 24 24" class="icon arrow" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
     </div>
     <div class="recipes">
       <details open>
         <summary>Run locally<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <p>You need access to the private repository. From the project root, use Docker Compose to start the API and a local RustFS bucket. Leave this terminal running.</p>
+        <p>Start the blobgres image in the background. It serves HTTP on port 8080 and pgwire on 55432, and keeps databases in the blobgres-data volume. docker rm -f blobgres stops it.</p>
         <div class="editor">
     <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Shell<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
-    <pre tabindex="0" aria-label="Shell example"><code>docker compose up --build</code></pre>
+    <pre tabindex="0" aria-label="Shell example"><code>docker run -d --name blobgres \
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:55432:5432 \
+  -e BLOBGRES_TOKEN=dev-token \
+  -e BLOBGRES_PGWIRE_PORT=5432 -e BLOBGRES_PGWIRE_SSL=off \
+  -v blobgres-data:/data \
+  ghcr.io/timmikeladze/blobgres</code></pre>
   </div>
       </details>
 <details>
         <summary>Send a query<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <p>In a second terminal, query acme. The first request creates the database. The response should include {"one":1}.</p>
+        <p>Query acme. The first request creates the database. The response includes {"one":1}.</p>
         <div class="editor">
     <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>curl<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
     <pre tabindex="0" aria-label="curl example"><code>curl -X POST localhost:8080/v1/tenants/acme/query \
   -H 'authorization: Bearer dev-token' \
   -H 'content-type: application/json' \
   -d '{"sql":"select 1 as one"}'</code></pre>
+  </div>
+      </details>
+<details>
+        <summary>Add the client<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <p>Install the TypeScript client in your app and point it at the server. It runs on Vercel, Workers, Node, Bun and in browsers.</p>
+        <div class="editor">
+    <div class="bar"><span class="ts">TS</span>app.ts<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
+    <pre tabindex="0" aria-label="app.ts example"><code class="numbered"><span class="line"><span class="comment">// bun add blobgres</span></span>
+<span class="line"></span>
+<span class="line"><span class="keyword">import</span> { createClient } <span class="keyword">from</span> <span class="string">"blobgres/client"</span>;</span>
+<span class="line"></span>
+<span class="line"><span class="keyword">const</span> client = <span class="fn">createClient</span>({</span>
+<span class="line">  url: <span class="string">"http://localhost:8080"</span>,</span>
+<span class="line">  token: <span class="string">"dev-token"</span>,</span>
+<span class="line">});</span></code></pre>
   </div>
       </details>
 <details>
@@ -620,10 +640,11 @@ addEventListener("DOMContentLoaded", () => {
       </details>
 <details>
         <summary>Deploy to Cloudflare<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <p>Needs Workers Paid for its 5-minute CPU limit. The first deploy prints the access token once.</p>
+        <p>Clone the repo and deploy the Worker. It creates the R2 bucket if it is missing. Needs Workers Paid for its 5-minute CPU limit. The first deploy prints the access token once.</p>
         <div class="editor">
     <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Shell<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
-    <pre tabindex="0" aria-label="Shell example"><code>bun install
+    <pre tabindex="0" aria-label="Shell example"><code>git clone https://github.com/TimMikeladze/blobgres.git &amp;&amp; cd blobgres
+bun install
 bun run deploy</code></pre>
   </div>
       </details>

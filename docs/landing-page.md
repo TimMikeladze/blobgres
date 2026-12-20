@@ -13,13 +13,15 @@ The headline names one Postgres database per tenant, stored in object storage. T
 
 How it works covers opening a database, vector search, backups, forks and recovery. Connect shows HTTP, Drizzle, Kysely and pgwire, including the WebSocket proxy. Each task and connection body is also the intro of its section in `guide.html`.
 
-## Local quickstart
+## Quickstart
 
-Keep the dark overview and make the first query the primary action. The two HTML pages must work offline. Running the server requires access to the private repository.
+The page is written for users of the released project: the repo is public, the client is `blobgres` on npm and the Bun host image is `ghcr.io/timmikeladze/blobgres`. No command needs a checkout except the Cloudflare deploy, which clones the repo first. Keep the dark overview and make the first query the primary action. The two HTML pages must work offline.
 
-- [x] Put the local commands directly after the hero and specs. Link to them from the hero and navigation.
-- [x] Pair each instruction with its copyable command. Show the expected result and offer curl and psql.
-- [x] Check both commands against the Docker host and verify mobile, keyboard and theme behavior.
+- [x] Put the commands directly after the hero and specs. Link to them from the hero ("Get started") and navigation.
+- [x] Start with `docker run -d` on the published image, publishing 8080 and 55432 on 127.0.0.1. Show the expected result and offer curl and psql.
+- [x] Next steps: `bun add blobgres` with `createClient`, forking a saved version, deploying to Cloudflare.
+- [x] The guide adds the 8793 port variant and the `S3_*` variables for backing up to a bucket.
+- [x] Check the curl and psql commands against the image built locally under the published tag.
 
 ## Hero diagram
 

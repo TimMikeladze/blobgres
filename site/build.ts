@@ -42,7 +42,24 @@ export const layouts = [...pages, "workbench"] as const;
 type Layout = typeof layouts[number];
 
 const description = "Serverless Postgres on object storage. Postgres 19 compiled to WASM, with its data in S3, R2 or Tigris.";
-const [docker, alternatePort] = snippet("docker compose up --build").split("\n").map(line => line.split("#")[0].trim());
+const image = "ghcr.io/timmikeladze/blobgres";
+const dockerRun = (port = 8080, extra: string[] = []) => [
+  "docker run -d --name blobgres",
+  `-p 127.0.0.1:${port}:8080 -p 127.0.0.1:55432:5432`,
+  "-e BLOBGRES_TOKEN=dev-token",
+  "-e BLOBGRES_PGWIRE_PORT=5432 -e BLOBGRES_PGWIRE_SSL=off",
+  ...extra,
+  "-v blobgres-data:/data",
+  image,
+].join(" \\\n  ");
+const docker = dockerRun();
+const alternatePort = dockerRun(8793);
+const withBucket = dockerRun(8080, [
+  "-e S3_ENDPOINT=https://<account>.r2.cloudflarestorage.com",
+  "-e S3_BUCKET=blobgres -e S3_REGION=auto",
+  "-e S3_ACCESS_KEY_ID=... -e S3_SECRET_ACCESS_KEY=...",
+]);
+const install = "bun add blobgres";
 const request = snippet(`-d '{"sql":"select 1 as one"}'`).split("\n#")[0]
   .replace("localhost:8787", "localhost:8080")
   .replace(" -H 'content-type", " \\\n  -H 'content-type");
@@ -117,10 +134,11 @@ if (versions.length) {
 ] as const;
 
 const recipes = [
-  { id: "local", label: "Run locally", symbol: "terminal", note: "You need access to the private repository. From the project root, use Docker Compose to start the API and a local RustFS bucket. Leave this terminal running.", code: docker, file: "Shell" },
-  { id: "request", label: "Send a query", symbol: "code", note: "In a second terminal, query acme. The first request creates the database. The response should include {\"one\":1}.", code: request, file: "curl" },
+  { id: "local", label: "Run locally", symbol: "terminal", note: "Start the blobgres image in the background. It serves HTTP on port 8080 and pgwire on 55432, and keeps databases in the blobgres-data volume. docker rm -f blobgres stops it.", code: docker, file: "Shell" },
+  { id: "request", label: "Send a query", symbol: "code", note: "Query acme. The first request creates the database. The response includes {\"one\":1}.", code: request, file: "curl" },
+  { id: "install", label: "Add the client", symbol: "file", note: "Install the TypeScript client in your app and point it at the server. It runs on Vercel, Workers, Node, Bun and in browsers.", code: `// ${install}\n\n${connect}`, file: "app.ts" },
   { id: "history", label: "Choose a saved version", symbol: "branch", note: "Fork the current database, or a version from its history. This example needs at least four saved versions.", code: fork, file: "preview.ts" },
-  { id: "deploy", label: "Deploy to Cloudflare", symbol: "cloud", note: "Needs Workers Paid for its 5-minute CPU limit. The first deploy prints the access token once.", code: snippet("bun run deploy"), file: "Shell" },
+  { id: "deploy", label: "Deploy to Cloudflare", symbol: "cloud", note: "Clone the repo and deploy the Worker. It creates the R2 bucket if it is missing. Needs Workers Paid for its 5-minute CPU limit. The first deploy prints the access token once.", code: `git clone ${repo}.git && cd blobgres\n${snippet("bun run deploy")}`, file: "Shell" },
 ] as const;
 
 const kysely = snippet('import { kyselyTenant } from "blobgres/client/kysely";');
@@ -154,7 +172,7 @@ await db.transaction([
   },
   {
     id: "pgwire", symbol: "terminal", label: "pgwire",
-    body: "The Bun host speaks the Postgres wire protocol: on a TLS port on EC2 and Fly.io, on a local port in Docker Compose, and over a WebSocket on Cloudflare, Fargate and MicroVMs, through pgwire-proxy. psql and pg connect with interactive transactions.",
+    body: "The Bun host speaks the Postgres wire protocol: on a TLS port on EC2 and Fly.io, on a local port in Docker, and over a WebSocket on Cloudflare, Fargate and MicroVMs, through pgwire-proxy. psql and pg connect with interactive transactions.",
     file: "pgwire.ts",
     code: `// ${psql}
 
@@ -167,7 +185,7 @@ const font = readFileSync(join(import.meta.dir, "fonts/dm-sans-latin.woff2")).to
 const brand = (home = "#top") => `<a class="brand" href="${home}">${mark}blobgres</a><span class="version">v${pkg.version}</span>`;
 const logo = (path: string) => `<svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${path}</svg>`;
 const theme = `<button type="button" id="theme" aria-label="Switch theme">${glyph("sun")}${glyph("moon")}</button>`;
-const github = `<a class="github" href="${repo}" title="Private repository">${logo(icon.github)}GitHub${glyph("external")}</a>`;
+const github = `<a class="github" href="${repo}">${logo(icon.github)}GitHub${glyph("external")}</a>`;
 const copyButton = (label = "Copy code") => `<button type="button" class="copy-code" aria-label="${label}" title="${label}">${glyph("copy")}${glyph("check")}</button>`;
 
 function highlight(source: string) {
@@ -215,7 +233,7 @@ function topology() {
         <h1>Postgres for every tenant, stored in object storage<span>.</span></h1>
         <p>Name a database in each request. blobgres creates it on the first query and backs it up to S3, R2 or Tigris, so you can fork a copy for testing or restore an earlier version. On Cloudflare, an idle database costs only its storage.</p>
         <code class="call">${highlight(firstCall)}</code>
-        <div class="actions"><a class="primary" href="#examples">${glyph("terminal")}Run locally</a><a class="secondary" href="./guide.html">${glyph("book")}Read docs</a></div>
+        <div class="actions"><a class="primary" href="#examples">${glyph("terminal")}Get started</a><a class="secondary" href="./guide.html">${glyph("book")}Read docs</a></div>
       </div>
       ${overview}
     </section>
@@ -295,8 +313,8 @@ function localStart() {
   return `<section id="examples" class="start frame" aria-labelledby="start-title">
     <div>
       <h2 id="start-title">Run your first query</h2>
-      <p>From the root of the <a href="${repo}">private repository${glyph("external")}</a>, run Docker Compose to start blobgres and a local S3 bucket.</p>
-      <p>Leave the server running. In a second terminal, send a query to create the <code>acme</code> database.</p>
+      <p>Start the server from the published Docker image. Databases are kept in a local volume until you add a bucket.</p>
+      <p>Then send a query. The first one creates the <code>acme</code> database.</p>
       <a class="setup" href="./guide.html#local">Setup guide${glyph("arrow")}</a>
     </div>
     <div class="shell">
@@ -319,11 +337,11 @@ function localStart() {
 
 function moreExamples(layout: "index" | "workbench") {
   const advanced = layout === "index";
-  const items = advanced ? recipes.filter(r => r.id === "history" || r.id === "deploy") : recipes;
+  const items = advanced ? recipes.filter(r => r.id === "install" || r.id === "history" || r.id === "deploy") : recipes;
   return `<section id="${advanced ? "next-steps" : "examples"}" class="quick frame">
     <div>
       ${advanced ? "<h2>Next steps</h2>" : `<h2>Quickstart</h2>
-      <p>Run blobgres in Docker with a local bucket, then send it a query.</p>`}
+      <p>Run blobgres in Docker, then send it a query.</p>`}
       <a href="./guide.html#local">Setup guide${glyph("arrow")}</a>
       <a href="./guide.html#limits">Current limits${glyph("arrow")}</a>
     </div>
@@ -340,7 +358,7 @@ function moreExamples(layout: "index" | "workbench") {
 function guide() {
   const recipe = (id: typeof recipes[number]["id"]) => recipes.find(r => r.id === id)!;
   const contents = [
-    recipe("local"), recipe("request"),
+    recipe("local"), recipe("request"), recipe("install"),
     ...tasks.map(t => ({...t, file: t.id + ".ts", note: t.body})),
     ...connections.map(c => ({...c, note: c.body})),
     recipe("deploy"),
@@ -362,12 +380,16 @@ function guide() {
       </div>
       ${contents.map(({id, label, note, file, code}) => `<section id="${id}">
         <div><h2>${label}</h2><p>${note}</p></div>${id === "local" ? `<div class="commands">
-          ${editor("Clone once", `git clone ${repo}.git && cd blobgres`, "Copy clone command")}
           ${editor("Start the server", code, "Copy Docker command")}
           <details>
             <summary>Port 8080 in use?${glyph("down")}</summary>
-            <p>Start the server on port 8793 instead. Change localhost:8080 to localhost:8793 in the curl command below.</p>
+            <p>Publish the API on port 8793 instead. Change localhost:8080 to localhost:8793 in the commands below.</p>
             ${editor("Alternate port", alternatePort, "Copy alternate Docker command")}
+          </details>
+          <details>
+            <summary>Back up to a bucket${glyph("down")}</summary>
+            <p>Pass the S3_* variables to ship every database to R2, S3 or Tigris. Delete the volume and the next request restores the database from the bucket.</p>
+            ${editor("With a bucket", withBucket, "Copy Docker command with a bucket")}
           </details>
         </div>` : editor(file, code)}
       </section>`).join("\n")}
