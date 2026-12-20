@@ -281,10 +281,9 @@ h1 span { color: var(--accent); }
 .lookup { marker-start: url(#arrow); }
 .backup { stroke-dasharray: 5 4; }
 .deployment[aria-hidden=true] { display: none; }
-.topology figcaption { display: grid; justify-items: center; gap: 12px; margin-top: 6px; }
+.topology figcaption { display: grid; justify-items: center; margin-top: 6px; }
 .deploy { display: flex; align-items: center; gap: 12px; }
 .deploy > span { font-size: 13px; color: var(--muted); white-space: nowrap; }
-.caption { max-width: 46ch; min-height: 3.1em; font-size: 14px; line-height: 1.55; text-align: center; text-wrap: balance; }
 .topology:not(:has(input[value=cloudflare]:checked)) [data-deployment=cloudflare],
 .topology:not(:has(input[value=aws]:checked)) [data-deployment=aws],
 .topology:not(:has(input[value=microvm]:checked)) [data-deployment=microvm],
@@ -310,7 +309,6 @@ h1 span { color: var(--accent); }
   .topology .customer { font-size: 18px; }
   .platforms span { font-size: 12px; padding: 6px 1.8cqw; }
   .deploy { flex-direction: column; gap: 8px; }
-  .caption { font-size: 13px; }
 }
 @container (max-width: 390px) {
   .topology text { font-size: 22px; }
@@ -577,10 +575,9 @@ h1 span { color: var(--accent); }
   <main class="wrap">
     <section class="hero frame">
       <div class="pitch">
-        <h1>Postgres for every tenant, stored in object storage<span>.</span></h1>
-        <p>Name a database in each request. blobgres creates it on the first query and backs it up to S3, R2 or Tigris, so you can fork a copy for testing or restore an earlier version. On Cloudflare, an idle database costs only its storage.</p>
-        <code class="call"><span class="comment">// The first query creates acme.</span>
-<span class="keyword">const</span> db = client.<span class="fn">tenant</span>(<span class="string">"acme"</span>);
+        <h1>Postgres per tenant, on object storage<span>.</span></h1>
+        <p>The first query creates the database. blobgres saves it to S3, R2 or Tigris, so you can fork or restore any version.</p>
+        <code class="call"><span class="keyword">const</span> db = client.<span class="fn">tenant</span>(<span class="string">"acme"</span>);
 <span class="keyword">await</span> db.<span class="fn">query</span>(<span class="string">"select 1"</span>);</code>
         <div class="actions"><a class="primary" href="#examples"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Get started</a><a class="secondary" href="./guide.html"><svg viewBox="0 0 24 24" class="icon book" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14"/></svg>Read docs</a></div>
       </div>
@@ -812,7 +809,6 @@ h1 span { color: var(--accent); }
         <label><input type="radio" name="deployment" value="cloudflare" aria-controls="view-cloudflare" checked><span>Cloudflare</span></label><label><input type="radio" name="deployment" value="aws" aria-controls="view-aws"><span>AWS host</span></label><label><input type="radio" name="deployment" value="microvm" aria-controls="view-microvm"><span>AWS MicroVMs</span></label><label><input type="radio" name="deployment" value="fly" aria-controls="view-fly"><span>Fly.io</span></label>
       </div>
     </div>
-    <p class="caption" data-deployment="cloudflare">A Worker sends each request to that database’s Durable Object. Backups go to R2 or S3 in the background.</p><p class="caption" data-deployment="aws">One Bun host on EC2 or Fargate runs every database. Writes are logged to S3 before the reply.</p><p class="caption" data-deployment="microvm">A router starts one MicroVM per database. Writes are logged to S3 Express. Experimental.</p><p class="caption" data-deployment="fly">One Fly Machine keeps every database on its volume. Writes are logged to Tigris before the reply.</p>
   </figcaption>
 </figure>
     </section>

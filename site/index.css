@@ -46,10 +46,9 @@ h1 span { color: var(--accent); }
 .lookup { marker-start: url(#arrow); }
 .backup { stroke-dasharray: 5 4; }
 .deployment[aria-hidden=true] { display: none; }
-.topology figcaption { display: grid; justify-items: center; gap: 12px; margin-top: 6px; }
+.topology figcaption { display: grid; justify-items: center; margin-top: 6px; }
 .deploy { display: flex; align-items: center; gap: 12px; }
 .deploy > span { font-size: 13px; color: var(--muted); white-space: nowrap; }
-.caption { max-width: 46ch; min-height: 3.1em; font-size: 14px; line-height: 1.55; text-align: center; text-wrap: balance; }
 .topology:not(:has(input[value=cloudflare]:checked)) [data-deployment=cloudflare],
 .topology:not(:has(input[value=aws]:checked)) [data-deployment=aws],
 .topology:not(:has(input[value=microvm]:checked)) [data-deployment=microvm],
@@ -75,7 +74,6 @@ h1 span { color: var(--accent); }
   .topology .customer { font-size: 18px; }
   .platforms span { font-size: 12px; padding: 6px 1.8cqw; }
   .deploy { flex-direction: column; gap: 8px; }
-  .caption { font-size: 13px; }
 }
 @container (max-width: 390px) {
   .topology text { font-size: 22px; }

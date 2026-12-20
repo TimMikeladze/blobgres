@@ -3,25 +3,21 @@ const deployments = [
   {
     id: "cloudflare", name: "Cloudflare", group: "Durable Objects", gateway: "Worker",
     detail: "Postgres + local storage",
-    caption: "A Worker sends each request to that database’s Durable Object. Backups go to R2 or S3 in the background.",
     description: "Your app sends an HTTP request for the acme database. A Cloudflare Worker checks access and routes it to that database’s Durable Object. Each object runs Postgres and saves writes locally before replying. Backups go to R2 or S3 in the background.",
   },
   {
     id: "aws", name: "AWS host", group: "One EC2 instance or Fargate task", gateway: "Bun host",
     detail: "Separate Postgres databases",
-    caption: "One Bun host on EC2 or Fargate runs every database. Writes are logged to S3 before the reply.",
     description: "Your app connects over HTTP to one Bun host on EC2 or Fargate. The host runs each Postgres database separately. It logs writes to S3 before replying and saves snapshots in the background.",
   },
   {
     id: "microvm", name: "AWS MicroVMs", group: "Lambda MicroVMs", gateway: "Router",
     detail: "Postgres per VM",
-    caption: "A router starts one MicroVM per database. Writes are logged to S3 Express. Experimental.",
     description: "A router looks up the acme database’s host in the S3 registry and starts a Lambda MicroVM if needed. Each database runs in its own VM. It logs writes to S3 Express before replying and saves snapshots to S3 in the background.",
   },
   {
     id: "fly", name: "Fly.io", group: "One Fly Machine + volume", gateway: "Bun host",
     detail: "Separate Postgres databases",
-    caption: "One Fly Machine keeps every database on its volume. Writes are logged to Tigris before the reply.",
     description: "Your app connects over HTTP to one Fly Machine. Its Bun host keeps each Postgres database separately on the volume. It logs writes to Tigris before replying and saves snapshots there in the background.",
   },
 ] as const;
@@ -167,6 +163,5 @@ export const overview = `<figure class="topology">
         ${deployments.map(({id, name}, i) => `<label><input type="radio" name="deployment" value="${id}" aria-controls="view-${id}"${i === 0 ? " checked" : ""}><span>${name}</span></label>`).join("")}
       </div>
     </div>
-    ${deployments.map(({id, caption}) => `<p class="caption" data-deployment="${id}">${caption}</p>`).join("")}
   </figcaption>
 </figure>`;

@@ -72,8 +72,7 @@ const client = createClient({
   token: "dev-token",
 });`;
 
-const firstCall = `// The first query creates acme.
-const db = client.tenant("acme");
+const firstCall = `const db = client.tenant("acme");
 await db.query("select 1");`;
 
 const tasks = [
@@ -230,8 +229,8 @@ function topology() {
   <main class="wrap">
     <section class="hero frame">
       <div class="pitch">
-        <h1>Postgres for every tenant, stored in object storage<span>.</span></h1>
-        <p>Name a database in each request. blobgres creates it on the first query and backs it up to S3, R2 or Tigris, so you can fork a copy for testing or restore an earlier version. On Cloudflare, an idle database costs only its storage.</p>
+        <h1>Postgres per tenant, on object storage<span>.</span></h1>
+        <p>The first query creates the database. blobgres saves it to S3, R2 or Tigris, so you can fork or restore any version.</p>
         <code class="call">${highlight(firstCall)}</code>
         <div class="actions"><a class="primary" href="#examples">${glyph("terminal")}Get started</a><a class="secondary" href="./guide.html">${glyph("book")}Read docs</a></div>
       </div>

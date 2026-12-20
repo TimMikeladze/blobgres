@@ -19,7 +19,6 @@ test("the hero shows where each deployment routes requests and stores changes", 
   ]) {
     const diagram = diagrams.find(s => s.startsWith(id + '"'))!;
     expect(html).toContain(`aria-controls="view-${id}"`);
-    expect(html).toMatch(new RegExp(`<p class="caption" data-deployment="${id}">[^<]+</p>`));
     expect(diagram).toMatch(/role="img" aria-label="[^"]+"/);
     expect(diagram).toContain(`aria-hidden="${id !== "cloudflare"}"`);
     expect(diagram.includes('class="host"')).toBe(id === "aws" || id === "fly");
@@ -31,7 +30,7 @@ test("the hero shows where each deployment routes requests and stores changes", 
 
 test("the hero shows the call that creates a database", () => {
   const pitch = render().split('<div class="pitch">')[1].split("</div>")[0];
-  expect(pitch).toContain("<h1>Postgres for every tenant, stored in object storage");
+  expect(pitch).toContain("<h1>Postgres per tenant, on object storage");
   const call = pitch.split('<code class="call">')[1].split("</code>")[0];
   expect(call).toContain('client.<span class="fn">tenant</span>(<span class="string">"acme"</span>)');
   expect(call).toContain('db.<span class="fn">query</span>(');
