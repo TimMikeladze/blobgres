@@ -90,8 +90,8 @@ function renderList() {
     </button>`).join("") || (databases.length ? "<p>No matches. Try another name or type.</p>" : "");
 }
 
-function databaseLink(name) {
-  return databases.some(db => db.name === name)
+function databaseLink(name, id) {
+  return databases.some(db => db.name === name && (!id || db.id === id))
     ? `<button class="link" data-name="${escape(name)}">${escape(name)}</button>`
     : escape(name);
 }
@@ -101,10 +101,11 @@ function metrics(title, entries) {
     `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl>`;
 }
 
-function renderDetails(db, status, history, policy, error) {
+function renderDetails(db, status, history, policy, error, verification) {
   const versions = history?.versions.slice().sort((a, b) => b.hi - a.hi);
   const children = databases.filter(row => row.parentId ? row.parentId === db.id : row.parent === db.name);
-  const copies = new Set([...children.map(row => row.name), ...(history?.forks || [])]);
+  const snapshots = children.filter(c => c.kind === "snapshot" && c.state === "ready");
+  const copies = new Set([...children.filter(c => !snapshots.includes(c)).map(c => c.name), ...(history?.forks || [])]);
   const ready = db.state === "ready";
   const stored = status ? status.storedBytes : db.storedBytes;
   const size = status?.databaseBytes ?? db.databaseBytes;
@@ -112,7 +113,7 @@ function renderDetails(db, status, history, policy, error) {
     <div class="row title"><h2>${escape(db.name)}</h2>
       <span class="row"><span class="dot ${db.state}"></span>${capitalize(db.state)}</span>
     </div>
-    <p>${capitalize(db.kind)}${db.parent ? " from " + databaseLink(db.parent) : ""}
+    <p>${capitalize(db.kind)}${db.parent ? " from " + databaseLink(db.parent, db.parentId) : ""}
       ${db.version == null ? "" : " at v" + db.version} · Created ${date(db.createdAt)}
       ${db.expiresAt ? " · Expires " + date(db.expiresAt) : ""}</p>
     ${db.error || status?.fenced ? `<p role="alert">${escape(db.error || status.fenced)}</p>` : ""}
@@ -131,13 +132,27 @@ function renderDetails(db, status, history, policy, error) {
       ["Average", db.avgMs == null ? "No data" : number(db.avgMs) + " ms"],
       ["Last query", db.lastQueryAt ? date(db.lastQueryAt) : "Never"],
     ])}
-    ${copies.size ? `<h3>Copies</h3><div class="row copies">${Array.from(copies, databaseLink).join("")}</div>` : ""}
-    <h3>Backups and recovery</h3>
+    ${copies.size ? `<h3>Copies</h3><div class="row copies">${Array.from(copies, name => databaseLink(name)).join("")}</div>` : ""}
+    <div class="row recovery"><h3>Backups and recovery</h3>
+      ${ready && versions?.length ? '<button class="end" data-action="time">Restore by time</button>' : ""}
+    </div>
     ${status?.replication?.lastError ? `<p role="alert">Backup failed. ${escape(status.replication.lastError)}</p>` : ""}
     ${status?.replication?.pending ? "<p>Local changes are waiting for backup.</p>" : ""}
     ${versions?.length ? `<p>Latest version v${versions[0].hi} · ${date(versions[0].at)}. Oldest version v${versions.at(-1).hi} · ${date(versions.at(-1).at)}.</p>` : ""}
     ${policy ? `<p>Automatic snapshots every ${number(policy.intervalSeconds)} seconds, retained for ${number(policy.retainSeconds)} seconds. Next run ${date(policy.due)}.</p>` : ""}
     <p>${db.verifiedAt ? "Last verified " + date(db.verifiedAt) : "No verification recorded."}</p>
+    ${verification ? metrics("Verification results", [
+      ["Version", "v" + verification.version], ["Tables scanned", number(verification.tables)],
+      ["Rows scanned", BigInt(verification.rows).toLocaleString()],
+      ["Objects checked", verification.objects == null ? "External store" : number(verification.objects)],
+    ]) : ""}
+    ${verification?.legacyPacks ? `<p>${number(verification.legacyPacks)} older packs have no body checksum.</p>` : ""}
+    ${snapshots.length ? `<h3>Saved snapshots</h3>
+      ${snapshots.map(s => `<div class="row saved"><div>${databaseLink(s.name)}
+        <small>${date(s.createdAt)}${s.expiresAt ? " · Expires " + date(s.expiresAt) : ""}</small></div>
+        ${ready ? `<button class="end" data-action="saved" data-id="${escape(s.id)}">Restore snapshot</button>` : ""}
+      </div>`).join("")}` : ""}
+    ${versions?.length ? "<h3>Version history</h3>" : ""}
     ${!versions ? `<p>${error || !ready ? "History unavailable." : "Loading version history…"}</p>` :
       !versions.length ? "<p>No restore points recorded yet.</p>" : `
       <div class="versions"><table>
@@ -173,10 +188,11 @@ async function inspect(name, moveFocus = false) {
   }
   if (db.state !== "ready") return;
   try {
-    const { database, status, history, policy } = await request(endpoint(name), undefined, signal);
+    const { database, status, history, policy, verification } = await request(endpoint(name), undefined, signal);
     if (!signal.aborted) {
       Object.assign(db, database);
-      renderDetails(db, status, history, policy);
+      renderList();
+      renderDetails(db, status, history, policy, null, verification);
     }
   } catch (e) {
     if (!signal.aborted) renderDetails(db, null, null, null, e.message);
@@ -214,11 +230,17 @@ async function refresh(name = selected) {
   }
 }
 
-function edit(action, version) {
+function edit(action, version, snapshotId) {
   notify();
-  operation = { action, version, source: selected };
+  const source = databases.find(d => d.name === selected);
+  const saved = databases.find(d => d.id === snapshotId);
+  const byTime = action === "time";
+  if (byTime || saved) action = "restore";
+  operation = { action, version, snapshotId, byTime, source: selected, sourceId: source?.id };
   fields.ttl.options[0].disabled = false;
   editor.reset();
+  $("#when").hidden = fields.time.disabled = !byTime;
+  fields.time.required = byTime;
   editor.hidden = false;
   $("#editor [role=alert]").textContent = "";
   $("#title").textContent = {
@@ -228,11 +250,13 @@ function edit(action, version) {
     create: "",
     fork: "Copy the latest version of " + selected + ". Templates are read-only.",
     snapshot: "Save a read-only copy of " + selected + ".",
-    restore: "Copy v" + version + " of " + selected + ". The original stays unchanged.",
+    restore: byTime ? "Use the latest available backup of " + selected + " at or before the chosen time."
+      : saved ? "Copy the saved snapshot " + saved.name + " into a new database."
+      : "Copy v" + version + " of " + selected + ". The original stays unchanged.",
   }[action];
   $("#save").textContent = action === "create" ? "Create" : action === "snapshot" ? "Save snapshot" : capitalize(action);
   const kinds = action === "create" ? ["database"] : action === "snapshot" ? ["snapshot"] :
-    ["branch", "workspace", "preview", "template"];
+    ["branch", "workspace", ...(source?.kind === "template" ? ["preview"] : []), "template"];
   fields.kind.replaceChildren(...kinds.map(kind => new Option(capitalize(kind), kind)));
   $("#kinds").hidden = action !== "fork";
   $("#lease").hidden = action === "restore";
@@ -255,9 +279,11 @@ async function submit(url, body, name, verify = false) {
   $("#editor [role=alert]").textContent = "";
   notify((verify ? "Verifying " : "Creating ") + name + "…");
   try {
-    await request(url, body);
+    const result = await request(url, body);
     editor.hidden = true;
-    notify((verify ? "Verified " : "Created ") + name + ".");
+    notify(result.point
+      ? "Restored " + name + " from " + result.point.source + " v" + result.point.version + " · " + date(result.point.at)
+      : (verify ? "Verified " : "Created ") + name + ".");
     $("#search").value = $("#filter").value = "";
     await refresh(name);
   } catch (e) {
@@ -270,11 +296,14 @@ async function submit(url, body, name, verify = false) {
 
 editor.onsubmit = event => {
   event.preventDefault();
-  const { action, version, source } = operation;
+  const { action, version, source, sourceId, snapshotId, byTime } = operation;
   const name = fields.name.value;
-  if (action === "restore") return submit(endpoint(source) + "/restore", { name, at: version }, name);
+  if (action === "restore") {
+    const at = byTime ? new Date(fields.time.value).toISOString() : snapshotId ? undefined : version;
+    return submit(endpoint(source) + "/restore", { name, sourceId, at, snapshotId }, name);
+  }
   const body = { name, kind: fields.kind.value };
-  if (action !== "create") body.from = source;
+  if (action !== "create") Object.assign(body, { from: source, sourceId });
   if (fields.ttl.value) body.ttlSeconds = Number(fields.ttl.value);
   submit(base, body, name);
 };
@@ -296,7 +325,7 @@ $("#dashboard").onclick = event => {
     if (name) inspect(name, true);
     else if (action === "verify") submit(endpoint(selected) + "/verify", {}, selected, true);
     else refresh();
-  } else if (action) edit(action, Number(version));
+  } else if (action) edit(action, Number(version), button.dataset.id);
 };
 $("#logout").onclick = signOut;
 login.onsubmit = event => {

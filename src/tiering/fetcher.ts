@@ -1,5 +1,5 @@
 import { CHUNK_SIZE, type DOStorageFS, type RemoteLoc } from "../fs/do-storage-fs";
-import type { BlobStore } from "../replication/blobstore";
+import { finishReads, type BlobStore } from "../replication/blobstore";
 
 export interface FetcherOptions {
   /** Parallel range requests. Default 6. */
@@ -166,7 +166,7 @@ export class Fetcher {
         );
       }
     };
-    await Promise.all(Array.from({ length: Math.min(this.o.concurrency, ranges.length) }, worker));
+    await finishReads(Array.from({ length: Math.min(this.o.concurrency, ranges.length) }, worker));
     this.stats.chunks += installed;
     this.stats.ms += Date.now() - t0;
     return installed;

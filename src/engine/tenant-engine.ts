@@ -6,7 +6,7 @@ import { DOStorageFS, type JournalRecord } from "../fs/do-storage-fs";
 import { createZstdCodec, type ChunkCodec } from "../fs/codec";
 import type { SyncStorage } from "../fs/storage";
 import { Fetcher } from "../tiering/fetcher";
-import { Journal, type JournalMode } from "../journal/journal";
+import { Journal, UnknownCommit, type JournalMode } from "../journal/journal";
 import { Replicator, FencedError, ForkError, forkDatabase, livePins, readHistory, type Head } from "../replication/replicator";
 import type { BlobStore } from "../replication/blobstore";
 import { DRIVER_PARSERS, TOUCHES_EXTENSIONS, hasArrayParam, vectorSerializers, type Serializers } from "../server/parsers";
@@ -205,11 +205,11 @@ export const prefixFor = (env: EngineEnv, tenant: string) => `${(env.BLOBGRES_PR
 const errorOf = (e: any) => ({
   message: String(e?.message ?? e),
   // Only Postgres SQLSTATE codes (5 characters); other errors carry numeric or library codes.
-  code: typeof e?.code === "string" && /^[0-9A-Z]{5}$/.test(e.code) ? (e.code as string) : undefined,
+  code: e instanceof UnknownCommit ? "OUTCOME_UNKNOWN" : typeof e?.code === "string" && /^[0-9A-Z]{5}$/.test(e.code) ? (e.code as string) : undefined,
   detail: e?.detail as string | undefined,
   hint: e?.hint as string | undefined,
   position: e?.position as string | undefined,
-  fenced: e instanceof FencedError || e?.name === "FencedError" || undefined,
+  fenced: !(e instanceof UnknownCommit) && (e instanceof FencedError || e?.name === "FencedError") || undefined,
   conflict: e instanceof SessionBusy || e instanceof KeyConflict || ((e instanceof ForkError || e?.name === "ForkError") && e.status !== 400) || undefined,
   invalid: e instanceof InvalidSqlRequest || ((e instanceof ForkError || e?.name === "ForkError") && e.status === 400) || undefined,
 });
@@ -292,6 +292,8 @@ export class TenantEngine {
       if (bound && bound !== tenant) throw new Error(`this object holds tenant "${bound}", not "${tenant}"`);
       if (!bound) fs.putMeta("tenant", tenant);
       const store = this.host.store;
+      const interrupted = !!fs.getMeta("restore_pending");
+      if (interrupted && !store) throw new Error("restore interrupted: reconnect the object store");
       const mode = this.env.BLOBGRES_JOURNAL as JournalMode | undefined;
       if (mode && !store) throw new Error("BLOBGRES_JOURNAL needs object storage");
       if (store) {
@@ -310,7 +312,7 @@ export class TenantEngine {
         this.tier = new Fetcher(fs, store);
         if (this.journal) {
           await this.recoverWithJournal(fs, tenant);
-        } else if (fs.isEmpty() && (await this.rep.remoteExists())) {
+        } else if (interrupted || (fs.isEmpty() && await this.rep.remoteExists())) {
           // An empty object must know whether the bucket holds this tenant; if the bucket is
           // unreachable we fail rather than create a fresh database that would diverge.
           await this.restoreFromRemote(fs, tenant);
@@ -452,7 +454,8 @@ export class TenantEngine {
   private async restoreFromRemote(fs: DOStorageFS, tenant: string) {
     // Lazy only applies to indexed chains (written with tiering on); others restore eagerly.
     const lazy = this.tiering !== false && (this.env.BLOBGRES_LAZY_RESTORE ?? "on") !== "off";
-    await this.rep!.restore({ lazy, claimed: !!this.journal });
+    if (!await this.rep!.restore({ lazy, claimed: !!this.journal }))
+      throw new Error("restore interrupted: missing remote base");
     if (lazy && this.tier) await this.tier.fetchAll({ filter: (f) => !f.evictable });
     fs.putMeta("tenant", tenant);
     fs.putMeta("pg_ready", 1);
@@ -1231,19 +1234,29 @@ export class TenantEngine {
       await this.ensureStorage(tenant);
       if (!this.rep) throw new Error("replication is not configured");
       await this.closePg().catch(() => {});
-      if (this.journal) {
-        // Rebuild from snapshot + journal, and take the journal over again.
-        this.jBacklog = [];
-        this.fs!.wipe();
-        this.fs!.putMeta("tenant", tenant);
-        await this.recoverWithJournal(this.fs!, tenant);
-      } else {
-        if (!(await this.rep.remoteExists())) throw new Error("nothing to restore: no HEAD in object storage");
-        await this.restoreFromRemote(this.fs!, tenant);
+      if (!this.journal && !(await this.rep.remoteExists())) throw new Error("nothing to restore: no HEAD in object storage");
+      try {
+        if (this.journal) {
+          this.jBacklog = [];
+          this.fs!.wipe();
+          this.fs!.putMeta("tenant", tenant);
+          await this.recoverWithJournal(this.fs!, tenant);
+        } else {
+          await this.restoreFromRemote(this.fs!, tenant);
+          await this.rep.open();
+        }
+        this.fencedReason = null;
+        return this.rep.status();
+      } catch (e) {
+        // A partial image must never be treated as a new tenant. Reopen from
+        // persistent state on the next call, including after a process restart.
+        this.storageReady = undefined;
+        this.fs = undefined;
+        this.rep = null;
+        this.tier = null;
+        this.journal = null;
+        throw e;
       }
-      this.fencedReason = null;
-      if (!this.journal) await this.rep.open();
-      return this.rep.status();
     }, true);
   }
 }

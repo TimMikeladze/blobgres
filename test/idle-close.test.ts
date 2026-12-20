@@ -84,3 +84,20 @@ test("opening a dirty local database resumes snapshot shipping without another w
     finally { await fresh.shutdown(); }
   } finally { await reopened.shutdown(); }
 }, 30000);
+
+test("an interrupted reset cannot boot an empty replacement or publish over the backup", async () => {
+  const store = new MemoryStore();
+  const h = host({ BLOBGRES_DATA_DIR: mkdtempSync(join(tmpdir(), "reset-")) }, store);
+  const db = h.api("a");
+  try {
+    await ok(db.exec("a", "create table t(id int); insert into t values(1)"));
+    await ok(db.replicate("a"));
+    store.hook = (op, key) => {
+      if (op === "get" && key.endsWith(".idx")) throw new Error("index temporarily unavailable");
+    };
+    expect(await db.resetFromRemote("a")).toMatchObject({ ok: false });
+    expect(await db.query("a", "select 1")).toMatchObject({ ok: false });
+    store.hook = undefined;
+    expect(await count(h, "a")).toBe(1);
+  } finally { await h.shutdown(); }
+}, 30000);

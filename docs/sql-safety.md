@@ -12,7 +12,7 @@ Postgres commits the SHA-256 digest and complete JSON result in `blobgres_intern
 
 ## Lost responses
 
-A POST with an interrupted response can return `OUTCOME_UNKNOWN` even after a successful commit. Repeat a keyed batch with its original key. For other writes, check what committed before sending them again. The router can try a different host on connection refusal, tenant misrouting or a fenced owner. A gateway error, timeout or dropped reply ends a POST without a second attempt.
+A POST with an interrupted response can return `OUTCOME_UNKNOWN` even after a successful commit. Repeat a keyed batch with its original key. For other writes, check what committed before sending them again. The router can try a different host on connection refusal, tenant misrouting or a fenced owner. A gateway error, timeout or dropped reply ends a POST without a second attempt. If another writer takes over while a journal publication reply is missing, the caller can receive `OUTCOME_UNKNOWN` even when the new writer recovered the write. Use the original idempotency key to reconcile it.
 
 ## Transaction boundaries
 

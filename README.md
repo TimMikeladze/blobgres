@@ -24,7 +24,7 @@ bun run manage
 
 Open [the console](http://127.0.0.1:8799) with that token. The embedded Bun host keeps its databases, catalog and snapshots together in `.data/manage`. This setup survives restarts on the same disk. For an independent backup location, connect the service to a host with remote object storage.
 
-The [management guide](docs/management.md) covers the CLI, grants, automatic snapshots, recovery, PR previews and migration batches. See the [release checklist](docs/release.md) and [verification instructions](docs/ci.md).
+The [management guide](docs/management.md) covers the CLI, grants, automatic snapshots, recovery, PR previews and migration batches. Use `bun run blobgres points NAME` to list versions and saved snapshots. See the [release checklist](docs/release.md) and [verification instructions](docs/ci.md).
 
 **Upgrading a journaled host?** [Stop older writers first](docs/recovery.md#upgrade-journal-hosts). They cannot read the new commit marker.
 
@@ -418,7 +418,7 @@ Two kinds of token:
 | `POST /v1/tenants/:t/exec` | `{ sql }` (multi-statement) | `QueryResult[]` |
 | `POST /v1/tenants/:t/transaction` | `{ statements: [{ sql, params? }], rowMode?, idempotencyKey? }` | `QueryResult[]` |
 | `GET /v1/tenants/:t/status` | | sizes, heap, cache stats, replication state |
-| `POST /v1/tenants/:t/replicate` | `{ base?, detach? }` | ship now; `base` takes a new base snapshot, `detach` also copies data still owned by the parent (forks) |
+| `POST /v1/tenants/:t/replicate` | `{ base?, detach? }` (booleans) | ship now; `base` takes a new base snapshot, `detach` also copies data still owned by the parent (forks) |
 | `POST /v1/tenants/:t/evict` | `{ bytes? }` | drop cold data locally now (default: all that is eligible); the server also does this on its own |
 | `POST /v1/tenants/:t/gc` | `{ minAgeMs? }` | delete unreferenced objects |
 | `POST /v1/tenants/:t/reset-from-remote` | | discard local state, restore from bucket |

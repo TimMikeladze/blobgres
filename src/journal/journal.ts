@@ -115,6 +115,27 @@ export function decodeRecord(b: Uint8Array): JournalRecord {
 
 const pad = (n: number) => n.toString().padStart(12, "0");
 
+// The writer must stop, but a client must not automatically resend its last write.
+export class UnknownCommit extends FencedError {}
+
+function generations(bytes: Uint8Array): Generation[] {
+  let rows;
+  try { rows = JSON.parse(new TextDecoder().decode(bytes)); }
+  catch { throw new Error("journal: invalid COMMIT"); }
+  if (!Array.isArray(rows) || !rows.length) throw new Error("journal: invalid COMMIT");
+  const ids = new Set<string>();
+  let previous = -1;
+  for (const row of rows) {
+    if (!row || typeof row.id !== "string" || ids.has(row.id) || row.id.includes("/") ||
+        !Number.isSafeInteger(row.first) || row.first < 0 || !Number.isSafeInteger(row.seg) ||
+        row.seg < row.first || !Number.isSafeInteger(row.size) || row.size <= 0 ||
+        (previous >= 0 && row.first !== previous + 1)) throw new Error("journal: invalid COMMIT");
+    ids.add(row.id);
+    previous = row.seg;
+  }
+  return rows;
+}
+
 export class Journal {
   readonly store: BlobStore;
   readonly o: Required<Omit<JournalOptions, "log">> & Pick<JournalOptions, "log">;
@@ -148,11 +169,22 @@ export class Journal {
 
   // First upgrade only. All old binaries must be stopped before changing protocols.
   private async legacy(): Promise<Generation[]> {
-    const nums = (await this.store.list(`${this.o.prefix}/j/`))
+    const files = await this.store.list(`${this.o.prefix}/j/`);
+    const nums = files
       .flatMap(({ key }) => {
         const n = /^([0-9]+)\.log$/.exec(key.slice(this.o.prefix.length + 3));
         return n ? [Number(n[1])] : [];
       }).sort((a, b) => a - b);
+    // A first open can die after staging its seal. Only that single, empty
+    // generation is safe to ignore. Never interpret published v2 data as v1.
+    for (const { key } of files) {
+      const match = /^([^/]+)\/(\d+)\.log$/.exec(key.slice(this.o.prefix.length + 3));
+      if (!match) continue;
+      const object = await this.store.get(key);
+      if (Number(match[2]) !== (nums.at(-1) ?? -1) + 1 || !object) throw new Error("journal: missing COMMIT");
+      const staged = [...frames(object.body)];
+      if (staged.length !== 1 || staged[0].type !== T_SEAL) throw new Error("journal: missing COMMIT");
+    }
     if (!nums.length) return [];
     const seg = nums[nums.length - 1];
     const obj = await this.store.get(this.key("", seg));
@@ -160,9 +192,9 @@ export class Journal {
     return [{ id: "", first: nums[0], seg, size: obj.body.length }];
   }
 
-  private async publish(generations: Generation[], expected: string | null) {
+  private async publish(next: Generation[], expected: string | null, appending = false) {
     if (expected === "") throw new Error("journal: missing COMMIT etag");
-    const body = JSON.stringify(generations);
+    const body = JSON.stringify(next);
     let failed: unknown;
     let etag = await this.store.put(this.marker, new TextEncoder().encode(body),
       expected === null ? { ifNoneMatch: "*" } : { ifMatch: expected }).catch((e) => {
@@ -173,6 +205,16 @@ export class Journal {
       // A retried PUT may report a conflict after the first response was lost.
       const current = await this.store.get(this.marker);
       if (!current || new TextDecoder().decode(current.body) !== body) {
+        if (appending) {
+          const target = next[next.length - 1];
+          const ours = current && generations(current.body).find(g => g.id === target.id);
+          // The CAS may have succeeded before the connection broke and a new
+          // writer sealed or trimmed our generation. A plain fence would replay SQL.
+          if (!ours || ours.seg > target.seg || (ours.seg === target.seg && ours.size >= target.size)) {
+            this.fenced = "journal ownership changed during publication";
+            throw new UnknownCommit(this.fenced + ". Check the result before retrying.");
+          }
+        }
         if (failed) throw failed;
         return false;
       }
@@ -180,8 +222,8 @@ export class Journal {
       etag = current.etag;
     }
     this.etag = etag;
-    this.generations = generations;
-    const last = generations[generations.length - 1];
+    this.generations = next;
+    const last = next[next.length - 1];
     this.seg = last.seg;
     this.size = last.size;
     return true;
@@ -193,8 +235,18 @@ export class Journal {
     this.trimmed = 0;
     for (let attempt = 0; attempt < 20; attempt++) {
       const marker = await this.store.get(this.marker);
-      const prev: Generation[] = marker ? JSON.parse(new TextDecoder().decode(marker.body)) : await this.legacy();
+      let prev: Generation[];
+      if (marker) prev = generations(marker.body);
+      else {
+        try { prev = await this.legacy(); }
+        catch (e) {
+          if (await this.store.get(this.marker)) continue; // another host initialized during listing
+          throw e;
+        }
+      }
       const end = prev[prev.length - 1] ?? { seg: -1, size: 0 };
+      if (!sealOnly && (from > Math.max(0, end.seg) || (apply && prev.length && from < prev[0].first)))
+        throw new Error("journal: missing replay boundary " + from);
       const id = crypto.randomUUID();
       const seg = end.seg + 1;
       const seal = frame(T_SEAL, new TextEncoder().encode(JSON.stringify({ writer: this.o.writerId, id })));
@@ -288,7 +340,7 @@ export class Journal {
       : (await this.store.put(key, f, { ifNoneMatch: "*" })) !== null;
     if (!staged && !await this.landed(key, offset, f)) return false;
     const prev = this.generations.slice(0, -1).filter((g) => g.seg >= this.trimmed);
-    if (!await this.publish([...prev, { ...current, seg, size: offset + f.length }], this.etag)) return false;
+    if (!await this.publish([...prev, { ...current, seg, size: offset + f.length }], this.etag, true)) return false;
     this.count = roll ? 1 : this.count + 1;
     return true;
   }

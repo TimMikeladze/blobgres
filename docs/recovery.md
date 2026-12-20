@@ -28,6 +28,14 @@ After a Bun host restarts, reopening storage for a tenant resumes pending snapsh
 
 Background replication captures the replay segment before freezing the files. After publishing HEAD it can delete earlier segments. Never apply a bucket expiry rule to the journal or its commit marker. If the previous version already removed required segments or snapshot objects, upgrading cannot recreate those bytes.
 
+## Interrupted recovery
+
+If a reset fails after clearing local tables, the next open retries from the bucket. A missing base or index keeps the database unavailable until storage recovers. Preserve the original files and check the bucket before making changes.
+
+If a journal has generation data but no `j/COMMIT`, stop writers and preserve the bucket. The host refuses to guess which staged bytes committed. A first open interrupted after writing only its initial seal can retry. Invalid generation offsets and gaps also stop recovery. Restore a consistent backup of the journal and snapshot together. Missing objects cannot be recreated from an empty database.
+
+Garbage collection checks the writer's HEAD before listing and again before deleting. A takeover cancels that collection. Run it again on the current owner after checking its status.
+
 ## Check recovery locally
 
 ```sh

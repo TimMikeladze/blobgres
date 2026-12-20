@@ -133,3 +133,10 @@ td button.link { font: inherit; min-height: 28px; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none; }
 }
+.recovery { margin: 32px 0 12px; flex-wrap: wrap; }
+.recovery h3 { margin: 0; }
+.saved { padding: 12px 0; border-bottom: 1px solid var(--rule); gap: 12px; }
+.saved small { display: block; color: var(--muted); margin-top: 3px; }
+.saved button.end { flex-shrink: 0; }
+.saved button.link { max-width: 100%; text-align: left; }
+#when { min-width: 0; }

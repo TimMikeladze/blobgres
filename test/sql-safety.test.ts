@@ -73,3 +73,20 @@ test("lost POST replies are ambiguous, keyed batches replay after journal takeov
     await Promise.allSettled([first.shutdown(), second.shutdown()]);
   }
 }, 60_000);
+
+test("bad request bodies cannot silently trigger maintenance or start Postgres", async () => {
+  const h = host();
+  try {
+    for (const [path, body] of [
+      ["%xx/query", "{}"], ["a/reset-from-remote", "{"], ["a/replicate", '{"detach":"false"}'],
+      ["a/gc", '{"minAgeMs":-1}'], ["a/query", '{"params":{},"sql":"select 1"}'],
+      ["a/query", '{"rowMode":"bad","sql":"select 1"}'], ["a/transaction", "null"],
+    ]) {
+      const res = await h.fetch(new Request("http://local.test/v1/tenants/" + path, {
+        method: "POST", headers: { authorization: "Bearer test" }, body,
+      }));
+      expect(res.status, path).toBe(400);
+    }
+    expect((await db(h).status()).booted).toBe(false);
+  } finally { await h.shutdown(); }
+});

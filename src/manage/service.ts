@@ -25,6 +25,20 @@ const stamp = () => new Date().toISOString();
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 type Body = Record<string, any>;
 
+function restoreTime(at: unknown) {
+  if (at === "yesterday") return Date.now() - 86400000;
+  const iso = /^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+  const match = typeof at === "string" && iso.exec(at);
+  const time = match ? Date.parse(match[0]) : NaN;
+  if (!match || !Number.isFinite(time) || new Date(match[1]).toISOString().slice(0, 10) !== match[1] || time > Date.now())
+    throw new Problem(400, "Expected a retained version, UTC date or past ISO timestamp with a time zone");
+  return time;
+}
+
+function displayed(d: Entry): Entry {
+  return d.state === "ready" && expired(d) ? { ...d, state: "expired" } : d;
+}
+
 export class Management {
   readonly catalog: Catalog;
   readonly limits;
@@ -114,11 +128,14 @@ export class Management {
     const { db } = this.catalog;
     let d = db.query<Entry, [string]>("SELECT * FROM databases WHERE requestId=?").get(requestId);
     if (d && d.spec !== spec) throw new Problem(409, "Request ID already used for a different operation");
+    if (d && body.sourceId !== undefined && d.parentId !== body.sourceId) throw new Problem(409, "Source identity changed");
     if (d?.state === "ready" && !expired(d)) return d;
     if (d && (expired(d) || !["creating", "error"].includes(d.state))) throw new Problem(410, "Lease expired");
     if (this.creating.has(name)) throw new Problem(409, "Creation in progress");
     if (db.query("SELECT 1 FROM retired WHERE requestId=?").get(requestId)) throw new Problem(410, "Database has been retired");
     const parent = from ? this.catalog.get(from) : null;
+    if (kind === "preview" && parent?.kind !== "template") throw new Problem(409, "Previews require a template");
+    if (body.sourceId !== undefined && parent?.id !== body.sourceId) throw new Problem(409, "Source identity changed");
     if (d && d.parentId !== (parent?.id ?? null)) throw new Problem(409, "Source identity changed");
     if (!d) {
       if (this.catalog.find(name)) throw new Problem(409, "Database name already in use");
@@ -142,6 +159,7 @@ export class Management {
         else await target.replicate();
         await this.refresh(d!);
       });
+      if (expired(d)) throw new Problem(410, "Lease expired during creation");
       db.query("UPDATE databases SET state='ready',createdAt=?,error=NULL WHERE id=?").run(stamp(), id);
       this.catalog.event(id, "created", name);
       return this.catalog.get(name, false);
@@ -197,28 +215,37 @@ export class Management {
     } finally { this.sweeping = false; }
   }
 
+  private snapshots(d: Entry) {
+    return this.catalog.list()
+      .filter(s => s.parentId === d.id && s.kind === "snapshot" && s.state === "ready" && !expired(s))
+      .map(({ id, name, version, createdAt, expiresAt }) => ({ id, name, version, createdAt, expiresAt }));
+  }
+
   private async restore(d: Entry, body: Body) {
+    if (body.sourceId !== undefined && body.sourceId !== d.id) throw new Problem(409, "Source identity changed");
     const at = body.at;
     const requestId = body.requestId ?? crypto.randomUUID();
     const name = validName(body.name);
-    const requested = JSON.stringify({ at, name });
+    const snapshotId = body.snapshotId;
+    if ((at === undefined) === (snapshotId === undefined) || (snapshotId !== undefined && typeof snapshotId !== "string"))
+      throw new Problem(400, "Specify exactly one of at or snapshotId");
+    const requested = JSON.stringify({ at, name, snapshotId });
     const { db } = this.catalog;
     if (typeof requestId !== "string" || !requestId || requestId.length > 200) throw new Problem(400, "Invalid requestId");
     type Point = { from: string; id: string; at?: number; time: number | null };
     const saved = db.query<{ source:string; requested:string; selected:string }, [string]>("SELECT * FROM restores WHERE requestId=?");
     if (!saved.get(requestId)) {
-      const { versions } = await this.use(d, db => db.history());
-      const choices: Point[] = versions.map(v => ({ from: d.name, id: d.id, at: v.hi, time: v.at ? Date.parse(v.at) : null }));
-      for (const s of this.catalog.list()) {
-        if (s.parentId === d.id && s.kind === "snapshot" && s.state === "ready" && !expired(s))
-          choices.push({ from: s.name, id: s.id, time: Date.parse(s.createdAt) });
-      }
-      let point;
-      if (Number.isSafeInteger(at)) point = choices.find(p => p.at === at);
-      else {
-        const time = typeof at === "string" ? Date.parse(at) : NaN;
-        if (!Number.isFinite(time) || time > Date.now()) throw new Problem(400, "Expected a retained version or past ISO timestamp");
-        point = choices.filter(p => p.time !== null && p.time <= time).sort((a, b) => b.time! - a.time!)[0];
+      let point: Point | undefined;
+      const snapshots: Point[] = this.snapshots(d).map(s => ({ from: s.name, id: s.id, time: Date.parse(s.createdAt) }));
+      if (snapshotId !== undefined) {
+        // Detached snapshots are usable when the original host or its HEAD is unavailable.
+        point = snapshots.find(s => s.id === snapshotId);
+      } else {
+        const time = Number.isSafeInteger(at) ? null : restoreTime(at);
+        const { versions } = await this.use(d, db => db.history());
+        const choices: Point[] = versions.map(v => ({ from: d.name, id: d.id, at: v.hi, time: v.at ? Date.parse(v.at) : null }));
+        if (time === null) point = choices.find(p => p.at === at);
+        else point = [...choices, ...snapshots].filter(p => p.time !== null && p.time <= time).sort((a, b) => b.time! - a.time!)[0];
       }
       if (!point) throw new Problem(409, "No retained restore point for that version or time");
       db.query("INSERT OR IGNORE INTO restores VALUES(?,?,?,?)").run(requestId, d.id, requested, JSON.stringify(point));
@@ -229,7 +256,7 @@ export class Management {
     const existing = this.catalog.find(name);
     if (existing?.requestId !== requestId && this.catalog.find(selected.from)?.id !== selected.id)
       throw new Problem(409, "Selected restore point no longer exists");
-    const database = await this.create({ name, from: selected.from, at: selected.at, requestId });
+    const database = await this.create({ name, from: selected.from, sourceId: selected.id, at: selected.at, requestId });
     return { database, point: { source: selected.from, version: database.version,
       at: selected.time === null ? null : new Date(selected.time).toISOString() } };
   }
@@ -247,9 +274,18 @@ export class Management {
       const copy = await this.client(d).fork(name, { operationId: name });
       const integrity = this.options.store ? await checkBackup(this.options.store, "tenants/" + name) : null;
       const tables = await scan(copy);
-      this.catalog.db.query("UPDATE databases SET verifiedAt=? WHERE id=?").run(stamp(), d.id);
-      this.catalog.event(d.id, "verified", String(copy.version));
+      const rows = tables.reduce((n, table) => n + BigInt(String(table.rows)), 0n);
+      const { db } = this.catalog;
+      db.transaction(() => {
+        db.query("UPDATE databases SET verifiedAt=? WHERE id=?").run(stamp(), d.id);
+        db.query("INSERT OR REPLACE INTO verification VALUES(?,?,?,?,?,?)")
+          .run(d.id, copy.version, tables.length, rows.toString(), integrity?.objects ?? null, integrity?.legacyPacks ?? null);
+        this.catalog.event(d.id, "verified", String(copy.version));
+      })();
       return { ok: true, version: copy.version, tables, integrity };
+    } catch (e) {
+      this.catalog.event(d.id, "verification failed", message(e));
+      throw e;
     } finally {
       try { await this.cleanCheck(name); }
       finally { this.checking.delete(name); }
@@ -312,18 +348,27 @@ export class Management {
     if (post && path === "/api/migrate") return this.migrate(body);
     if (path === "/api/databases") {
       if (post) return { database: await this.create(body) };
-      if (req.method === "GET") return { databases: this.catalog.list(), limits: this.limits };
+      if (req.method === "GET") return { databases: this.catalog.list().map(displayed), limits: this.limits };
     }
     const m = /^\/api\/databases\/([\w.-]+)(?:\/([a-z]+))?$/.exec(path);
     if (!m) throw new Problem(404, "Unknown route");
     const d = this.catalog.get(m[1], false);
     const action = m[2];
+    if (req.method === "GET" && action === "points") {
+      const snapshots = this.snapshots(d);
+      if (expired(d) || d.state !== "ready") return { snapshots, versions: [], historyError: "Database is inactive" };
+      try {
+        const { versions } = await this.use(d, db => db.history());
+        return { snapshots, versions, historyError: null };
+      } catch (e) { return { snapshots, versions: [], historyError: message(e) }; }
+    }
     if (!post && req.method === "GET" && !action) {
       const extra = {
+        verification: db.query("SELECT version,tables,rows,objects,legacyPacks FROM verification WHERE db=?").get(d.id),
         policy: db.query("SELECT * FROM policies WHERE db=?").get(d.id),
         grants: db.query("SELECT id,expiresAt FROM grants WHERE db=? AND expiresAt>?").all(d.id, stamp()),
       };
-      if (d.state !== "ready" || expired(d)) return { database: d, ...extra, status: null, history: { versions: [], forks: [] } };
+      if (d.state !== "ready" || expired(d)) return { database: displayed(d), ...extra, status: null, history: { versions: [], forks: [] } };
       return this.use(d, async client => {
         const status = await this.refresh(d), history = await client.history();
         const aliases = new Map(this.catalog.list().map(row => [row.id, row.name]));
@@ -348,7 +393,9 @@ export class Management {
         this.catalog.event(d.id, "detached", d.name);
         return result;
       }
-      case "grant": return this.catalog.grant(d, body.ttlSeconds ?? 3600);
+      case "grant":
+        if (body.databaseId !== undefined && body.databaseId !== d.id) throw new Problem(409, "Database identity changed");
+        return this.catalog.grant(d, body.ttlSeconds ?? 3600);
       case "revoke": {
         if (typeof body.id !== "string") throw new Problem(400, "Specify the grant ID");
         db.query("DELETE FROM grants WHERE db=? AND id=?").run(d.id, body.id);

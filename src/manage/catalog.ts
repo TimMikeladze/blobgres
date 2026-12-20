@@ -65,6 +65,8 @@ export class Catalog {
       CREATE TABLE IF NOT EXISTS events(at TEXT NOT NULL, db TEXT NOT NULL, action TEXT NOT NULL, detail TEXT);
       CREATE TABLE IF NOT EXISTS migrations(db TEXT, name TEXT, hash TEXT NOT NULL, appliedAt TEXT NOT NULL, PRIMARY KEY(db,name));
       CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS verification(db TEXT PRIMARY KEY REFERENCES databases(id) ON DELETE CASCADE,
+        version INTEGER NOT NULL, tables INTEGER NOT NULL, rows TEXT NOT NULL, objects INTEGER, legacyPacks INTEGER);
       CREATE TABLE IF NOT EXISTS checks(id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS restores(requestId TEXT PRIMARY KEY, source TEXT, requested TEXT, selected TEXT);
       CREATE TABLE IF NOT EXISTS retired(requestId TEXT PRIMARY KEY);

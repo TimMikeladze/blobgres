@@ -46,7 +46,7 @@ export async function scan(db: TenantClient) {
     WHERE c.relkind IN ('r','m') AND c.relispopulated AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' ORDER BY 1`);
   const results = [];
   for (const { name } of tables.rows) {
-    const r = await db.query(`SELECT count(*)::text AS rows, coalesce(sum(hashtextextended(t::text,0)),0)::text AS fingerprint FROM ONLY ${name} t`);
+    const r = await db.query<{ rows: string; fingerprint: string }>(`SELECT count(*)::text AS rows, coalesce(sum(hashtextextended(t::text,0)),0)::text AS fingerprint FROM ONLY ${name} t`);
     results.push({ name, ...r.rows[0] });
   }
   return results;

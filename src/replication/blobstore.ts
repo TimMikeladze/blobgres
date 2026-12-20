@@ -20,6 +20,12 @@ export interface BlobStore {
   list(prefix: string): Promise<{ key: string; lastModified: number }[]>;
 }
 
+/** Wait for every in-flight storage operation before a failing restore can be retried. */
+export async function finishReads(work: Promise<void>[]) {
+  const results = await Promise.allSettled(work);
+  for (const result of results) if (result.status === "rejected") throw result.reason;
+}
+
 export class PreconditionFailed extends Error {}
 
 // ------------------------------------------------------------------ S3 (and S3-compatible: R2, Tigris, MinIO)

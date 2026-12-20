@@ -4,9 +4,10 @@ cli="$GITHUB_ACTION_PATH/../../../src/manage/cli.ts"
 name=${TARGET:-pr-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_JOB}}
 unset BLOBGRES_GRANT
 [[ "$BLOBGRES_URL" == https://* || "$BLOBGRES_URL" == http://127.0.0.1:* ]] || { echo 'Use HTTPS or loopback'; exit 1; }
-test "$(bun "$cli" inspect "$SOURCE" | jq -r .database.kind)" = template
-id=$(bun "$cli" preview "$name" --from "$SOURCE" --expires-in "$TTL" --request-id "ci-$name" | jq -er .database.id)
-grant=$(bun "$cli" grant "$name" --expires-in "$TTL" | jq -er .token)
+source_id=$(bun "$cli" inspect "$SOURCE" | jq -er '.database | select(.kind == "template" and .state == "ready") | .id')
+request_id="ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$name"
+id=$(bun "$cli" preview "$name" --from "$SOURCE" --source-id "$source_id" --expires-in "$TTL" --request-id "$request_id" | jq -er .database.id)
+grant=$(bun "$cli" grant "$name" --database-id "$id" --expires-in "$TTL" | jq -er .token)
 echo "::add-mask::$grant"
 unset BLOBGRES_MANAGEMENT_TOKEN
 BLOBGRES_GRANT="$grant" bun "$cli" query "$name" "select 1" >/dev/null

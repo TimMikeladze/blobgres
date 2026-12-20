@@ -331,3 +331,49 @@ for (const mode of ["append", "objects"] as const) {
     expect(seen).toEqual([1, 2]);
   });
 }
+
+for (const mode of ["objects", "append"] as const) {
+  test(`${mode}: missing and malformed commit markers cannot silently reset a journal`, async () => {
+    const store = new MemoryStore();
+    store.appendable = mode === "append";
+    const fresh = () => new Journal(store, { prefix: "missing", mode, writerId: crypto.randomUUID() });
+    const first = fresh();
+    await first.open();
+    await first.append({ ver: 1, fmt: 0, nextFid: 1, nodes: [], deleted: [], chunks: [], locs: [] });
+    const key = "missing/j/COMMIT";
+    const saved = (await store.get(key))!.body;
+    await store.delete([key]);
+    await expect(fresh().open()).rejects.toThrow("missing COMMIT");
+    expect(await store.get(key)).toBeNull();
+    for (const invalid of [[], [{ id: "bad", first: 1, seg: 0, size: 1 }]]) {
+      const etag = await store.put(key, new TextEncoder().encode(JSON.stringify(invalid)));
+      await expect(fresh().open()).rejects.toThrow("invalid COMMIT");
+      expect((await store.get(key))?.etag).toBe(etag!);
+    }
+    await store.put(key, saved);
+    expect(await fresh().open()).toBe(1);
+  });
+
+  test(`${mode}: lost publication response followed by takeover is never a safe retry`, async () => {
+    const store = new MemoryStore();
+    store.appendable = mode === "append";
+    const a = host(store, { BLOBGRES_JOURNAL: mode });
+    const b = host(store, { BLOBGRES_JOURNAL: mode });
+    await ok(a.api("acme").exec("acme", "create table t(id int)"));
+    const put = store.put.bind(store);
+    store.put = async (key, body, cond) => {
+      const etag = await put(key, body, cond);
+      if (etag && key.endsWith("j/COMMIT")) {
+        store.put = put;
+        await ok(b.api("acme").status("acme"));
+        return null; // a transport retry of the successful conditional PUT saw a conflict
+      }
+      return etag;
+    };
+    try {
+      const result = await a.api("acme").query("acme", "insert into t values(123)");
+      expect(result).toMatchObject({ ok: false, error: { code: "OUTCOME_UNKNOWN" } });
+      expect(await rows(b, "acme", "select id from t")).toEqual([{ id: 123 }]);
+    } finally { await a.shutdown(); await b.shutdown(); }
+  }, 30000);
+}

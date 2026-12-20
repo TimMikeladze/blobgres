@@ -56,7 +56,7 @@ export async function safeEqual(a: string, b: string) {
 
 function reply<T>(r: RpcResult<T>) {
   if (r.ok) return json(r.result);
-  const status = r.error.retryable ? 503 : r.error.invalid ? 400 : r.error.fenced || r.error.conflict ? 409 : r.error.code ? 400 : /invalid tenant|holds tenant|refusing to destroy/.test(r.error.message) ? 400 : 500;
+  const status = r.error.code === "OUTCOME_UNKNOWN" ? 502 : r.error.retryable ? 503 : r.error.invalid ? 400 : r.error.fenced || r.error.conflict ? 409 : r.error.code ? 400 : /invalid tenant|holds tenant|refusing to destroy/.test(r.error.message) ? 400 : 500;
   return json({ error: r.error }, status);
 }
 
@@ -116,10 +116,22 @@ async function route(req: Request, secret: string | undefined, api: (tenant: str
   let body: any = {};
   if (req.method === "POST") {
     try {
-      body = await req.json();
+      const text = await req.text();
+      body = text ? JSON.parse(text) : {};
+      if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
     } catch {
-      body = {};
+      return json({ error: { message: "Expected a JSON object" } }, 400);
     }
+    if ((action === "query" || action === "transaction") && body.rowMode !== undefined &&
+        body.rowMode !== "array" && body.rowMode !== "object")
+      return json({ error: { message: "Invalid rowMode" } }, 400);
+    if (action === "query" && body.params != null && !Array.isArray(body.params))
+      return json({ error: { message: "Expected an array of parameters" } }, 400);
+    if (action === "replicate" && [body.detach, body.base].some(x => x !== undefined && typeof x !== "boolean"))
+      return json({ error: { message: "base and detach must be booleans" } }, 400);
+    const size = action === "gc" ? body.minAgeMs : action === "evict" ? body.bytes : undefined;
+    if (size !== undefined && (!Number.isSafeInteger(size) || size < 0))
+      return json({ error: { message: "Expected a non-negative integer" } }, 400);
   }
   const need = (k: string) => {
     if (body[k] === undefined) throw new Error(`missing "${k}"`);

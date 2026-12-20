@@ -228,3 +228,26 @@ test("a failed first upload releases the cut, including after restart", async ()
   await drain(restarted);
   expect(await checksum((await restoreInto(store, prefix)).pg)).toEqual(want);
 }, 120_000);
+
+test("garbage collection stops if a new writer publishes during the listing", async () => {
+  const store = new MemoryStore();
+  const prefix = "t/ownership";
+  const { fs, pg } = await boot();
+  const old = new Replicator(fs, store, { prefix });
+  await pg.exec("create table t(id int)");
+  await drain(old);
+  const list = store.list.bind(store);
+  store.list = async p => {
+    if (p === prefix + "/") {
+      store.list = list;
+      const next = await restoreInto(store, prefix);
+      await next.rep.open();
+      await next.pg.exec("insert into t values (5)");
+      await drain(next.rep);
+    }
+    return list(p);
+  };
+  await expect(old.collectGarbage({ minAgeMs: 0 })).rejects.toThrow("HEAD changed");
+  const fresh = await restoreInto(store, prefix);
+  expect((await fresh.pg.query("select id from t")).rows).toEqual([{ id: 5 }]);
+}, 30000);

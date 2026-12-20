@@ -154,3 +154,47 @@ test("RSS admission reserves a cold start before allocating a tenant", async () 
   expect(await h.api("one").query("one", "select 1")).toMatchObject({ ok: false, error: { code: "53300" } });
   await h.shutdown();
 });
+
+test("previews validate their template and grants bind to the requested physical database", () =>
+  withService(async (m, r) => {
+    await r(api, { name: "main" });
+    await r(api, { name: "wrong", kind: "preview", from: "main" }, "admin", 409);
+    expect(m.catalog.find("wrong")).toBeNull();
+    const { database } = await r(api, { name: "seed", kind: "template", from: "main" });
+    const options = { name: "pr", kind: "preview", from: "seed", requestId: "job" };
+    await r(api, { ...options, sourceId: "stale" }, "admin", 409);
+    const child = (await r(api, { ...options, sourceId: database.id })).database;
+    await r(api + "/pr/grant", { databaseId: database.id }, "admin", 409);
+    const grant = await r(api + "/pr/grant", { databaseId: child.id, ttlSeconds: 172800 });
+    expect(grant.expiresAt).toBe(child.expiresAt);
+    m.catalog.db.query("UPDATE databases SET expiresAt='2001-01-01' WHERE id=?").run(child.id);
+    expect((await r(api + "/pr")).database.state).toBe("expired");
+    await r(api + "/pr/grant", {}, "admin", 409);
+    await m.sweep();
+    expect((await r(api + "/seed")).history.forks).toEqual([]);
+  }), 30000);
+
+test("snapshot recovery works when the source cannot serve history and preserves the selected identity", () =>
+  withService(async (m, r) => {
+    const { database } = await r(api, { name: "main" });
+    await r(query, { sql: "create table items(n int)" });
+    await r(query, { sql: "insert into items values (42)" });
+    const snap = (await r(api, { name: "safe", from: "main", kind: "snapshot" })).database;
+    const key = "tenants/" + database.id + "/HEAD";
+    const store = m.options.store!;
+    const get = store.get.bind(store);
+    store.get = async k => { if (k === key) throw new Error("source offline"); return get(k); };
+    const points = await r(api + "/main/points");
+    expect(points.historyError).toContain("source offline");
+    expect(points.snapshots[0].id).toBe(snap.id);
+    const restore = { name: "saved", snapshotId: snap.id, requestId: "restore-1" };
+    const result = await r(api + "/main/restore", restore);
+    expect(result.point.source).toBe("safe");
+    expect((await r("/v1/tenants/saved/query", { sql: "select n from items" })).rows).toEqual([{ n: 42 }]);
+    store.get = get;
+    await r(api + "/main/restore", { ...restore, snapshotId: database.id }, "admin", 409);
+    await r(api + "/main/restore", { name: "wrong", at: "2025-02-30" }, "admin", 400);
+    await r(api + "/main/restore", { name: "wrong", at: "2025-04-01 05:05:05" }, "admin", 400);
+    const verified = await r(api + "/saved/verify", {});
+    expect((await r(api + "/saved")).verification).toMatchObject({ version: verified.version, tables: 1, rows: "1" });
+  }), 45000);

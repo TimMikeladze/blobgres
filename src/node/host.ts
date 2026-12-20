@@ -350,18 +350,21 @@ export class TenantHost {
     if (hook && this.env.BLOBGRES_MICROVM === "1") return this.lifecycle(hook[1], req);
     const only = this.env.BLOBGRES_HOST_TENANT;
     const m = /^\/v1\/tenants\/([^/]+)\//.exec(new URL(req.url).pathname);
-    if (only && m && decodeURIComponent(m[1]) !== only) {
+    let tenant: string;
+    try { tenant = m ? decodeURIComponent(m[1]) : ""; }
+    catch { return Response.json({ error: { message: "invalid tenant id" } }, { status: 400 }); }
+    if (only && m && tenant !== only) {
       return Response.json({ error: { message: `this host serves tenant "${only}" only` } }, { status: 421 });
     }
-    if (m && !TENANT_RE.test(decodeURIComponent(m[1]))) return Response.json({ error: { message: "invalid tenant id" } }, { status: 400 });
+    if (m && !TENANT_RE.test(tenant)) return Response.json({ error: { message: "invalid tenant id" } }, { status: 400 });
     const retry = req.clone() as Request;
     const res = await routeRequest(req, this.env.BLOBGRES_TOKEN, (t) => this.api(t));
     // Fenced, but the registry still names this host: another host sealed the journal and then
     // lost the registration race (two routers started hosts at once). Take the tenant back.
-    if (res.status === 409 && m && (await this.shouldReclaim(decodeURIComponent(m[1]), res))) {
-      const t = decodeURIComponent(m[1]);
-      console.warn(`[blobgres ${t}] fenced but still the registered owner: reclaiming`);
-      await this.api(t).resetFromRemote(t);
+    if (res.status === 409 && m && (await this.shouldReclaim(tenant, res))) {
+      console.warn(`[blobgres ${tenant}] fenced but still the registered owner: reclaiming`);
+      const recovery = await this.api(tenant).resetFromRemote(tenant);
+      if (!recovery.ok) return res;
       return routeRequest(retry, this.env.BLOBGRES_TOKEN, (x) => this.api(x));
     }
     return res;

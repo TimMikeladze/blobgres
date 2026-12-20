@@ -4,16 +4,18 @@ import { proxyPgWire } from "../node/pgwire-proxy";
 
 const help = `blobgres <command> [arguments]
 
-  list | inspect NAME | events
+  list | inspect NAME | points NAME | events
   create NAME | fork SOURCE NAME [--at VERSION]
   template SOURCE NAME | snapshot SOURCE NAME
   preview NAME --from TEMPLATE | workspace NAME --from SOURCE
   restore SOURCE NEW_NAME --at VERSION|ISO_DATE|yesterday
+  restore SOURCE NEW_NAME --snapshot-id ID
   policy NAME --every 1h --retain 7d | policy NAME --off
-  grant NAME [--expires-in 1h] | revoke NAME GRANT_ID
+  grant NAME [--database-id ID] [--expires-in 1h] | revoke NAME GRANT_ID
   verify NAME | diff BEFORE AFTER
   detach NAME --confirm ID | expire NAME --confirm ID
   query NAME "select 1" | exec NAME --file schema.sql
+  transaction NAME --file batch.json --request-id ID
   migrate NAME --targets DB1,DB2 --file statements.json [--dry-run]
   connect NAME | proxy [--port 55432]
 
@@ -32,6 +34,7 @@ async function run() {
   const { values: opt, positionals: args } = parseArgs({
     args: process.argv.slice(2), allowPositionals: true, options: {
       from: { type: "string" }, at: { type: "string" }, file: { type: "string" }, targets: { type: "string" },
+      "source-id": { type: "string" }, "database-id": { type: "string" }, "snapshot-id": { type: "string" },
       "request-id": { type: "string" }, "expires-in": { type: "string" }, "dry-run": { type: "boolean" },
       confirm: { type: "string" }, every: { type: "string" }, retain: { type: "string" }, off: { type: "boolean" },
       port: { type: "string" }, help: { type: "boolean", short: "h" },
@@ -52,9 +55,12 @@ async function run() {
       method: body ? "POST" : "GET", redirect: "error",
       headers: { authorization: "Bearer " + token, "content-type": "application/json" },
       body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(120000),
+    }).catch(e => {
+      throw new Error((body ? "Request outcome unknown. " : "") + e.message);
     });
-    const data = await r.json() as any;
-    if (!r.ok) throw new Error(data.error?.message ?? "HTTP " + r.status);
+    const data = await r.json().catch(() => null) as any;
+    if (!data) throw new Error("Invalid HTTP " + r.status + " response." + (body ? " Request outcome unknown." : ""));
+    if (!r.ok) throw new Error((data.error?.code ? data.error.code + " " : "") + (data.error?.message ?? "HTTP " + r.status));
     return data;
   }
   if (cmd === "proxy" || cmd === "connect") {
@@ -75,29 +81,35 @@ async function run() {
     if (!opt.file) throw new Error("Provide --file");
     return Bun.file(opt.file).text();
   };
-  const at = opt.at === "yesterday" ? new Date(Date.now() - 86400000).toISOString()
-    : opt.at && /^\d+$/.test(opt.at) ? Number(opt.at) : opt.at;
+  const at = opt.at && /^\d+$/.test(opt.at) ? Number(opt.at) : opt.at;
   switch (cmd) {
     case "list": return output(await request(base));
+    case "points": return output(await request(path("/points")));
     case "inspect": return output(await request(path()));
     case "events": return output(await request("/api/events"));
     case "create": return output(await request(base, { name: name(a), ...options }));
     case "fork": case "snapshot": case "template":
       return output(await request(base, { name: name(b), from: name(a), kind: cmd === "fork" ? "branch" : cmd, at, ...options }));
     case "workspace": case "preview":
-      return output(await request(base, { name: name(a), from: name(opt.from!), kind: cmd, ...options }));
-    case "restore": return output(await request(path("/restore"), { name: name(b), at, requestId: options.requestId }));
+      return output(await request(base, { name: name(a), from: name(opt.from!), sourceId: opt["source-id"], kind: cmd, ...options }));
+    case "restore": return output(await request(path("/restore"), { name: name(b), at, snapshotId: opt["snapshot-id"], requestId: options.requestId }));
     case "policy":
       if (!opt.off && (!opt.every || !opt.retain)) throw new Error("Supply --every and --retain, or --off");
       return output(await request(path("/policy"), { enabled: !opt.off, intervalSeconds: seconds(opt.every), retainSeconds: seconds(opt.retain) }));
     case "detach": case "expire": return output(await request(path("/" + cmd), { confirm: opt.confirm }));
-    case "grant": return output(await request(path("/grant"), { ttlSeconds: options.ttlSeconds }));
+    case "grant": return output(await request(path("/grant"), { databaseId: opt["database-id"], ttlSeconds: options.ttlSeconds }));
     case "revoke": return output(await request(path("/revoke"), { id: b }));
     case "verify": return output(await request(path("/verify"), {}));
     case "diff": return output(await request(path("/diff"), { to: name(b) }));
     case "migrate": return output(await request("/api/migrate", {
       targets: opt.targets?.split(","), name: name(a), statements: JSON.parse(await file()), dryRun: opt["dry-run"],
     }));
+    case "transaction": {
+      if (!options.requestId?.trim()) throw new Error("Provide --request-id for a retryable batch");
+      return output(await request("/v1/tenants/" + name(a) + "/transaction", {
+        statements: JSON.parse(await file()), idempotencyKey: options.requestId,
+      }));
+    }
     case "exec": case "query":
       return output(await request("/v1/tenants/" + name(a) + "/" + cmd, { sql: opt.file ? await file() : b }));
     default: throw new Error(help);

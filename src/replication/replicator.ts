@@ -1,5 +1,5 @@
 import type { DOStorageFS, FsNode } from "../fs/do-storage-fs";
-import type { BlobStore } from "./blobstore";
+import { finishReads, type BlobStore } from "./blobstore";
 import { decodeIndex, decodeNodes, decodePack, encodeIndex, encodeNodes, encodePack } from "./pack";
 import { Fetcher } from "../tiering/fetcher";
 
@@ -270,14 +270,18 @@ export class Replicator {
     if (o.claimed && this.etag !== etag) this.fence("HEAD changed before restore");
     if (!head?.base) return false;
     const t0 = Date.now();
+    this.fs.atomic(() => {
+      this.fs.wipe();
+      this.fs.putMeta("restore_pending", 1);
+    });
     if (Replicator.indexed(head)) {
       await this.restoreIndexed(head, o.lazy ?? false);
+      this.fs.putMeta("restore_pending", null);
       this.head = head;
       this.etag = etag;
       this.log("restored", { hi: head.hi, lazy: o.lazy ?? false, indexes: 1 + head.deltas.length, ms: Date.now() - t0 });
       return true;
     }
-    this.fs.wipe();
     const packs = [...(head.base?.packs ?? []), ...head.deltas.flatMap((d) => d.packs)];
     // Packs are applied with "highest version wins", so order does not matter: fetch in parallel.
     let chunks = 0;
@@ -292,7 +296,7 @@ export class Replicator {
         chunks += cs.length;
       }
     };
-    await Promise.all(Array.from({ length: Math.min(this.opts.restoreConcurrency, packs.length) }, worker));
+    await finishReads(Array.from({ length: Math.min(this.opts.restoreConcurrency, packs.length) }, worker));
     const nodesObj = await this.store.get(head.nodes);
     if (!nodesObj) throw new Error(`restore: missing node table ${head.nodes}`);
     const restoredNodes = await decodeNodes(nodesObj.body);
@@ -301,6 +305,7 @@ export class Replicator {
     this.save();
     this.head = head;
     this.etag = etag;
+    this.fs.putMeta("restore_pending", null);
     this.log("restored", { hi: head.hi, packs: packs.length, chunks, ms: Date.now() - t0 });
     return true;
   }
@@ -324,7 +329,6 @@ export class Replicator {
    * `lazy`, chunks are fetched on first read; otherwise everything is fetched now.
    */
   private async restoreIndexed(head: Head, lazy: boolean) {
-    this.fs.wipe();
     const keys = [head.base!.index!, ...head.deltas.map((d) => d.index!)];
     let next = 0;
     const worker = async () => {
@@ -336,7 +340,7 @@ export class Replicator {
         this.fs.atomic(() => this.fs.restoreLocs(ix));
       }
     };
-    await Promise.all(Array.from({ length: Math.min(4, keys.length) }, worker));
+    await finishReads(Array.from({ length: Math.min(4, keys.length) }, worker));
     const nodesObj = await this.store.get(head.nodes);
     if (!nodesObj) throw new Error(`restore: missing node table ${head.nodes}`);
     const restoredNodes = await decodeNodes(nodesObj.body);
@@ -649,9 +653,16 @@ export class Replicator {
   }
 
   /** Delete objects under the prefix that HEAD does not reference (e.g. from crashed ships). */
-  async collectGarbage({ minAgeMs = 60 * 60 * 1000 } = {}) {
-    const { head } = await this.readHead();
+  collectGarbage({ minAgeMs = 60 * 60 * 1000 } = {}) {
+    const run = this.stepChain.then(() => this.collectOnce(minAgeMs));
+    this.stepChain = run.catch(() => {});
+    return run;
+  }
+
+  private async collectOnce(minAgeMs: number) {
+    const { head, etag } = await this.readHead();
     if (!head) return { deleted: 0 };
+    if (!this.opened || !etag || etag !== this.etag) throw new FencedError("HEAD changed before garbage collection");
     const live = new Set([this.key("HEAD"), ...Replicator.keysOf(head)]);
     if (this.state.ship) {
       live.add(this.state.ship.nodes);
@@ -667,6 +678,9 @@ export class Replicator {
       .filter((o) => !o.key.startsWith(this.key("pins") + "/") && !o.key.startsWith(this.key("j") + "/") && o.key !== this.key("OWNER"))
       .filter((o) => !live.has(o.key) && !pinned.has(o.key) && now - o.lastModified >= minAgeMs)
       .map((o) => o.key);
+    // Only this writer can stage uploads until the next claim. If the
+    // listing overlapped that claim, it may include its successor's files.
+    if ((await this.readHead()).etag !== etag) throw new FencedError("HEAD changed during garbage collection");
     if (dead.length) await this.store.delete(dead);
     return { deleted: dead.length };
   }
@@ -761,7 +775,7 @@ export async function forkDatabase(
   const childName = to.split("/").pop()!;
   const target = `${to}/HEAD`;
   const operationId = o.operationId ?? crypto.randomUUID();
-  if (!operationId || operationId.length > 128) throw new ForkError("invalid fork operationId", 400);
+  if (typeof operationId !== "string" || !operationId.trim() || operationId.length > 128) throw new ForkError("invalid fork operationId", 400);
   for (let attempt = 0; attempt < 5; attempt++) {
     const existing = await store.get(target);
     if (existing) {

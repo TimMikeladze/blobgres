@@ -39,6 +39,15 @@ bun run blobgres revoke trial GRANT_ID
 
 The first command returns the token once. Give a trusted project only that token as `BLOBGRES_GRANT`. It takes priority over the management token in the CLI. Grants allow unrestricted SQL on one writable database via HTTP and pgwire. They cannot administer the project. Only a digest is stored. Grants expire with their database or sooner. Revocation closes sessions, and expiry is checked on messages and once per second. Work already submitted can still commit. Recreating the same name assigns a new ID.
 
+To retry a write after a lost response, keep the same JSON file and request ID.
+
+```sh
+printf '%s\n' '[{"sql":"insert into orders values ($1, $2) returning id","params":[2,"lamp"]}]' > order.json
+bun run blobgres transaction trial --file order.json --request-id order-2
+```
+
+Running that command again returns the original result. Changing the statement or parameters under the same ID returns a conflict. The CLI requires an ID for this command.
+
 Use the management URL, grant and logical name with `createClient({ url, token }).tenant("trial")` for `query`, `exec` or `transaction`. See [idempotent retries](sql-safety.md). Use a distinct sanitized database for each coding agent. A shared Bun process does not contain hostile SQL, memory growth or resource exhaustion.
 
 ## Keep restore points
@@ -46,16 +55,25 @@ Use the management URL, grant and logical name with `createClient({ url, token }
 ```sh
 bun run blobgres snapshot orders before-change
 bun run blobgres policy orders --every 1h --retain 7d
+bun run blobgres points orders
 bun run blobgres inspect orders
 bun run blobgres verify orders
 bun run blobgres restore orders recovered --at yesterday --request-id recovery-1
 ```
 
-Choose a time covered by your history. `yesterday` means 24 hours before the command. For repeatable recovery use an explicit UTC timestamp such as `2026-12-19T15:00:00Z`, or a version number from `inspect`. The result includes the selected source, version and timestamp. The service uses the most recent available point at or before the request. This can precede the requested time by many hours. A gap before the earliest point returns 409. A snapshot's time records when it became ready. Native history can shrink to one version after a new base. This is snapshot-based restore without replay to an arbitrary transaction time.
+To recover when the source cannot serve history, choose a saved snapshot from the console or use its ID from `points`.
+
+```sh
+bun run blobgres restore orders recovered-copy --snapshot-id SNAPSHOT_ID --request-id recover-order-copy
+```
+
+`GET /api/databases/orders/points` returns available versions and detached snapshots. A `historyError` means live versions could not be listed. The snapshot list comes from the catalog. An explicit snapshot restore uses its own stored data and physical ID. The service refuses a snapshot belonging to another database. A timestamp restore requires live history so it can compare all available points.
+
+Choose a time covered by your history. `yesterday` means 24 hours before the initial server request. The server saves the selected point by request ID, so retrying with the same ID uses the original selection. For repeatable recovery use an explicit UTC timestamp such as `2026-12-19T15:00:00Z`, or a version number from `inspect`. Date-only inputs use UTC. Include a time zone with timestamps. The console converts local input to UTC. The result includes the selected source, version and timestamp. The service uses the most recent available point at or before the request. This can precede the requested time by many hours. A gap before the earliest point returns 409. A snapshot's time records when it became ready. Native history can shrink to one version after a new base. This is snapshot-based restore without replay to an arbitrary transaction time.
 
 Snapshots and templates detach into independent bases. The gateway refuses direct SQL on them. Fork a writable copy to make changes. A policy becomes due immediately. A sweep runs every ten seconds while the service runs. Intervals must be at least one minute and shorter than retention. A stopped service misses scheduled snapshots. Monitor `bun run blobgres events` for failures, including quota errors. `policy orders --off` stops future snapshots. Existing snapshots keep their leases.
 
-`verify` forks a disposable copy, scans stored user tables and populated materialized views, and reports row counts and fingerprints. Compare them with independent expected results. The embedded service also checks the copy's referenced objects. External operators can run the [read-only bucket check](recovery.md#inspect-a-bucket-without-writing). These checks do not prove completeness of application data or test every failure mode.
+`verify` forks a disposable copy, scans stored tables including keyed transaction receipts and populated materialized views, and reports row counts and fingerprints. The console and `inspect` show the last successful version, table and row counts. When available they also show object and legacy pack counts. Check `events` for subsequent verification failures. Compare them with independent expected results. The embedded service also checks the copy's referenced objects. External operators can run the [read-only bucket check](recovery.md#inspect-a-bucket-without-writing). These checks do not prove completeness of application data or test every failure mode.
 
 ## Branches and migrations
 
@@ -67,6 +85,8 @@ bun run blobgres migrate shipping --targets pr-142 --file shipping.json
 bun run blobgres diff orders pr-142
 bun run blobgres migrate shipping --targets pr-142,trial --file shipping.json
 ```
+
+A preview requires a template. For a writable copy of an ordinary database use `workspace` or `fork`. A template contains the source rows. Remove any sensitive data before creating it.
 
 Use one SQL statement per JSON string. Dry run reports recorded and pending targets. Apply to a canary before expanding. Each target uses its own atomic keyed batch. An error stops the run. Earlier commits remain. Repeat the same input to resume. Forked databases inherit receipts, so a migration present in the copy can return success without executing again. Reserve the `fleet:` key prefix and `blobgres_internal` schema. Diff compares relations, columns, defaults, views, indexes and constraints. Review the application's migrations for functions, roles and other objects outside that comparison.
 
@@ -86,7 +106,7 @@ Run this step in a trusted job with Bun, jq and an authenticated checkout of thi
 - run: bun test
 ```
 
-The action creates a preview per run, attempt and job, checks SQL readiness with its grant and exports a masked `DATABASE_URL` for the remaining steps. The proxy uses a random loopback port. Give matrix jobs unique `name` inputs. The lease cleans up canceled jobs. Pick a longer TTL before running if you want to inspect a failure.
+The action creates a preview per run, attempt and job, checks SQL readiness with its grant and exports a masked `DATABASE_URL` for the remaining steps. The proxy uses a random loopback port. Give matrix jobs unique `name` inputs. The action checks the template ID at creation and the database ID before issuing the grant. A custom name still in use by another run returns a conflict. A subsequent run can reuse it once the old preview is retired. For manual automation, pass `--source-id ID` to `preview` and `--database-id ID` to `grant` to check the same identities. The lease cleans up canceled jobs. Pick a longer TTL before running if you want to inspect a failure.
 
 ## Capacity and metrics
 
