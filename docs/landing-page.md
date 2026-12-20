@@ -9,7 +9,7 @@ The previous interactive example and comparison stay in `site/` for design revie
 
 ## Copy
 
-The hero introduces serverless Postgres on object storage. The pitch covers creating a database on first query, forks, restores from S3, R2 or Tigris, and the idle cost on Cloudflare. The strip below lists the Postgres version in WASM, storage, pgvector version, ways to connect and the smallest host price. Use figures from the README.
+The headline names one Postgres database per tenant, stored in object storage. The pitch covers creating a database on the first query, backups to S3, R2 or Tigris, forks, restores and the idle cost on Cloudflare. A three-line TypeScript call under the pitch shows `client.tenant("acme")` creating acme, which is the database highlighted in the diagram. The strip below lists the Postgres version in WASM, storage, pgvector version, ways to connect and the smallest host price. Use figures from the README.
 
 How it works covers opening a database, vector search, backups, forks and recovery. Connect shows HTTP, Drizzle, Kysely and pgwire, including the WebSocket proxy. Each task and connection body is also the intro of its section in `guide.html`.
 
@@ -23,7 +23,7 @@ Keep the dark overview and make the first query the primary action. The two HTML
 
 ## Hero diagram
 
-Show a request from the app to the acme database, with the other databases on separate paths. Let readers switch deployments without leaving the page. Match the Worker, host and router implementations and their deployment settings.
+Show a request from the app to the acme database, with the other databases on separate paths. Let readers switch deployments without leaving the page. The switcher is labeled "Deploy on", and a one-line caption under it describes the selected deployment's request and storage path. Match the Worker, host and router implementations and their deployment settings.
 
 - Cloudflare routes through a Worker to one Durable Object per database. Writes persist there before background backups to R2 or S3.
 - AWS on EC2 or Fargate runs separate databases on one host. S3 records commits and stores snapshots.

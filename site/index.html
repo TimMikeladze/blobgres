@@ -249,11 +249,17 @@ main { border-inline: 1px solid var(--rule); }
   opacity: .7;
 }
 .frame::after { left: auto; right: -6px; }
-.hero { display: grid; grid-template-columns: 47% 53%; align-items: center; padding-block: 20px; }
+.hero { display: grid; grid-template-columns: 47% 53%; align-items: center; padding-block: clamp(28px, 4vw, 56px); }
 .pitch { padding-block: 28px; padding-right: 24px; }
-h1 { font-size: clamp(42px, 4.9vw, 65px); font-weight: 570; }
+h1 { font-size: clamp(42px, 4.6vw, 62px); font-weight: 570; letter-spacing: -.035em; max-width: 11em; text-wrap: balance; }
 h1 span { color: var(--accent); }
-.pitch p { font-size: clamp(16px, 1.35vw, 18px); margin-top: 19px; max-width: 25em; line-height: 1.5; text-wrap: pretty; }
+.pitch p { font-size: clamp(16px, 1.35vw, 18px); margin-top: 22px; max-width: 29em; line-height: 1.55; text-wrap: pretty; }
+.call {
+  /* Code stays dark in both themes. */
+  display: block; width: fit-content; max-width: 100%; margin-top: 24px; padding: 11px 16px;
+  background: #101318; color: #e5eaf2; border: 1px solid #2b3039; border-radius: 7px;
+  font-size: 13px; line-height: 1.7; white-space: pre; overflow-x: auto;
+}
 .primary, .secondary { min-height: 44px; }
 .topology { width: 106%; margin: 0 0 0 -2%; container-type: inline-size; }
 .topology svg { display: block; width: 100%; stroke-linejoin: round; text-anchor: middle; }
@@ -275,8 +281,16 @@ h1 span { color: var(--accent); }
 .lookup { marker-start: url(#arrow); }
 .backup { stroke-dasharray: 5 4; }
 .deployment[aria-hidden=true] { display: none; }
+.topology figcaption { display: grid; justify-items: center; gap: 12px; margin-top: 6px; }
+.deploy { display: flex; align-items: center; gap: 12px; }
+.deploy > span { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.caption { max-width: 46ch; min-height: 3.1em; font-size: 14px; line-height: 1.55; text-align: center; text-wrap: balance; }
+.topology:not(:has(input[value=cloudflare]:checked)) [data-deployment=cloudflare],
+.topology:not(:has(input[value=aws]:checked)) [data-deployment=aws],
+.topology:not(:has(input[value=microvm]:checked)) [data-deployment=microvm],
+.topology:not(:has(input[value=fly]:checked)) [data-deployment=fly] { display: none; }
 .platforms {
-  display: flex; width: fit-content; margin: 8px auto 0; padding: 3px; gap: 2px;
+  display: flex; width: fit-content; margin: 0; padding: 3px; gap: 2px;
   background: var(--surface); border: 1px solid var(--rule); border-radius: 8px;
 }
 .platforms label { position: relative; }
@@ -295,6 +309,8 @@ h1 span { color: var(--accent); }
   .topology .extra { transform: translateY(6px); }
   .topology .customer { font-size: 18px; }
   .platforms span { font-size: 12px; padding: 6px 1.8cqw; }
+  .deploy { flex-direction: column; gap: 8px; }
+  .caption { font-size: 13px; }
 }
 @container (max-width: 390px) {
   .topology text { font-size: 22px; }
@@ -514,8 +530,11 @@ h1 span { color: var(--accent); }
   <main class="wrap">
     <section class="hero frame">
       <div class="pitch">
-        <h1>Serverless<br>Postgres on<br>object storage<span>.</span></h1>
-        <p>Create a Postgres database with your first query. Fork it for testing or restore it from S3, R2 or Tigris. On Cloudflare, you pay only for storage while it’s idle.</p>
+        <h1>Postgres for every tenant, stored in object storage<span>.</span></h1>
+        <p>Name a database in each request. blobgres creates it on the first query and backs it up to S3, R2 or Tigris, so you can fork a copy for testing or restore an earlier version. On Cloudflare, an idle database costs only its storage.</p>
+        <code class="call"><span class="comment">// The first query creates acme.</span>
+<span class="keyword">const</span> db = client.<span class="fn">tenant</span>(<span class="string">"acme"</span>);
+<span class="keyword">await</span> db.<span class="fn">query</span>(<span class="string">"select 1"</span>);</code>
         <div class="actions"><a class="primary" href="#examples"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Run locally</a><a class="secondary" href="./guide.html"><svg viewBox="0 0 24 24" class="icon book" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14"/></svg>Read docs</a></div>
       </div>
       <figure class="topology">
@@ -740,9 +759,14 @@ h1 span { color: var(--accent); }
     <text x="540" y="286" class="detail extra">+ snapshots</text>
   </g>
   </svg>
-  <div class="platforms" role="radiogroup" aria-label="Deployment architecture">
-    <label><input type="radio" name="deployment" value="cloudflare" aria-controls="view-cloudflare" checked><span>Cloudflare</span></label><label><input type="radio" name="deployment" value="aws" aria-controls="view-aws"><span>AWS host</span></label><label><input type="radio" name="deployment" value="microvm" aria-controls="view-microvm"><span>AWS MicroVMs</span></label><label><input type="radio" name="deployment" value="fly" aria-controls="view-fly"><span>Fly.io</span></label>
-  </div>
+  <figcaption>
+    <div class="deploy"><span id="deploy-label">Deploy on</span>
+      <div class="platforms" role="radiogroup" aria-labelledby="deploy-label">
+        <label><input type="radio" name="deployment" value="cloudflare" aria-controls="view-cloudflare" checked><span>Cloudflare</span></label><label><input type="radio" name="deployment" value="aws" aria-controls="view-aws"><span>AWS host</span></label><label><input type="radio" name="deployment" value="microvm" aria-controls="view-microvm"><span>AWS MicroVMs</span></label><label><input type="radio" name="deployment" value="fly" aria-controls="view-fly"><span>Fly.io</span></label>
+      </div>
+    </div>
+    <p class="caption" data-deployment="cloudflare">A Worker sends each request to that database’s Durable Object. Backups go to R2 or S3 in the background.</p><p class="caption" data-deployment="aws">One Bun host on EC2 or Fargate runs every database. Writes are logged to S3 before the reply.</p><p class="caption" data-deployment="microvm">A router starts one MicroVM per database. Writes are logged to S3 Express. Experimental.</p><p class="caption" data-deployment="fly">One Fly Machine keeps every database on its volume. Writes are logged to Tigris before the reply.</p>
+  </figcaption>
 </figure>
     </section>
     <dl class="spec frame"><div><dt><svg viewBox="0 0 24 24" class="icon database" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5c0 4-16 4-16 0s16-4 16 0Zm0 0v14c0 4-16 4-16 0V5m0 7c0 4 16 4 16 0"/></svg>Database</dt><dd>Postgres 19 in WASM</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon storage" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 9-4 9 4-9 4-9-4Zm0 0v12l9 4 9-4V6m-9 4v12"/></svg>Storage</dt><dd>S3 / R2 / Tigris</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon vector" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16M8 16l9-9m0 0h-5m5 0v5"/></svg>Vectors</dt><dd>pgvector 0.8.7</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon code" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>Connect</dt><dd>HTTP / Drizzle / Kysely / pgwire</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon coin" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-6-3.5c-.6-.9-1.7-1.5-3-1.5-1.7 0-3 .9-3 2.2 0 3 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2-1.3 0-2.4-.6-3-1.5M12 5.5v13"/></svg>Smallest host</dt><dd>Fly.io, $6.70/month</dd></div></dl>
