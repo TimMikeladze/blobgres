@@ -1,6 +1,6 @@
 # Landing page
 
-Run `bun run build:site` to generate the static site in `dist/site/`. Serve that directory to check the build. Keep the two HTML files together.
+Run `bun run build:site` to generate the static site in `dist/site/`. Serve that directory to check the build. Keep the two HTML files together. Run `bun run deploy:site` to publish it to https://blobgres.vercel.app.
 
 - `index.html` uses the selected dark Overview. Keep the isometric style, task selector and copyable examples.
 - `guide.html` uses the same theme and links back to the overview. Setup instructions and current limits should work without GitHub access.

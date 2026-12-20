@@ -22,6 +22,7 @@
   },
   "scripts": {
     "build:site": "bun site/build.ts --production",
+    "deploy:site": "bash scripts/deploy-site.sh",
     "build:wasm": "node build/build-wasm.mjs && bun build/build-template.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
