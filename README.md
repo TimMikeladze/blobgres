@@ -609,6 +609,7 @@ bun test test/pgwire-transports.test.ts                                    # TLS
 bun test test/template.test.ts                                             # new databases from the template: no initdb, replicate, restore
 bun test test/memory-budget.test.ts                                        # BLOBGRES_MEMORY_MB: shared_buffers share, cache sized from the heap, split between tenants
 npm run dev & bun test test/e2e-client.test.ts                            # full stack in workerd (skips if not running)
+bun test test/cloudflare-bench.test.ts                                     # workload mix through the Worker (workerd, or BLOBGRES_BENCH_URL)
 bun test test/site.test.ts                                                 # landing page, deployment diagrams and local guide
 ```
 

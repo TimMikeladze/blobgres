@@ -16,6 +16,8 @@ pg_trgm index on `posts.title`, and `docs(id, emb vector(384))` with an HNSW cos
 | Embeddings | 5k × 384-d | 20k × 384-d (more stops loading, see Limits) |
 | Peak load | 5 req/s | 50 req/s |
 
+The tiny profile (100 / 1k / 5k rows, 500 embeddings, 5 req/s) is for smoke runs and the benchmark test.
+
 Request mix, each one HTTP request:
 
 | Op | Share | SQL |
@@ -42,6 +44,34 @@ the profile's rate, and prints JSON lines: per-op p50/p95/p99 from the client, t
 `Server-Timing` (time inside Cloudflare, database included), and the database's `status()` before and
 after. Local `wrangler dev` is fine for debugging it, not for numbers: local workerd doesn't enforce the
 128MB limit or the 30s write limit.
+
+## Benchmark test
+
+`test/cloudflare-bench.test.ts` runs the same mix (`bench/mix.ts`) as a test: it seeds the tiny
+profile with 100 embeddings, runs closed loops at concurrency 1 and 8 and an open loop at twice the
+profile rate, then destroys the database. It fails on any error, on a response without
+`Server-Timing`, on an open loop that falls behind its rate, or on a replication error.
+`bun run verify` runs it against local workerd, where it takes ~10s.
+
+```bash
+bun test test/cloudflare-bench.test.ts                     # BLOBGRES_URL, default http://127.0.0.1:8787, token dev-token
+BLOBGRES_BENCH_URL=https://<worker>.workers.dev BLOBGRES_BENCH_TOKEN=$BLOBGRES_TOKEN \
+  BLOBGRES_BENCH_SECONDS=10 bun test test/cloudflare-bench.test.ts
+#   BLOBGRES_BENCH_PROFILE=tiny|hobby|medium  BLOBGRES_BENCH_DOCS=N
+#   BLOBGRES_BENCH_VERBOSE=1 (print every JSON line)  BLOBGRES_BENCH_OUT=file.json (write them)
+```
+
+It prints one JSON line with each run's req/s, client and server p50/p95/p99. A run against a fresh
+Worker deployed from `example/` (Dec 2026, 10s per run, same client machine as below):
+
+| Run | req/s | client p50 | server p50 | server p95 | server p99 | errors |
+|---|---|---|---|---|---|---|
+| closed, c=1 | 13.2 | 75ms | 39ms | 61ms | 85ms | 0 |
+| closed, c=8 | 98.1 | 76ms | 43ms | 58ms | 80ms | 0 |
+| open loop, 10/s | 9.9 | 72ms | 42ms | 57ms | 92ms | 0 |
+
+A Worker's clock moves in whole milliseconds and only across I/O, so server times are whole numbers; they still cover the Durable Object, which the Worker awaits. On local
+workerd server time rounds to 0–2ms; those numbers catch regressions, not Cloudflare's speed.
 
 ## Results (Cloudflare, Dec 2026)
 
@@ -149,6 +179,7 @@ Medium did not finish on Fly:
 ## Checklist
 
 - [x] bench/workload.ts
+- [x] test/cloudflare-bench.test.ts: the mix in `bun run verify`, or against a deployed Worker
 - [x] Hobby on Cloudflare: baseline, then cache and shared_buffers changes
 - [x] Medium on Cloudflare: loads within the 30s limit, sustains 50 req/s
 - [ ] Medium p95 under 100ms: needs more memory than a Durable Object has, or a smaller working set
