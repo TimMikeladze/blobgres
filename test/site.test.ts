@@ -67,6 +67,14 @@ test("the overview covers direct pgwire and the WebSocket proxy", () => {
   expect(html).toContain("over a WebSocket on Cloudflare, Fargate and MicroVMs, through pgwire-proxy");
 });
 
+test("How it works and Connect step through their tabs as the page scrolls", () => {
+  const html = render();
+  expect(html).toContain('<section class="flows frame" id="how-it-works" data-scroll-tabs style="--steps: 5">');
+  expect(html).toContain('<section class="flows frame" id="connect" data-scroll-tabs style="--steps: 4">');
+  expect(site("index.css")).toMatch(/\.flows\[data-scroll-tabs\] > \* \{ position: sticky;/);
+  expect(site("page.js")).toContain('querySelectorAll("[data-scroll-tabs]")');
+});
+
 test("the production build ships the dark overview and its local guide", () => {
   const output = mkdtempSync(join(tmpdir(), "blobgres-site-"));
   try {

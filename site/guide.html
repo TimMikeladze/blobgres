@@ -358,6 +358,48 @@ article section { scroll-margin-top: 20px; }
       addEventListener("pageshow", show);
     }
 
+    // Scrolling through a pinned section steps through its tabs. Picking a tab scrolls to that tab's slice.
+    for (const section of document.querySelectorAll("[data-scroll-tabs]")) {
+      const options = Array.from(section.querySelectorAll('[role="radiogroup"] input'));
+      const columns = Array.from(section.children);
+      let target = null;
+      function geometry() {
+        if (getComputedStyle(columns[0]).position !== "sticky") return null;
+        const style = getComputedStyle(section);
+        const top = parseFloat(style.paddingTop);
+        const area = section.clientHeight - top - parseFloat(style.paddingBottom);
+        const travel = area - Math.max(...columns.map(c => c.offsetHeight));
+        if (travel <= 0) return null;
+        const start = section.getBoundingClientRect().top + top - parseFloat(getComputedStyle(columns[0]).top);
+        return { start, travel };
+      }
+      function sync() {
+        const g = geometry();
+        if (!g || target !== null) return;
+        const progress = Math.min(Math.max(-g.start / g.travel, 0), 1);
+        const option = options[Math.min(options.length - 1, Math.floor(progress * options.length))];
+        if (option.checked) return;
+        option.checked = true;
+        option.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      section.addEventListener("change", event => {
+        if (!event.isTrusted) return;
+        const g = geometry();
+        if (!g) return;
+        const index = options.indexOf(event.target);
+        target = scrollY + g.start + (index + 0.5) / options.length * g.travel;
+        const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+        scrollTo({ top: target, behavior: smooth ? "smooth" : "auto" });
+        const release = () => { target = null; };
+        if ("onscrollend" in window && smooth && Math.abs(scrollY - target) > 1) addEventListener("scrollend", release, { once: true });
+        else requestAnimationFrame(release);
+      });
+      addEventListener("scroll", sync, { passive: true });
+      addEventListener("resize", sync);
+      addEventListener("pageshow", sync);
+      sync();
+    }
+
     const toc = document.querySelector(".toc");
     if (toc) {
       const items = Array.from(toc.querySelectorAll("a"));

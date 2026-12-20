@@ -231,7 +231,7 @@ function topology() {
 type Flow = { id: string; symbol: SymbolName; label: string; body: string; file: string; code: string };
 
 function flows(id: string, title: string, name: string, items: readonly Flow[]) {
-  return `<section class="flows frame" id="${id}">
+  return `<section class="flows frame" id="${id}" data-scroll-tabs style="--steps: ${items.length}">
       <div>
         <h2>${title}</h2>
         <div class="choices" role="radiogroup" aria-label="${title} examples">

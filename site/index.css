@@ -148,6 +148,11 @@ h1 span { color: var(--accent); }
 .choices .next { width: 14px; }
 .samples { min-width: 0; }
 .samples .editor { min-height: 305px; }
+/* On wide screens both columns stay pinned while the section scrolls past, and page.js checks the tab for each slice of the scroll. */
+@media (min-width: 801px) and (min-height: 600px) {
+  .flows[data-scroll-tabs] { min-height: calc(520px + var(--steps) * 30svh); }
+  .flows[data-scroll-tabs] > * { position: sticky; top: max(24px, calc(50svh - 270px)); align-self: start; }
+}
 @media (max-width: 1030px) {
   :root { --inset: 28px; }
   .spec { gap: 12px; }

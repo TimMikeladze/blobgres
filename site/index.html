@@ -383,6 +383,11 @@ h1 span { color: var(--accent); }
 .choices .next { width: 14px; }
 .samples { min-width: 0; }
 .samples .editor { min-height: 305px; }
+/* On wide screens both columns stay pinned while the section scrolls past, and page.js checks the tab for each slice of the scroll. */
+@media (min-width: 801px) and (min-height: 600px) {
+  .flows[data-scroll-tabs] { min-height: calc(520px + var(--steps) * 30svh); }
+  .flows[data-scroll-tabs] > * { position: sticky; top: max(24px, calc(50svh - 270px)); align-self: start; }
+}
 @media (max-width: 1030px) {
   :root { --inset: 28px; }
   .spec { gap: 12px; }
@@ -498,6 +503,48 @@ h1 span { color: var(--accent); }
       choices.onchange = show;
       show();
       addEventListener("pageshow", show);
+    }
+
+    // Scrolling through a pinned section steps through its tabs. Picking a tab scrolls to that tab's slice.
+    for (const section of document.querySelectorAll("[data-scroll-tabs]")) {
+      const options = Array.from(section.querySelectorAll('[role="radiogroup"] input'));
+      const columns = Array.from(section.children);
+      let target = null;
+      function geometry() {
+        if (getComputedStyle(columns[0]).position !== "sticky") return null;
+        const style = getComputedStyle(section);
+        const top = parseFloat(style.paddingTop);
+        const area = section.clientHeight - top - parseFloat(style.paddingBottom);
+        const travel = area - Math.max(...columns.map(c => c.offsetHeight));
+        if (travel <= 0) return null;
+        const start = section.getBoundingClientRect().top + top - parseFloat(getComputedStyle(columns[0]).top);
+        return { start, travel };
+      }
+      function sync() {
+        const g = geometry();
+        if (!g || target !== null) return;
+        const progress = Math.min(Math.max(-g.start / g.travel, 0), 1);
+        const option = options[Math.min(options.length - 1, Math.floor(progress * options.length))];
+        if (option.checked) return;
+        option.checked = true;
+        option.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      section.addEventListener("change", event => {
+        if (!event.isTrusted) return;
+        const g = geometry();
+        if (!g) return;
+        const index = options.indexOf(event.target);
+        target = scrollY + g.start + (index + 0.5) / options.length * g.travel;
+        const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+        scrollTo({ top: target, behavior: smooth ? "smooth" : "auto" });
+        const release = () => { target = null; };
+        if ("onscrollend" in window && smooth && Math.abs(scrollY - target) > 1) addEventListener("scrollend", release, { once: true });
+        else requestAnimationFrame(release);
+      });
+      addEventListener("scroll", sync, { passive: true });
+      addEventListener("resize", sync);
+      addEventListener("pageshow", sync);
+      sync();
     }
 
     const toc = document.querySelector(".toc");
@@ -803,7 +850,7 @@ h1 span { color: var(--accent); }
       </div>
     </div>
   </section>
-    <section class="flows frame" id="how-it-works">
+    <section class="flows frame" id="how-it-works" data-scroll-tabs style="--steps: 5">
       <div>
         <h2>How it works</h2>
         <div class="choices" role="radiogroup" aria-label="How it works examples">
@@ -886,7 +933,7 @@ h1 span { color: var(--accent); }
   </div></div>
       </div>
     </section>
-    <section class="flows frame" id="connect">
+    <section class="flows frame" id="connect" data-scroll-tabs style="--steps: 4">
       <div>
         <h2>Connect</h2>
         <div class="choices" role="radiogroup" aria-label="Connect examples">
