@@ -335,6 +335,8 @@ export class TenantEngine {
         console.log(`[blobgres ${tenant}] new database from template`, { chunks });
       }
       this.fs = fs;
+      // A process restart loses its timer, while dirty versions and open cuts survive on disk.
+      if (this.rep?.pending && !this.rep.fenced && !this.fencedReason) this.scheduleReplication();
     })().catch((e) => {
       this.storageReady = undefined;
       throw e;

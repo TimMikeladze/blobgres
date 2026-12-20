@@ -24,6 +24,8 @@ The destination reserves its HEAD before placing independent pins on the owners 
 
 Both journal modes require strongly consistent conditional object writes. Each group commit stages bytes under a generation-specific segment key and adds one conditional PUT to advance `j/COMMIT`. Recovery reads only published segments and the committed length of each generation's last segment. A failed response may still mean the operation committed. Reconcile an uncertain SQL operation before retrying it.
 
+After a Bun host restarts, reopening storage for a tenant resumes pending snapshot work. A status request is enough to trigger this without booting Postgres. The host does not scan inactive tenant directories on startup. Use an explicit replicate call when you need to wait for publication.
+
 Background replication captures the replay segment before freezing the files. After publishing HEAD it can delete earlier segments. Never apply a bucket expiry rule to the journal or its commit marker. If the previous version already removed required segments or snapshot objects, upgrading cannot recreate those bytes.
 
 ## Check recovery locally

@@ -64,3 +64,23 @@ test("in-memory tenants without a journal are never closed", async () => {
   expect(await count(h, "a")).toBe(1);
   await h.shutdown();
 }, 60_000);
+
+test("opening a dirty local database resumes snapshot shipping without another write", async () => {
+  const store = new MemoryStore();
+  const env = { BLOBGRES_DATA_DIR: mkdtempSync(join(tmpdir(), "resume-")) };
+  const first = host(env, store);
+  await ok(first.api("a").exec("a", "create table t(id int); insert into t values (1)"));
+  await first.shutdown(); // Stop the pending alarm before it can publish the first base.
+  const reopened = host(env, store);
+  try {
+    const status = await ok(reopened.api("a").status("a"));
+    expect(status.booted).toBe(false);
+    expect(status.replication?.pending).toBe(true);
+    await reopened.closeIdle(0); // Run scheduled work now.
+    const manifest = await store.get("tenants/a/HEAD");
+    expect(manifest).toBeTruthy();
+    const fresh = host({ BLOBGRES_DATA_DIR: mkdtempSync(join(tmpdir(), "resume-new-")) }, store);
+    try { expect(await count(fresh, "a")).toBe(1); }
+    finally { await fresh.shutdown(); }
+  } finally { await reopened.shutdown(); }
+}, 30000);
