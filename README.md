@@ -779,3 +779,8 @@ port 8080 and installs the client with `bun add blobgres`.
 `bun bench/cost-model.ts` estimates the monthly bill on Cloudflare and AWS for a scenario (built-ins or
 your own JSON). `bun bench/billed-rows.ts` measures the SQLite rows Cloudflare bills per operation against
 a running worker. [COSTS.md](COSTS.md) has where the money goes and the redesign that cuts it.
+
+## License
+
+[MIT](LICENSE). The npm package includes PGlite and other WASM builds under their own licenses, listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

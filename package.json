@@ -1,7 +1,7 @@
 {
   "name": "blobgres",
   "version": "0.1.0",
-  "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Multi-tenant Postgres (PGlite) on Cloudflare Durable Objects, replicated to S3/R2.",
   "exports": {
@@ -40,6 +40,7 @@
     "deploy:fly": "bash scripts/deploy-fly.sh",
     "build:dist": "node build/build-dist.mjs",
     "prepare": "npm run build:dist",
+    "prepack": "env -u BLOBGRES_EXTENSIONS npm run build:wasm",
     "manage": "bun src/manage/main.ts",
     "blobgres": "bun src/manage/cli.ts",
     "verify": "bash scripts/verify.sh"
@@ -69,6 +70,7 @@
     "src",
     "build",
     "README.md",
+    "THIRD_PARTY_NOTICES.md",
     "console",
     "site/fonts"
   ],

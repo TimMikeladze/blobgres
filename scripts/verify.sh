@@ -87,6 +87,29 @@ def check_report(path):
         raise SystemExit(f"Missing test results for {sorted(map(str, missing))}")
     print(f"Verified {report.attrib['tests']} tests across {len(files)} files, no skips.")
 
+def check_package(tmp, env, wrangler):
+    # Pack from a copy without ignored files, as in a clean checkout, so files left over from an
+    # earlier build cannot hide a missing build step. Then bundle a Worker from the packed package.
+    checkout = tmp / "checkout"
+    listed = subprocess.run(["git", "ls-files", "-coz", "--exclude-standard"],
+                            check=True, capture_output=True, text=True).stdout
+    for name in filter(None, listed.split("\0")):
+        if (root / name).is_file():
+            (checkout / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(root / name, checkout / name)
+    (checkout / "node_modules").symlink_to(root / "node_modules")
+    subprocess.run(["npm", "pack", "--silent", "--pack-destination", tmp], cwd=checkout, env=env, check=True)
+    package = tmp / "consumer/node_modules/blobgres"
+    package.mkdir(parents=True)
+    [tarball] = tmp.glob("blobgres-*.tgz")
+    subprocess.run(["tar", "-xzf", tarball, "-C", package, "--strip-components=1"], check=True)
+    (package / "node_modules").symlink_to(root / "node_modules")
+    consumer = tmp / "consumer"
+    shutil.copy(root / "example/wrangler.jsonc", consumer)
+    (consumer / "worker.ts").write_text('export { TenantDatabase, default } from "blobgres/server";\n')
+    subprocess.run([wrangler, "deploy", "--dry-run", "--outdir", tmp / "packed-worker"],
+                   cwd=consumer, env=env, check=True)
+
 def verify(tmp):
     subprocess.run(["node", "build/build-dist.mjs", tmp / "dist"], check=True)
     if subprocess.call(["diff", "-r", "-x", "site", "dist", tmp / "dist"]):
@@ -105,6 +128,7 @@ def verify(tmp):
     wrangler = root / "node_modules/.bin/wrangler"
     subprocess.run([wrangler, "deploy", "--dry-run", "--outdir", tmp / "worker"],
                    cwd=example, env=env, check=True)
+    check_package(tmp, env, wrangler)
 
     s3_port = str(port())
     env["S3_TEST_ENDPOINT"] = "http://127.0.0.1:" + s3_port
