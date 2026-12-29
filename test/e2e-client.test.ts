@@ -351,3 +351,77 @@ test.skipIf(!up)("the Worker: unknown names, forks onto existing databases, NaN,
   }
   await target.destroy();
 });
+
+test.skipIf(!up)("the Worker: timeouts and cancel requests end a running query, and others are answered meanwhile", async () => {
+  const pg = (await import("pg")).default;
+  const { proxyPgWire } = await import("../src/node/pgwire-proxy");
+  const id = `limits-${Date.now()}`;
+  const db = client.tenant(id);
+  await db.create();
+  await db.exec("create table t(a int primary key, b text); insert into t select g, md5(g::text) from generate_series(1, 20000) g");
+  const slow = "select count(*) from generate_series(1, 2000000000)";
+  const proxy = await proxyPgWire({ url, port: 0 });
+  const connect = async (o: object = {}) => {
+    const c = new pg.Client({ host: "127.0.0.1", port: proxy.port, database: id, user: "app", password: "dev-token", ...o });
+    c.on("error", () => {});
+    await c.connect();
+    return c as any;
+  };
+  const timed = async (p: Promise<unknown>) => {
+    const t = performance.now();
+    const e: any = await p.then(() => null, (e) => e);
+    return { e, ms: performance.now() - t };
+  };
+  try {
+    const c = await connect({ statement_timeout: 300 });
+    // Also deep inside PL/pgSQL's exception blocks (setjmp).
+    for (const q of [slow, "select pg_sleep(20)", "do $$ begin loop begin perform 1/0; exception when others then null; end; end loop; end $$"]) {
+      const r = await timed(c.query(q));
+      expect(r.e).toMatchObject({ code: "57014", message: "canceling statement due to statement timeout" });
+      expect(r.ms).toBeGreaterThan(200);
+      expect(r.ms).toBeLessThan(3000);
+    }
+    expect((await c.query("select count(*)::int n from t")).rows).toEqual([{ n: 20000 }]);
+    const r = await timed(db.transaction([{ sql: "set local statement_timeout = 300" }, { sql: slow }]));
+    expect(r.e).toMatchObject({ status: 400, code: "57014" });
+
+    const [a, b] = [await connect(), await connect()];
+    const running = timed(a.query(slow));
+    await Bun.sleep(300);
+    expect((await timed(db.status())).ms).toBeLessThan(1000);
+    const cancel = async (pid: number, key: number) => {
+      const s = await Bun.connect({ hostname: "127.0.0.1", port: proxy.port, socket: { data() {} } });
+      const m = Buffer.alloc(16);
+      m.writeInt32BE(16, 0);
+      m.writeInt32BE(80877102, 4);
+      m.writeInt32BE(pid, 8);
+      m.writeInt32BE(key, 12);
+      s.write(m);
+    };
+    await cancel(b.processID, b.secretKey); // runs nothing
+    await cancel(a.processID, a.secretKey);
+    const done = await running;
+    expect(done.e).toMatchObject({ code: "57014", message: "canceling statement due to user request" });
+    expect(done.ms).toBeLessThan(5000);
+    expect((await a.query("select 1 a")).rows).toEqual([{ a: 1 }]);
+    expect((await b.query("select 1 a")).rows).toEqual([{ a: 1 }]);
+    await Promise.all([a.end(), b.end(), c.end()]);
+
+    // Backups taken in the middle of statements restore to a consistent database.
+    let writing = true;
+    const writes = (async () => {
+      for (let i = 0; i < 6; i++) await db.exec("update t set b = md5(b || a), a = a + 100000 * (case when a > 100000 then -1 else 1 end)");
+      writing = false;
+    })();
+    for (let i = 0; writing; i++) await db.replicate({ base: i % 3 === 0 });
+    await writes;
+    const want = (await db.query("select md5(string_agg(a || b, ',' order by a)) h from t")).rows;
+    await db.replicate();
+    await db.resetFromRemote();
+    expect((await db.query("select md5(string_agg(a || b, ',' order by a)) h from t")).rows).toEqual(want);
+    expect((await db.query("select count(*)::int n from t where a between 1 and 300000")).rows).toEqual([{ n: 20000 }]);
+  } finally {
+    proxy.stop();
+  }
+  await db.destroy();
+}, 120_000);

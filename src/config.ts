@@ -6,6 +6,8 @@
  *   never spans a 64KB chunk, every chunk is written whole in a transaction, and replication,
  *   journal replay and restores all move whole chunks of one consistent version). Without them a
  *   random-row update writes ~10% fewer rows and later reads of its pages ~70% fewer.
+ * - no progress messages from crash recovery: their timer outlives it here, where recovery and
+ *   queries share a process, and interrupts.ts would take it for a statement_timeout
  */
 export const DEFAULT_POSTGRESQL_CONF = [
   "shared_buffers=8MB",
@@ -19,6 +21,7 @@ export const DEFAULT_POSTGRESQL_CONF = [
   "wal_init_zero=off",
   "checkpoint_timeout=5min",
   "full_page_writes=off",
+  "log_startup_progress_interval=0",
 ];
 
 /** PGlite's main module minimum memory after build/build-wasm.mjs patching. */

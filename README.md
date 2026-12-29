@@ -317,7 +317,7 @@ PGlite's protocol handler; replies wait until the commit is durable, as on the H
   transaction or with named prepared statements gets FATAL `57P01` and is closed; pools reconnect.
 - Status, history and backups don't wait for an open transaction. Deleting or resetting a database ends its
   connections with FATAL `57P01`.
-- On the Bun host, cancel requests (Ctrl+C in `psql`, or from a driver), `statement_timeout`,
+- Cancel requests (Ctrl+C in `psql`, or from a driver), `statement_timeout`,
   `transaction_timeout` and the idle timeouts work. See [Query limits](#query-limits).
 - `COPY ... FROM STDIN` is refused, here and over HTTP: Postgres asking PGlite for COPY data hangs the
   process. `COPY ... TO STDOUT` works.
@@ -343,10 +343,14 @@ psql "postgres://app:$BLOBGRES_TOKEN@db.example.com:5432/acme?sslmode=verify-ful
 alter role postgres set statement_timeout = '30s';
 ```
 
-Postgres in WASM has no signals, so the Bun host adds a check to PGlite's interrupt polling. Each open
-database also runs in its own thread, so a long query doesn't hold up the others. Not on Cloudflare: a
-Worker's clock stands still while a query computes, so timeouts and cancel requests can't take effect there.
-`limits.cpu_ms` in `wrangler.jsonc` is the limit, and reaching it restarts the database.
+Postgres in WASM has no signals, so blobgres adds a check to PGlite's interrupt polling. On the Bun host each
+open database also runs in its own thread, so a long query doesn't hold up the others.
+
+A Durable Object has one thread, so there a long query is suspended every few milliseconds (WebAssembly
+JSPI) to let cancel requests and status calls in. Timeouts are less exact on Cloudflare, because its clock
+leaves out most of the time spent computing: in our tests, queries that compute without a pause ended 2 to 3
+seconds after limits of 0.5, 3 and 10 seconds. They never end early, and time spent waiting (`pg_sleep`)
+counts exactly. `limits.cpu_ms` in `wrangler.jsonc` still applies, and reaching it restarts the database.
 
 #### Over a WebSocket (Cloudflare included)
 
@@ -585,7 +589,7 @@ index: chunk → pack, offset, length. Locally, `fs_loc` records where every com
 - *Faults.* Reading a chunk that is only remote fails with `EIO`; Postgres reports `could not read block`,
   the statement aborts cleanly, the Durable Object fetches the chunk plus readahead (16 chunks, doubling on
   sequential faults up to 16MB; small files whole) with coalesced range GETs, and runs the statement
-  again. Postgres has no way to wait on I/O from WASM here (JSPI can't cross PGlite's setjmp trampolines),
+  again. Postgres can't wait for I/O in the middle of a read (a query is suspended only at interrupt checks),
   so retrying is the mechanism. A cold full scan converges in a handful of rounds.
 - *Never fails where Postgres can't take it.* Truncation runs inside a critical section in Postgres, so
   truncating a file with remote chunks moves their locations instead of reading them. Whole-chunk
@@ -700,7 +704,7 @@ PGlite's filesystem during startup. `pglite.wasm`'s imported memory minimum is p
   `exec` without transaction control, and `exec` that is one `BEGIN ... COMMIT` block. An `exec` that
   mixes committed and uncommitted parts (`...; COMMIT; ...`) is refused before execution.
   Use [keyed batches](docs/sql-safety.md) to retry a write whose response was lost.
-- On Cloudflare, `statement_timeout` and cancel requests don't take effect ([why](#query-limits)).
+- On Cloudflare, `statement_timeout` can end a computing query a few seconds late ([why](#query-limits)).
 - No interactive transactions over HTTP (Drizzle's `pg-proxy` has none either); use `transaction([...])`, or
   pgwire on a Bun host.
 - Live queries rerun after every write to the database, not only writes to the tables they read: on a

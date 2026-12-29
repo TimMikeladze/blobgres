@@ -23,7 +23,7 @@ export interface EngineHost {
      */
     exists?(tenant: string): boolean | Promise<boolean>;
     /**
-     * Lets timeouts and cancel requests interrupt running SQL (src/node/interrupts.ts). `begin` names
+     * Lets timeouts and cancel requests interrupt running SQL (src/wasm/interrupts.ts). `begin` names
      * the connection whose SQL runs until `end`; Postgres is left alone outside of that.
      */
     interrupts?: {

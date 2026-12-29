@@ -1,6 +1,7 @@
 import type { WireSession } from "../engine/tenant-engine";
 import { SessionLostError } from "../engine/tenant-engine";
-import { cancelBuffer, clearCancel, interruptAll, interruptibleWasm, requestCancel } from "./interrupts";
+import { cancelBuffer, clearCancel, interruptAll, requestCancel } from "../wasm/interrupts";
+import { interruptibleWasm } from "./interrupts";
 import type { HostEnv } from "./host";
 import type { EngineMethod, OpenTenant, UnitWire } from "./tenant";
 

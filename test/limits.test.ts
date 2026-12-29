@@ -3,6 +3,12 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
+import { PGlite } from "@electric-sql/pglite";
+import { DEFAULT_POSTGRESQL_CONF } from "../src/config";
+import { DOStorageFS } from "../src/fs/do-storage-fs";
+import { interruptibleWasm } from "../src/node/interrupts";
+import { bunSqliteStorage } from "../src/node/sqlite-storage";
+import { cancelBuffer, Interrupts } from "../src/wasm/interrupts";
 import { createClient } from "../src/client/index";
 import { TenantHost, type HostEnv } from "../src/node/host";
 import { hostServe, listenPgWire } from "../src/node/pgwire";
@@ -28,6 +34,8 @@ async function server(env: Partial<HostEnv> = {}) {
   return { host, http, wire, client, connect };
 }
 const SLOW = "select count(*) from generate_series(1, 200000000)";
+/** Handles an error after another: Postgres sets its timers again each time. */
+const ERRORS = "do $$ begin loop begin perform 1/0; exception when others then null; end; end loop; end $$";
 const timed = async <T,>(p: Promise<T>) => {
   const t = performance.now();
   const v = await p.then((r) => ({ r, e: undefined }), (e) => ({ r: undefined, e }));
@@ -40,7 +48,7 @@ for (const threads of ["1", "0"]) {
     const db = client.tenant("a");
     await db.exec("create table t(n int)");
     const c = await connect("a", { statement_timeout: 200 });
-    for (const q of [SLOW, "select pg_sleep(20)", "do $$ begin loop end loop; end $$"]) {
+    for (const q of [SLOW, "select pg_sleep(20)", "do $$ begin loop end loop; end $$", ERRORS]) {
       const r = await timed(c.query(q));
       expect(r.e).toMatchObject({ code: "57014", message: "canceling statement due to statement timeout" });
       expect(r.ms).toBeLessThan(1500);
@@ -183,3 +191,21 @@ test("transaction and idle timeouts end the connection, not the database", async
   expect((await db.query("select n from t")).rows).toEqual([{ n: 2 }]);
   await other.end();
 });
+
+test("after a crash, a query may run past the 10 seconds at which recovery would report progress", async () => {
+  const storage = bunSqliteStorage(":memory:") as any;
+  const boot = async () => {
+    const interrupts = new Interrupts(new Int32Array(cancelBuffer()));
+    const fs = new DOStorageFS(storage);
+    const module = await interruptibleWasm();
+    interrupts.attach(fs, module);
+    const pg = await PGlite.create({ fs, pgliteWasmModule: module, postgresqlconf: [...DEFAULT_POSTGRESQL_CONF] } as any);
+    return { interrupts, pg };
+  };
+  const a = await boot();
+  await a.pg.exec("create table t(a int); insert into t values (1)");
+  const { interrupts, pg } = await boot(); // the first one never shut down
+  interrupts.begin(7);
+  expect((await pg.query("select pg_sleep(11), (select a from t) a")).rows).toMatchObject([{ a: 1 }]);
+  interrupts.end();
+}, 30_000);

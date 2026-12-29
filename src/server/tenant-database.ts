@@ -4,6 +4,8 @@ import * as wasm from "../wasm/generated/index";
 import manifest from "../wasm/generated/manifest.json";
 import template from "../wasm/generated/template";
 import { installWasmShim } from "../wasm/shim";
+import { Interrupts, clearCancel, localFlags, requestCancel } from "../wasm/interrupts";
+import { Suspension } from "../wasm/suspend";
 import { bundledExtensions } from "../wasm/extensions";
 import { fromDurableObjectStorage } from "../fs/storage";
 import { DEFAULT_POSTGRESQL_CONF, INITIAL_MEMORY } from "../config";
@@ -19,10 +21,15 @@ import { PgWireConnection, pgwireTenant, type WireBackend } from "./pgwire";
  */
 export class TenantDatabase extends DurableObject<PgliteEnv> {
   private readonly engine: TenantEngine;
+  /** Cancel requests for running queries, and the connections they may name. */
+  private readonly flags = localFlags();
+  private readonly connections = new Map<number, { secret: number; running: number }>();
 
   constructor(ctx: DurableObjectState, env: PgliteEnv) {
     super(ctx, env);
     installWasmShim(wasm.PRECOMPILED);
+    const suspension = new Suspension(wasm.trampolines);
+    const interrupts = new Interrupts(this.flags, suspension);
     this.engine = new TenantEngine(
       {
         storage: fromDurableObjectStorage(ctx.storage as any),
@@ -33,10 +40,12 @@ export class TenantDatabase extends DurableObject<PgliteEnv> {
           await ctx.storage.deleteAlarm();
           await ctx.storage.deleteAll();
         },
-        createPg: (fs, extra) => {
+        interrupts,
+        createPg: async (fs, extra) => {
           installWasmShim(wasm.PRECOMPILED);
           const names = (env.BLOBGRES_EXTENSIONS ?? manifest.extensions.join(",")).split(",").map((s) => s.trim()).filter(Boolean);
-          return PGlite.create({
+          interrupts.attach(fs, wasm.pgliteWasm);
+          const pg = await PGlite.create({
             fs,
             pgliteWasmModule: wasm.pgliteWasm,
             initdbWasmModule: wasm.initdbWasm,
@@ -45,6 +54,8 @@ export class TenantDatabase extends DurableObject<PgliteEnv> {
             postgresqlconf: [...DEFAULT_POSTGRESQL_CONF, ...extra],
             extensions: bundledExtensions(names, wasm.EXTENSION_BUNDLES),
           });
+          suspension.attach(pg);
+          return pg;
         },
         exists: (name) => env.TENANT_DB.get(env.TENANT_DB.idFromName(name)).exists(),
         zstdWasm: wasm.zstdWasm,
@@ -72,15 +83,30 @@ export class TenantDatabase extends DurableObject<PgliteEnv> {
       env: this.env,
       openWire: async (db, session) => {
         let closed = false;
+        const pid = session.pid;
+        const c = { secret: session.secret ?? 0, running: 0 };
+        if (pid) this.connections.set(pid, c);
         return {
           start: (o) => engine.wireStart(db, session, o),
-          cycle: (bytes, o) => engine.wire(db, session, bytes, o),
+          cycle: async (bytes, o) => {
+            c.running++;
+            try {
+              return await engine.wire(db, session, bytes, o);
+            } finally {
+              if (!--c.running && pid) clearCancel(this.flags, pid);
+            }
+          },
           close: async (statements) => {
             if (closed) return;
             closed = true;
+            if (pid) this.connections.delete(pid);
             await engine.wireClose(db, session, statements);
           },
         };
+      },
+      cancel: (pid, secret) => {
+        const c = this.connections.get(pid);
+        if (c?.running && c.secret && c.secret === secret) requestCancel(this.flags, pid);
       },
     };
     const pair = new WebSocketPair();

@@ -4,15 +4,14 @@
  *
  * Postgres already polls: CHECK_FOR_INTERRUPTS() calls ProcessInterrupts() when InterruptPending is
  * set. patchInterrupts() replaces the body of ProcessInterrupts with a wrapper (its original body
- * moves to a new function at the end) that calls the emscripten_date_now import every POLL_EVERY
- * calls, runs the original, and sets InterruptPending again so that polling goes on. The host's
- * side of that import (interrupts.ts) delivers timers and cancel requests that are due.
+ * moves to a new function at the end) that calls the emscripten_date_now import every
+ * `pollEvery` calls, runs the original, and sets InterruptPending again so that polling goes on. The
+ * host's side of that import (interrupts.ts) delivers timers and cancel requests that are due. A
+ * prime number of calls, or a loop could have every poll meet Postgres at the same point.
  *
- * Only for hosts with a clock that runs during a query: in a Worker, Date.now() stands still
- * until the next I/O.
+ * With `importTable` the module also imports its function table instead of making it, so that
+ * trampolines.ts can call through it (Workers, see suspend.ts).
  */
-const POLL_EVERY = 256; // a power of two
-
 const uleb = (v: number): number[] => {
   const o: number[] = [];
   do {
@@ -38,7 +37,11 @@ const sleb = (v: number): number[] => {
 
 class Reader {
   p = 0;
-  constructor(readonly b: Uint8Array) {}
+  readonly b: Uint8Array;
+  // Spelled out: build-wasm.mjs runs this file in Node, which only strips types.
+  constructor(b: Uint8Array) {
+    this.b = b;
+  }
   u() {
     let r = 0, s = 0, x;
     do {
@@ -69,8 +72,20 @@ class Reader {
   }
 }
 
+/** The type of the module's function table, as its table section has it. */
+export function tableType(bytes: Uint8Array): Uint8Array {
+  for (let p = 8; p < bytes.length; ) {
+    const r = new Reader(bytes);
+    r.p = p + 1;
+    const size = r.u();
+    if (bytes[p] === 4) return bytes.slice(r.p + 1, r.p + size);
+    p = r.p + size;
+  }
+  throw new Error("no table section");
+}
+
 /** pglite.wasm in, the patched module out. */
-export function patchInterrupts(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+export function patchInterrupts(bytes: Uint8Array, { importTable = false, pollEvery = 251 } = {}): Uint8Array<ArrayBuffer> {
   const sections: { id: number; body: Uint8Array }[] = [];
   for (let p = 8; p < bytes.length; ) {
     const r = new Reader(bytes);
@@ -87,7 +102,9 @@ export function patchInterrupts(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
 
   let importedFuncs = 0, importedGlobals = 0, dateNow = -1;
   let r = new Reader(body(2));
-  for (let n = r.u(); n > 0; n--) {
+  const imports = r.u();
+  const importsAt = r.p;
+  for (let n = imports; n > 0; n--) {
     r.name();
     const field = r.name();
     const kind = r.b[r.p++];
@@ -149,7 +166,7 @@ export function patchInterrupts(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   const wrapper = [
     0, // no locals
     0x23, ...uleb(counter), 0x41, 1, 0x6a, 0x24, ...uleb(counter), // counter++
-    0x23, ...uleb(counter), 0x41, ...sleb(POLL_EVERY - 1), 0x71, 0x45, // (counter & mask) == 0
+    0x23, ...uleb(counter), 0x41, ...sleb(pollEvery), 0x70, 0x45, // counter % pollEvery == 0
     0x04, 0x40, 0x10, ...uleb(dateNow), 0x1a, 0x0b, // if: date_now(); drop
     0x10, ...uleb(original),
     0x41, ...sleb(pendingAddr), 0x41, 1, 0x36, 2, 0, // InterruptPending = 1
@@ -174,9 +191,19 @@ export function patchInterrupts(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
     code.subarray(from, to),
   ]);
 
+  // The one table: from "(table ...)" in its own section to "(import "env" ... (table ...))".
+  const table = body(4);
+  if (importTable && table[0] !== 1) throw new Error("patchInterrupts: expected one table");
+  const name = (s: string) => [s.length, ...new TextEncoder().encode(s)];
+  const importBody = concat([
+    Uint8Array.from(uleb(imports + 1)), body(2).subarray(importsAt),
+    Uint8Array.from([...name("env"), ...name("__indirect_function_table"), 1]), table.subarray(1),
+  ]);
+
   const out: Uint8Array[] = [bytes.subarray(0, 8)];
   for (const s of sections) {
-    const b = s.id === 3 ? funcBody : s.id === 6 ? globalBody : s.id === 10 ? codeBody : s.body;
+    if (importTable && s.id === 4) continue;
+    const b = importTable && s.id === 2 ? importBody : s.id === 3 ? funcBody : s.id === 6 ? globalBody : s.id === 10 ? codeBody : s.body;
     out.push(Uint8Array.from([s.id, ...uleb(b.length)]), b);
   }
   return concat(out);
