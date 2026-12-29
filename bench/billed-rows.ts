@@ -8,6 +8,7 @@ import { createClient } from "../src/client/index";
 const [url = "http://127.0.0.1:8787", token = "dev-token", nArg = "1000"] = process.argv.slice(2);
 const N = Number(nArg);
 const t = createClient({ url, token, timeoutMs: 300_000 }).tenant(`rows-${Date.now()}`);
+await t.create();
 await t.exec(`create table t(id int primary key, v text, n int); create index on t(n);`);
 await t.exec(`insert into t select g, md5(g::text), g % 1000 from generate_series(1, 200000) g`);
 await t.exec(`vacuum analyze t`);

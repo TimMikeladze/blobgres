@@ -3,9 +3,10 @@ import pg from "pg";
 import { TenantHost } from "../src/node/host";
 import { listenPgWire } from "../src/node/pgwire";
 import { createClient, BlobgresError, type Notification, type QueryResult } from "../src/client/index";
+import type { LocalTenant } from "../src/node/tenant";
 import { listenOps } from "../src/engine/notify";
 
-const host = new TenantHost({ BLOBGRES_TOKEN: "secret", BLOBGRES_TENANT_IDLE_MS: "0", BLOBGRES_LIVE_DEBOUNCE_MS: "10" }, { store: null });
+const host = new TenantHost({ BLOBGRES_TOKEN: "secret", BLOBGRES_AUTO_CREATE: "1", BLOBGRES_TENANT_IDLE_MS: "0", BLOBGRES_LIVE_DEBOUNCE_MS: "10" }, { store: null });
 const wire = await listenPgWire(host, { port: 0, hostname: "127.0.0.1", ssl: "off" });
 const client = createClient({ url: "http://blobgres.test", token: "secret", fetch: ((req: any, init: any) => host.fetch(new Request(req, init))) as typeof fetch });
 const open: pg.Client[] = [];
@@ -109,7 +110,7 @@ test("HTTP: listen streams NOTIFYs from HTTP and pgwire, and refuses LISTEN in q
   expect(err.status).toBe(400);
   sub.close();
   expect(await sub.closed).toBeUndefined();
-  await until(() => host["slots"].get(db)!.engine.subscriptions === 0);
+  await until(() => host["slots"].get(db)!.unit.subscriptions === 0);
   await expect(t.listen([], () => {})).rejects.toThrow(/channels/);
 });
 
@@ -118,7 +119,7 @@ test("HTTP listen survives a Postgres restart", async () => {
   const t = client.tenant(db);
   const got: Notification[] = [];
   const sub = await t.listen("jobs", (n) => got.push(n));
-  await host["slots"].get(db)!.engine.close();
+  await (host["slots"].get(db)!.unit as LocalTenant).engine.close();
   await t.query("select pg_notify('jobs', 'after restart')");
   await until(() => got.length === 1);
   sub.close();
@@ -142,7 +143,7 @@ test("live: pushes a new result after writes that change it", async () => {
   expect(seen.map((r) => r.rows[0].n)).toEqual([0, 1, 2]);
   sub.close();
   await sub.closed;
-  await until(() => host["slots"].get(db)!.engine.subscriptions === 0);
+  await until(() => host["slots"].get(db)!.unit.subscriptions === 0);
 
   // Each run is read-only, and a bad query fails before the stream starts.
   await expect(t.live("select nextval('todos_id_seq')", [], () => {})).rejects.toThrow(/read-only/);

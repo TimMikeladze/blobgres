@@ -88,9 +88,9 @@ def check_report(path):
     print(f"Verified {report.attrib['tests']} tests across {len(files)} files, no skips.")
 
 def verify(tmp):
-    subprocess.run(["bun", "run", "build:client", "--outDir", tmp / "dist"], check=True)
+    subprocess.run(["node", "build/build-dist.mjs", tmp / "dist"], check=True)
     if subprocess.call(["diff", "-r", "-x", "site", "dist", tmp / "dist"]):
-        raise SystemExit("Client output differs. Run bun run build:client and check dist.")
+        raise SystemExit("Client output differs. Run bun run build:dist and check dist.")
 
     # Use the example configuration without user .dev.vars, credentials or R2 state.
     example = tmp / "example"

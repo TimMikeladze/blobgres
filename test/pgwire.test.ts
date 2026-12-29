@@ -7,7 +7,7 @@ import { tenantToken } from "../src/server/worker";
 import { createClient } from "../src/client/index";
 import { kyselyTenant } from "../src/client/kysely";
 
-const host = new TenantHost({ BLOBGRES_TOKEN: "secret", BLOBGRES_TENANT_IDLE_MS: "0" }, { store: null });
+const host = new TenantHost({ BLOBGRES_TOKEN: "secret", BLOBGRES_AUTO_CREATE: "1", BLOBGRES_TENANT_IDLE_MS: "0" }, { store: null });
 const wire = await listenPgWire(host, { port: 0, hostname: "127.0.0.1", ssl: "off", idleInTransactionMs: 1500 });
 const client = createClient({ url: "http://blobgres.test", token: "secret", fetch: ((req: any, init: any) => host.fetch(new Request(req, init))) as typeof fetch });
 const connect = async (database: string, password = "secret") => {
@@ -178,7 +178,7 @@ test("Kysely over HTTP, and over pgwire with a transaction", async () => {
 
 test("a query on evicted data is fetched and run again", async () => {
   const { MemoryStore } = await import("../src/replication/blobstore");
-  const h = new TenantHost({ BLOBGRES_TOKEN: "secret", BLOBGRES_TENANT_IDLE_MS: "0", BLOBGRES_REPLICATION_DELAY_MS: "600000" }, { store: new MemoryStore() });
+  const h = new TenantHost({ BLOBGRES_TOKEN: "secret", BLOBGRES_AUTO_CREATE: "1", BLOBGRES_TENANT_IDLE_MS: "0", BLOBGRES_REPLICATION_DELAY_MS: "600000" }, { store: new MemoryStore() });
   const w = await listenPgWire(h, { port: 0, hostname: "127.0.0.1", ssl: "off" });
   try {
     const t = h.api("cold");
@@ -257,7 +257,7 @@ test("drizzle-orm/node-postgres over pgwire", async () => {
 test("with a journal, a commit over pgwire survives losing the host", async () => {
   const { MemoryStore } = await import("../src/replication/blobstore");
   const store = new MemoryStore();
-  const env = { BLOBGRES_TOKEN: "secret", BLOBGRES_TENANT_IDLE_MS: "0", BLOBGRES_REPLICATION_DELAY_MS: "600000", BLOBGRES_JOURNAL: "objects" };
+  const env = { BLOBGRES_TOKEN: "secret", BLOBGRES_AUTO_CREATE: "1", BLOBGRES_TENANT_IDLE_MS: "0", BLOBGRES_REPLICATION_DELAY_MS: "600000", BLOBGRES_JOURNAL: "objects" };
   const h1 = new TenantHost(env, { store });
   const w1 = await listenPgWire(h1, { port: 0, hostname: "127.0.0.1", ssl: "off" });
   const c = new pg.Client({ host: "127.0.0.1", port: w1.port, database: "j", user: "app", password: "secret" });
@@ -300,7 +300,7 @@ test("two drivers can use the same prepared statement name", async () => {
 
 test("exclusive pgwire refuses competitors, clears state on disconnect, and expires idle leases", async () => {
   const h = new TenantHost({
-    BLOBGRES_TOKEN: "secret", BLOBGRES_PGWIRE_SESSION: "exclusive",
+    BLOBGRES_TOKEN: "secret", BLOBGRES_AUTO_CREATE: "1", BLOBGRES_PGWIRE_SESSION: "exclusive",
     BLOBGRES_PGWIRE_LEASE_IDLE_MS: "1600", BLOBGRES_TENANT_IDLE_MS: "0",
   }, { store: null });
   const w = await listenPgWire(h, { port: 0, hostname: "127.0.0.1", ssl: "off" });
@@ -313,9 +313,9 @@ test("exclusive pgwire refuses competitors, clears state on disconnect, and expi
   const api = h.api("reserved");
   const afterClose = async () => {
     for (let i = 0; i < 200; i++) {
-      const status = await api.status("reserved");
-      if (status.ok) return;
-      expect(status.error.code).toBe("53300");
+      const r = await api.query("reserved", "select 1");
+      if (r.ok) return;
+      expect(r.error.code).toBe("53300");
       await Bun.sleep(10);
     }
     throw new Error("lease not released");
@@ -327,10 +327,12 @@ test("exclusive pgwire refuses competitors, clears state on disconnect, and expi
     await a.query("create temp table session_t(n int); set search_path = pg_catalog,public; select pg_advisory_lock(42)");
     await a.query("begin; insert into t values(1)");
     await expect(dial()).rejects.toMatchObject({ code: "53300" });
-    for (const outcome of await Promise.all([api.query("reserved", "select * from session_t"), api.status("reserved"),
-      api.destroy("reserved", "reserved"), api.evict("reserved")])) {
+    for (const outcome of await Promise.all([api.query("reserved", "select * from session_t"), api.evict("reserved")])) {
       expect(outcome).toMatchObject({ ok: false, error: { code: "53300" } });
     }
+    // Reading status and history needs no session.
+    expect((await api.status("reserved")).ok).toBe(true);
+    expect((await api.history("reserved")).ok).toBe(false); // no bucket here
     await a.end();
     await afterClose();
     const b = await dial();
@@ -342,7 +344,7 @@ test("exclusive pgwire refuses competitors, clears state on disconnect, and expi
     await afterClose();
     expect((await api.query("reserved", "select 1")).ok).toBe(true);
     const stale = await dial();
-    await (h as any).slots.get("reserved").engine.close();
+    await (h as any).slots.get("reserved").unit.engine.close();
     await expect(stale.query("select 1")).rejects.toMatchObject({ code: "57P01" });
     await afterClose();
   } finally {

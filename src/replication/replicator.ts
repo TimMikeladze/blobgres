@@ -227,6 +227,12 @@ export class Replicator {
     return { head, etag: got.etag };
   }
 
+  /** The database's HEAD in object storage: absent, a claim marker without data yet, or a snapshot. */
+  async remoteState(): Promise<"none" | "claimed" | "data"> {
+    const { head } = await this.readHead();
+    return !head ? "none" : head.base ? "data" : "claimed";
+  }
+
   /** Does object storage already hold this database? */
   async remoteExists() {
     // A HEAD without a base is a claim marker (see claim()): nothing to restore yet.
@@ -245,9 +251,7 @@ export class Replicator {
     for (let attempt = 0; attempt < 10; attempt++) {
       const { head, etag } = await this.readHead();
       const now = new Date().toISOString();
-      const next: Head = head
-        ? { ...head, epoch: head.epoch + 1, writer: this.opts.writerId, updatedAt: now }
-        : { v: 1, epoch: 1, writer: this.opts.writerId, hi: 0, nodes: "", base: null, deltas: [], deltaBytes: 0, updatedAt: now, parent: null };
+      const next: Head = head ? { ...head, epoch: head.epoch + 1, writer: this.opts.writerId, updatedAt: now } : this.marker();
       const newEtag = await this.putHead(next, head ? { ifMatch: etag! } : { ifNoneMatch: "*" });
       if (!newEtag) continue;
       this.head = next;
@@ -354,7 +358,7 @@ export class Replicator {
    * Claim the database for this writer: verify local state matches HEAD and bump the epoch.
    * After this, any older writer's commit fails.
    */
-  async open() {
+  async open(retries = 3): Promise<void> {
     const { head, etag } = await this.readHead();
     if (head) {
       const committedOurShip = !!this.state.ship && head.hi === this.state.ship.hi && head.nodes === this.state.ship.nodes;
@@ -371,12 +375,56 @@ export class Replicator {
       this.head = next;
       this.etag = newEtag;
     } else {
-      this.head = null;
-      this.etag = null;
+      // Nothing in the bucket. Claim the name before anything else can (a fork onto it would
+      // otherwise succeed and fence this database). When this copy was shipped before, the bucket
+      // is a different one, or was emptied: everything it recorded there is gone.
+      await this.forgetStore();
+      const fresh = this.marker();
+      const newEtag = await this.putHead(fresh, { ifNoneMatch: "*" });
+      if (!newEtag) {
+        // Someone claimed it in between. A database that has never been shipped can't tell whose
+        // HEAD that is: re-evaluate it like any other.
+        if (retries > 0) return this.open(retries - 1);
+        return this.fence("lost the race to claim HEAD");
+      }
+      this.head = fresh;
+      this.etag = newEtag;
     }
     this.state.fenced = null;
     this.save();
     this.opened = true;
+  }
+
+  /** An empty HEAD: this name is taken, no snapshot yet. */
+  private marker(): Head {
+    return {
+      v: 1, epoch: 1, writer: this.opts.writerId, hi: 0, nodes: "", base: null, deltas: [], deltaBytes: 0,
+      updatedAt: new Date().toISOString(), parent: null,
+    };
+  }
+
+  /**
+   * The bucket has no trace of this database: drop what local storage recorded about it, so the
+   * next cut is a complete base instead of one that refers to packs that are not there. Chunks
+   * that exist only as such references can't be shipped; if their packs are missing, say so
+   * rather than publish a backup that can't be restored.
+   */
+  private async forgetStore() {
+    const lost = [];
+    for (const p of this.fs.remoteOnlyPacks()) if (!(await this.store.getRange(p.key, 0, 1))) lost.push(p);
+    if (lost.length) {
+      const chunks = lost.reduce((n, p) => n + p.chunks, 0);
+      throw new Error(
+        `object storage has no HEAD for this database, and ${chunks} chunks that are not stored locally are missing from it too ` +
+          `(${lost.length} packs, e.g. ${lost[0].key}). Point it back at the bucket it was replicated to, or copy that bucket's objects over`,
+      );
+    }
+    if (this.fs.openCut) this.fs.endCut();
+    this.fs.atomic(() => {
+      this.fs.dropStoredLocs();
+      this.state = { lastHi: 0, ship: null, fenced: null };
+      this.save();
+    });
   }
 
   /** Stop for good: record why, close any open cut (no more copy-on-write cost), throw. */
@@ -423,10 +471,9 @@ export class Replicator {
 
   private async stepOnce({ budgetMs = 20_000, forceBase = false, detach = false }: { budgetMs?: number; forceBase?: boolean; detach?: boolean } = {}): Promise<{ more: boolean; committed?: number }> {
     if (this.state.fenced) throw new FencedError(this.state.fenced);
-    if (!this.opened) await this.open();
-    if (this.state.fenced) throw new FencedError(this.state.fenced);
     const t0 = Date.now();
     try {
+      if (!this.opened) await this.open();
       let ship = this.state.ship;
       if (ship && !this.fs.openCut) {
         // Local cut state was lost (should not happen); start over.

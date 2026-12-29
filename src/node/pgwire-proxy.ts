@@ -8,10 +8,25 @@ import net from "node:net";
  */
 export async function proxyPgWire(o: { url: string; port: number; hostname?: string }) {
   const base = o.url.replace(/\/+$/, "").replace(/^http/, "ws");
+  /** Which database a connection's cancel key belongs to: a cancel request names no database. */
+  const keys = new Map<string, string>();
   const server = net.createServer({ noDelay: true }, (sock) => {
     let buf = Buffer.alloc(0);
     let ws: WebSocket | null = null;
     let queue: Uint8Array[] = [];
+    let key = "";
+    /** The server's messages up to the first ReadyForQuery, to find its BackendKeyData. */
+    let login: Buffer | null = Buffer.alloc(0);
+    const watch = (b: Uint8Array, db: string) => {
+      if (!login) return;
+      login = Buffer.concat([login, b]);
+      while (login && login.length >= 5) {
+        const size = 1 + login.readUInt32BE(1);
+        if (login.length < size) return;
+        if (login[0] === 0x4b) keys.set((key = login.subarray(5, 13).toString("hex")), db);
+        login = login[0] === 0x5a || login[0] === 0x45 ? null : login.subarray(size);
+      }
+    };
     const onData = (d: Buffer) => {
       if (ws) return ws.readyState === WebSocket.OPEN ? ws.send(d) : void queue.push(d);
       buf = Buffer.concat([buf, d]);
@@ -25,6 +40,14 @@ export async function proxyPgWire(o: { url: string; port: number; hostname?: str
         if (code === 80877103 || code === 80877104) {
           sock.write("N");
           continue;
+        }
+        if (code === 80877102) {
+          const target = keys.get(packet.subarray(8, 16).toString("hex"));
+          sock.end();
+          if (!target) return;
+          const c = new WebSocket(`${base}/v1/tenants/${encodeURIComponent(target)}/pgwire`);
+          c.onopen = () => c.send(new Uint8Array(packet));
+          return;
         }
         if (code !== 196608) return void sock.destroy();
         const parts = packet.subarray(8).toString().split("\0");
@@ -42,7 +65,11 @@ export async function proxyPgWire(o: { url: string; port: number; hostname?: str
           queue = [];
           ping = setInterval(() => (ws as any)?.ping?.(), 25_000);
         };
-        ws.onmessage = (e) => void sock.write(new Uint8Array(e.data as ArrayBuffer));
+        ws.onmessage = (e) => {
+          const b = new Uint8Array(e.data as ArrayBuffer);
+          watch(b, db);
+          sock.write(b);
+        };
         ws.onclose = () => (clearInterval(ping), sock.end());
         ws.onerror = () => sock.destroy();
         return;
@@ -50,7 +77,10 @@ export async function proxyPgWire(o: { url: string; port: number; hostname?: str
     };
     sock.on("data", onData);
     sock.on("error", () => sock.destroy());
-    sock.on("close", () => ws?.close());
+    sock.on("close", () => {
+      keys.delete(key);
+      ws?.close();
+    });
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

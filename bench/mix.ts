@@ -76,6 +76,7 @@ export function workload(opts: { url: string; token: string; db: string; profile
   }
 
   async function seed() {
+    await t.create();
     await t.exec(`
       create extension if not exists vector;
       create extension if not exists pg_trgm;

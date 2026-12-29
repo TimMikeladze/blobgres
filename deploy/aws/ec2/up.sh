@@ -29,9 +29,11 @@ chown 1000:1000 "$DATA/blobgres" "$DATA/pgwire-tls" 2>/dev/null || true
 docker network inspect blobgres >/dev/null 2>&1 || docker network create blobgres >/dev/null
 
 # One writer per tenant: the old container is gone before the new one starts.
+# It gets time to finish requests and ship changes first.
+docker stop -t 30 blobgres >/dev/null 2>&1 || true
 docker rm -f blobgres >/dev/null 2>&1 || true
 env_args=(-e BLOBGRES_TOKEN="$BLOBGRES_TOKEN" -e BLOBGRES_DATA_DIR=/data)
-for v in BLOBGRES_JOURNAL S3_BUCKET S3_REGION S3_ENDPOINT S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY BLOBGRES_TENANT_IDLE_MS BLOBGRES_EXTENSIONS BLOBGRES_REPLICATION_DELAY_MS; do
+for v in BLOBGRES_JOURNAL S3_BUCKET S3_REGION S3_ENDPOINT S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY BLOBGRES_TENANT_IDLE_MS BLOBGRES_EXTENSIONS BLOBGRES_REPLICATION_DELAY_MS BLOBGRES_AUTO_CREATE BLOBGRES_CORS_ORIGIN BLOBGRES_AUTOVACUUM BLOBGRES_THREADS; do
   [[ -n ${!v:-} ]] && env_args+=(-e "$v=${!v}")
 done
 wire_args=()

@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "outDir": "dist",
+    "rootDir": "src",
+    "types": [],
+    "lib": ["ES2022", "ESNext.Disposable", "DOM", "DOM.Iterable", "DOM.AsyncIterable"]
+  },
+  "include": [],
+  "files": ["src/index.ts", "src/server/portable.ts", "src/client/index.ts", "src/client/drizzle.ts", "src/client/kysely.ts"]
+}

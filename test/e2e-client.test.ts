@@ -22,6 +22,7 @@ const users = pgTable("users", {
 test.skipIf(!up)("drizzle over HTTP, per tenant, with migrations-style batches", async () => {
   const tenantId = `drz-${Date.now()}`;
   const t = client.tenant(tenantId);
+  await t.create();
   await t.transaction([
     { sql: `create table users(id serial primary key, name text not null, age int, active boolean default true, meta jsonb, created_at timestamptz not null default now(), big bigint)` },
     { sql: `create index on users(name)` },
@@ -58,6 +59,7 @@ const docs = pgTable("docs", {
 
 test.skipIf(!up)("pgvector through drizzle and raw params", async () => {
   const t = client.tenant(`vec-${Date.now()}`);
+  await t.create();
   await t.exec(`create extension if not exists vector; create table docs(id int primary key, body text not null, emb vector(3)); create index docs_emb on docs using hnsw (emb vector_cosine_ops);`);
   const db = drizzleTenant(t, { schema: { docs } });
   await db.insert(docs).values([
@@ -78,6 +80,7 @@ test.skipIf(!up)("tenants are isolated and run concurrently", async () => {
   const ids = Array.from({ length: 6 }, (_, i) => `iso-${Date.now()}-${i}`);
   await Promise.all(ids.map(async (id, i) => {
     const t = client.tenant(id);
+    await t.create();
     await t.exec(`create table k(v int); insert into k select generate_series(1, ${(i + 1) * 100});`);
   }));
   const counts = await Promise.all(ids.map(async (id) => (await client.tenant(id).query<{ c: number }>(`select count(*)::int c from k`)).rows[0].c));
@@ -95,6 +98,7 @@ const posts = pgTable("posts", { id: serial("id").primaryKey(), title: text("tit
 
 test.skipIf(!up)("drizzle-kit migrations apply per tenant, idempotently", async () => {
   const t = client.tenant(`mig-${Date.now()}`);
+  await t.create();
   const db = drizzleTenant(t, { schema: { posts } });
   await migrateTenant(db, t, { migrationsFolder: new URL("./fixtures/drizzle", import.meta.url).pathname });
   await migrateTenant(db, t, { migrationsFolder: new URL("./fixtures/drizzle", import.meta.url).pathname }); // no-op
@@ -107,6 +111,7 @@ test.skipIf(!up)("drizzle-kit migrations apply per tenant, idempotently", async 
 test.skipIf(!up)("destroy removes the tenant everywhere", async () => {
   const id = `del-${Date.now()}`;
   const t = client.tenant(id);
+  await t.create();
   await t.exec(`create table x(v int); insert into x values (42);`);
   await t.replicate();
   const wrong = await fetch(`${url}/v1/tenants/${id}/destroy`, { method: "POST", headers: { authorization: "Bearer dev-token" }, body: JSON.stringify({ confirm: "wrong" }) });
@@ -116,12 +121,15 @@ test.skipIf(!up)("destroy removes the tenant everywhere", async () => {
   expect(r.destroyed).toBe(id);
   expect(r.objectsDeleted).toBeGreaterThan(0);
   // a fresh database comes up empty (nothing restored from the bucket)
+  await expect(t.query(`select * from x`)).rejects.toMatchObject({ code: "3D000" });
+  await t.create();
   await expect(t.query(`select * from x`)).rejects.toMatchObject({ code: "42P01" });
 }, 120_000);
 
 test.skipIf(!up)("fork over HTTP: isolation, point-in-time, destroy guards, detach", async () => {
   const id = `fk-${Date.now()}`;
   const main = client.tenant(id);
+  await main.create();
   await main.exec(`create table t(id int primary key, v text); insert into t values (1,'a');`);
   await main.replicate();
   await main.exec(`insert into t values (2,'b');`);
@@ -154,6 +162,7 @@ import { tenantToken } from "../src/client/index";
 
 test.skipIf(!up)("tenant tokens are limited to one tenant and to data routes", async () => {
   const id = `tok-${Date.now()}`;
+  await client.tenant(id).create();
   await client.tenant(id).exec(`create table k(v int); insert into k values (7);`);
   const scoped = createClient({ url, token: await tenantToken("dev-token", id) });
   expect((await scoped.tenant(id).query<{ v: number }>(`select v from k`)).rows[0].v).toBe(7);
@@ -167,6 +176,7 @@ test.skipIf(!up)("tenant tokens are limited to one tenant and to data routes", a
 test.skipIf(!up)("tiering in workerd: evict to R2, fault back in, lazy fork and detach", async () => {
   const id = `tier-${Date.now()}`;
   const t = client.tenant(id);
+  await t.create();
   await t.exec(`create table t(id int primary key, v text);
     insert into t select g, md5(g::text) || repeat(md5((g*3)::text), 5) from generate_series(1, 60000) g;
     create index on t(v);`);
@@ -210,6 +220,7 @@ test.skipIf(!up)("psql-style pgwire through the Worker's WebSocket and pgwire-pr
   const { proxyPgWire } = await import("../src/node/pgwire-proxy");
   const proxy = await proxyPgWire({ url, port: 0 });
   const db = `wire-${Date.now()}`;
+  await client.tenant(db).create();
   const opts = { host: "127.0.0.1", port: proxy.port, database: db, user: "app" };
   try {
     const bad = new pg.Client({ ...opts, password: "nope" });
@@ -245,6 +256,7 @@ test.skipIf(!up)("psql-style pgwire through the Worker's WebSocket and pgwire-pr
 
 test.skipIf(!up)("Worker SQL boundaries and keyed batch retries", async () => {
   const t = client.tenant(`receipts-${Date.now()}`);
+  await t.create();
   await t.exec("create table t(n int)");
   await expect(t.exec("begin")).rejects.toMatchObject({ status: 400 });
   const batch = [{ sql: "insert into t values(1) returning random() as original" }];
@@ -262,6 +274,7 @@ test.skipIf(!up)("LISTEN/NOTIFY and live queries through the Worker and Durable 
   const proxy = await proxyPgWire({ url, port: 0 });
   const db = `rt-${Date.now()}`;
   const t = client.tenant(db);
+  await t.create();
   const c = new pg.Client({ host: "127.0.0.1", port: proxy.port, database: db, user: "app", password: "dev-token" });
   try {
     await t.exec("create table todos(id serial primary key, title text)");
@@ -292,3 +305,49 @@ test.skipIf(!up)("LISTEN/NOTIFY and live queries through the Worker and Durable 
     proxy.stop();
   }
 }, 120_000);
+
+test.skipIf(!up)("the Worker: unknown names, forks onto existing databases, NaN, CORS and pgwire settings", async () => {
+  const id = `safe-${Date.now()}`;
+  const [t, target] = [client.tenant(id), client.tenant(`${id}-target`)];
+  await expect(t.query("select 1")).rejects.toMatchObject({ status: 404, code: "3D000", missing: true });
+  await expect(t.status()).rejects.toMatchObject({ status: 404 });
+  expect(await t.create()).toEqual({ tenant: id, created: true });
+  expect(await t.create()).toEqual({ tenant: id, created: false });
+  await target.create();
+  await target.exec("create table t(v text); insert into t values ('precious')");
+  await t.exec("create table t(v text); insert into t values ('parent')");
+  await expect(t.fork(target.tenant)).rejects.toMatchObject({ status: 409 });
+  expect((await target.query("select v from t")).rows).toEqual([{ v: "precious" }]);
+  const seen: string[] = [];
+  const live = await target.live<{ v: string }>("select v from t", [], (r) => void seen.push(r.rows[0].v));
+  await target.replicate();
+  await target.exec("update t set v = 'changed'");
+  await target.resetFromRemote();
+  for (let i = 0; i < 100 && seen.length < 3; i++) await Bun.sleep(20);
+  live.close();
+  expect(seen.at(-1)).toBe("precious");
+  expect((await t.query("select 'NaN'::float8 a, $1::float8 b, $2::bytea = '\\x01ff' c", [Infinity, new Uint8Array([1, 255])])).rows).toEqual([{ a: NaN, b: Infinity, c: true }]);
+  const pre = await fetch(`${url}/v1/tenants/${id}/query`, { method: "OPTIONS", headers: { origin: "https://app.example", "access-control-request-method": "POST" } });
+  expect([pre.status, pre.headers.get("access-control-allow-origin")]).toEqual([204, "*"]);
+
+  const pg = (await import("pg")).default;
+  const { proxyPgWire } = await import("../src/node/pgwire-proxy");
+  const proxy = await proxyPgWire({ url, port: 0 });
+  try {
+    const c = new pg.Client({ host: "127.0.0.1", port: proxy.port, database: id, user: "app", password: "dev-token", options: "-c search_path=pg_catalog" });
+    c.on("error", () => {});
+    await c.connect();
+    expect((await c.query("show search_path")).rows).toEqual([{ search_path: "pg_catalog" }]);
+    await c.query("begin");
+    expect((await t.status()).booted).toBe(true);
+    const ended = new Promise((r) => c.once("end", () => r(null)));
+    await t.destroy();
+    await ended;
+    const again = new pg.Client({ host: "127.0.0.1", port: proxy.port, database: id, user: "app", password: "dev-token" });
+    again.on("error", () => {});
+    await expect(again.connect()).rejects.toMatchObject({ code: "3D000" });
+  } finally {
+    proxy.stop();
+  }
+  await target.destroy();
+});

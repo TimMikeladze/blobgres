@@ -10,6 +10,7 @@ import { MemoryStore } from "../src/replication/blobstore";
 function host(store: MemoryStore | null, journal = false) {
   return new TenantHost({
     BLOBGRES_TOKEN: "local",
+    BLOBGRES_AUTO_CREATE: "1",
     BLOBGRES_REPLICATION_DELAY_MS: "600000",
     BLOBGRES_REPLICATION_SLICE_MS: "25000",
     BLOBGRES_TENANT_IDLE_MS: "0",
@@ -29,7 +30,7 @@ const rows = async (db: TenantClient) => (await db.query("select id from t order
 const error = (e: Error) => e.message;
 const report = (id: string, data: unknown) => console.log("OBS", id, JSON.stringify(data));
 // Use one background slice. Explicit replicate() does not run the journal trim in tick().
-const tick = (h: TenantHost) => (h as any).slots.get("demo").engine.tick();
+const tick = (h: TenantHost) => (h as any).slots.get("demo").unit.engine.tick();
 
 async function snapshot() {
   const store = new MemoryStore();
@@ -130,7 +131,7 @@ async function lostResponse() {
   await db.exec("create table t(id int)");
   let spawns = 0, sends = 0;
   const router = new Router({
-    store: new MemoryStore(), secret: "local",
+    store: new MemoryStore(), secret: "local", autoCreate: true,
     spawner: { spawn: async () => ({ id: String(++spawns), startedAt: Date.now(), endpoint: "http://local.test" }) },
   });
   const previous = globalThis.fetch;

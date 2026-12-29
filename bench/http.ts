@@ -6,6 +6,7 @@ import { createClient } from "../src/client/index";
 const [url = "http://127.0.0.1:8787", token = "dev-token", c = "1"] = process.argv.slice(2);
 const conc = Number(c);
 const t = createClient({ url, token, timeoutMs: 120_000 }).tenant(`bench-${Date.now()}`);
+await t.create();
 await t.exec(`create table t(id int primary key, v text, n int);
   insert into t select g, md5(g::text), g % 100 from generate_series(1, 100000) g; checkpoint;`);
 async function run(name: string, ms: number, op: (i: number) => Promise<unknown>) {

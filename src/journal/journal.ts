@@ -229,6 +229,11 @@ export class Journal {
     return true;
   }
 
+  /** Has anything been journaled for this database? */
+  async exists(): Promise<boolean> {
+    return !!(await this.store.get(this.marker)) || (await this.legacy()).length > 0;
+  }
+
   /** Seal a stable committed prefix, then replay it in order, a bounded batch at a time. */
   async open(from = 0, apply?: (records: JournalRecord[]) => void, sealOnly = false): Promise<number> {
     this.opened = false;

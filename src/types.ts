@@ -33,6 +33,8 @@ export interface RpcError {
   conflict?: boolean;
   /** The request is invalid (e.g. a fork version that is not in history). */
   invalid?: boolean;
+  /** There is no database of this name (404). */
+  missing?: boolean;
   /** Data was fetched from object storage while running it; the request is safe to retry now. */
   retryable?: boolean;
 }
@@ -54,6 +56,8 @@ export interface TenantStatus {
   /** SQLite rows billed so far by this instance (Durable Objects only; index entries included). */
   billedRows: { rowsRead: number; rowsWritten: number } | null;
   fenced: string | null;
+  /** ALTER SYSTEM settings Postgres could not start with; it was started without them. */
+  rejectedSettings: string | null;
   replication: Record<string, unknown> | null;
   /** Commit journal (hosts without durable local storage), or null. */
   journal: { mode: string; segment: number; appends: number; bytes: number; avgAppendMs: number | null; backlog: number } | null;
@@ -65,6 +69,12 @@ export interface TenantStatus {
     evictions: number;
     evictedBytes: number;
   } | null;
+}
+
+export interface CreateResult {
+  tenant: string;
+  /** False when the database already existed. */
+  created: boolean;
 }
 
 export interface ForkResult {

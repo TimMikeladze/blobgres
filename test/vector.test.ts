@@ -9,7 +9,7 @@ const ok = async <T,>(p: Promise<RpcResult<T>>): Promise<T> => {
   return r.result;
 };
 const host = (store: MemoryStore, env: Partial<HostEnv> = {}) =>
-  new TenantHost({ BLOBGRES_TOKEN: "t", BLOBGRES_TENANT_IDLE_MS: "0", BLOBGRES_REPLICATION_DELAY_MS: "600000", ...env }, { store });
+  new TenantHost({ BLOBGRES_TOKEN: "t", BLOBGRES_AUTO_CREATE: "1", BLOBGRES_TENANT_IDLE_MS: "0", BLOBGRES_REPLICATION_DELAY_MS: "600000", ...env }, { store });
 
 // Deterministic 32-dimension embeddings: doc i points mostly along axis i % 32.
 const DIM = 32;

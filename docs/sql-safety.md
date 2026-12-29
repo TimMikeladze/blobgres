@@ -22,7 +22,7 @@ The engine checks the PostgreSQL transaction state before releasing the HTTP ses
 
 ## Sharing a tenant
 
-HTTP and pgwire clients for a tenant share one PostgreSQL backend. Use the compatibility mode with trusted clients only. Anyone with SQL access can see temporary tables, change roles or settings such as `search_path`, or release session advisory locks. These can persist after disconnect. Use separate tenants for independent sessions. Within a transaction prefer `SET LOCAL`, schema-qualified names and transaction-level advisory locks.
+HTTP and pgwire clients for a tenant share one PostgreSQL backend. Use the compatibility mode with trusted clients only. Settings and roles belong to one connection, or to HTTP as a whole: the engine swaps them when a different client takes its turn. Temporary tables, SQL `PREPARE` and session advisory locks are visible to everyone with SQL access and can outlive the connection that made them. Use separate tenants for independent sessions. Within a transaction prefer `SET LOCAL` and transaction-level advisory locks.
 
 The pgwire adapter prefixes driver-created named statements per connection. Use the driver's protocol to close them. Names created with SQL `PREPARE` remain shared. An open pgwire transaction holds the backend until completion, disconnect or idle timeout, including after a refused `COPY FROM STDIN`.
 

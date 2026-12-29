@@ -16,6 +16,16 @@ Retry an uncertain fork with the same source, destination, version option and op
 
 The destination reserves its HEAD before placing independent pins on the owners of its packs, indexes and file tables. These protect every inherited version. To remove a parent, first detach or delete each dependent branch. A refused deletion leaves the parent usable. Detaching copies inherited packs and writes a new base, which replaces that branch's history. Fork any older versions you need before detaching.
 
+## Move to a new bucket
+
+Stop the host, change `S3_BUCKET` (or the endpoint, or the R2 binding) and start it with the same `BLOBGRES_DATA_DIR`. The first backup of each database is a complete one, and a journaled host makes it before it serves the database. History starts again in the new bucket. A host scans no directories on startup, so open each database once: `status` is enough, then `replicate` to back it up at once.
+
+A database with data that exists only in the old bucket (evicted, or not fetched since a restore or fork) refuses to use the new one and says so. Point the host back at the old bucket: nothing was changed there.
+
+## Settings that keep Postgres from starting
+
+An `ALTER SYSTEM` value Postgres can't start with is set aside: the database starts without its `ALTER SYSTEM` settings, `status` returns them as `rejectedSettings`, and the host logs them. Apply the good ones again: the next `ALTER SYSTEM` clears `rejectedSettings`.
+
 ## Upgrade journal hosts
 
 1. Stop all writers using the old journal protocol. Keep the bucket contents and prefixes unchanged.

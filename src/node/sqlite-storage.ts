@@ -46,3 +46,18 @@ export function bunSqliteStorage(path = ":memory:"): SyncStorage & { db: Databas
     },
   };
 }
+
+/** Is there a database in this file? Reads it without creating or locking anything. */
+export function holdsDatabase(path: string): boolean {
+  let db: Database | undefined;
+  try {
+    db = new Database(path, { readonly: true });
+    const n = db.query("SELECT count(*) n FROM (SELECT 1 FROM fs_node LIMIT 2)").get() as { n: number };
+    return n.n > 1; // the root directory alone is an empty file system
+  } catch (e) {
+    // No tables: nothing was ever stored. Anything else (locked, damaged) is not ours to judge.
+    return !/no such table|unable to open/.test(String(e));
+  } finally {
+    db?.close();
+  }
+}

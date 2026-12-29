@@ -14,7 +14,7 @@ Verify on disposable tenants with actual PGlite, local emulators and browser che
 
 Run `bun run verify` with Docker running. [CI](ci.md) checks the client build, local Worker with R2, RustFS, the PGlite host, recovery and management integration tests. Run `bun docs/audit-repro.ts` for the original probes. The recovered row count for J1 was 20,001 of 20,001. J2 refused the stale writer. B1–B4 and R1 preserved readable databases. T1 and T2 rejected transaction control before execution. T3 sent one write and reported an unknown outcome.
 
-S1 remains observable in shared compatibility mode. [Exclusive mode](sql-safety.md) reserves one connection per database and clears state between sessions. It is the embedded management host default. Enable it explicitly on existing hosts if your driver can use a single connection.
+S1 remains observable in shared compatibility mode for temporary tables, SQL `PREPARE` and advisory locks. Settings are kept per connection. [Exclusive mode](sql-safety.md) reserves one connection per database and clears state between sessions. Enable it explicitly on existing hosts if your driver can use a single connection.
 
 The [management guide](management.md) covers recovery, project credentials and the preview action. Local checks included restoring orders into a new name from the console and connecting to two concurrent previews through psql. The previews disappeared after their leases.
 

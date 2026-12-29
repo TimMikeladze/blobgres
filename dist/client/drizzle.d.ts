@@ -1,7 +1,7 @@
 import { type PgRemoteDatabase } from "drizzle-orm/pg-proxy";
 import type { DrizzleConfig } from "drizzle-orm";
 import type { MigrationConfig } from "drizzle-orm/migrator";
-import type { TenantClient } from "./index";
+import type { TenantClient } from "./index.js";
 /**
  * Drizzle database for one tenant:
  *

@@ -20,7 +20,7 @@ const segments = (s: MemoryStore, prefix: string) => [...s.objects.keys()].filte
 function host(store: MemoryStore, env: Partial<HostEnv> = {}) {
   return new TenantHost(
     {
-      BLOBGRES_TOKEN: "t",
+      BLOBGRES_TOKEN: "t", BLOBGRES_AUTO_CREATE: "1",
       BLOBGRES_JOURNAL: "append",
       BLOBGRES_REPLICATION_DELAY_MS: "600000", // no background snapshots unless a test asks
       ...env,
@@ -71,7 +71,7 @@ test("snapshot + journal tail; the journal is trimmed behind snapshots", async (
   for (let i = 0; i < 20; i++) await ok(a.api("acme").query("acme", `update t set v = 'u${i}' where id = $1`, [i + 1]));
   await ok(a.api("acme").replicate("acme"));
   // trimming happens on the replication tick; run one
-  await (a as any).slots.get("acme").engine.tick();
+  await (a as any).slots.get("acme").unit.engine.tick();
   const head2 = JSON.parse(new TextDecoder().decode(store.objects.get("tenants/acme/HEAD")!.body));
   const segs = segments(store, "tenants/acme");
   for (const k of segs) {
@@ -231,7 +231,7 @@ for (const mode of ["append", "objects"] as const) {
     const a = fresh();
     const db = a.api("acme");
     await ok(db.exec("acme", "create table t(id int primary key, v text); insert into t values(1,'seed')"));
-    const engine = (a as any).slots.get("acme").engine;
+    const engine = (a as any).slots.get("acme").unit.engine;
     engine.journal.o.segmentRecords = 1;
     const put = store.put.bind(store);
     const started = Promise.withResolvers<void>();
@@ -261,7 +261,7 @@ for (const mode of ["append", "objects"] as const) {
     expect(want.c).toBe(20002);
     const b = fresh();
     expect(await sum(b, "acme")).toEqual(want);
-    const next = (b as any).slots.get("acme").engine;
+    const next = (b as any).slots.get("acme").unit.engine;
     next.journal.o.segmentRecords = 1;
     const oldKeys = segments(store, "tenants/acme");
     await ok(b.api("acme").query("acme", "insert into t values(20003,'successor')"));

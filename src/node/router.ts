@@ -1,5 +1,6 @@
 import type { BlobStore } from "../replication/blobstore";
-import { TENANT_RE } from "../engine/tenant-engine";
+import { TENANT_RE, UnknownDatabase } from "../engine/tenant-engine";
+import { preflight, withCors } from "../server/cors";
 import { safeEqual, tenantToken } from "../server/worker";
 import { AUTH_CLEARTEXT, StartupReader, WS_PING_MS, errorResponse, pgwireTenant } from "./pgwire";
 
@@ -9,6 +10,8 @@ type Relay = {
   phase: "auth" | "connecting" | "open" | "closed";
   queue: Uint8Array[];
   upstream?: WebSocket;
+  /** Set to relay only this cancel request, to a host that is already running. */
+  cancel?: boolean;
   /** Bytes of the host's own password request still to drop: the router already asked. */
   strip: number;
   ping?: ReturnType<typeof setInterval>;
@@ -50,6 +53,10 @@ export interface RouterOptions {
   secret: string;
   /** Per-request timeout to a host. Default 60s. */
   timeoutMs?: number;
+  /** BLOBGRES_AUTO_CREATE=1 on the hosts: start one for a database that doesn't exist yet, too. */
+  autoCreate?: boolean;
+  /** BLOBGRES_CORS_ORIGIN: origins browsers may call from. */
+  corsOrigin?: string;
   log?: (msg: string, extra?: Record<string, unknown>) => void;
 }
 
@@ -65,9 +72,22 @@ function unknownOutcome(timeout = false) {
   } }, { status: timeout ? 504 : 502 });
 }
 
+const shuttingDown = () =>
+  Response.json({ error: { message: "the router is shutting down", code: "57P03", retryable: true } }, { status: 503, headers: { connection: "close" } });
+
+/** The error code (or "retryable") of a reply that says the request did not run, else null. */
+async function retryable(res: Response): Promise<string | null> {
+  const body: any = await res.clone().json().catch(() => null);
+  return body?.error?.retryable ? (body.error.code ?? "retryable") : null;
+}
+
 export class Router {
   private cache = new Map<string, Owner>();
   private starting = new Map<string, Promise<Owner>>();
+  private readonly relays = new Set<Bun.ServerWebSocket<Relay>>();
+  private readonly streams = new Set<AbortController>();
+  private inflight = 0;
+  private stopping = false;
   readonly prefix: string;
   stats = { spawned: 0, forwarded: 0, replaced: 0 };
 
@@ -91,9 +111,10 @@ export class Router {
 
   /**
    * The tenant's host: cached, else the registry's, else a new one. `replace` names a host that
-   * failed: if the registry still points at it, a new host takes its place.
+   * failed: if the registry still points at it, a new host takes its place. Only `create` starts
+   * a host for a database that doesn't exist (every database has a HEAD from its creation on).
    */
-  async owner(tenant: string, replace?: HostRef): Promise<Owner> {
+  async owner(tenant: string, replace?: HostRef, create = !!this.o.autoCreate): Promise<Owner> {
     if (!replace) {
       const c = this.cache.get(tenant);
       if (c && !this.tooOld(c.ref)) {
@@ -107,7 +128,7 @@ export class Router {
       }
     }
     const inflight = this.starting.get(tenant);
-    if (inflight) return inflight;
+    if (inflight) return inflight.catch((e) => (create && e instanceof UnknownDatabase ? this.owner(tenant, replace, create) : Promise.reject(e)));
     const p = (async (): Promise<Owner> => {
       const cur = await this.readOwner(tenant);
       const stale = !cur || (replace && cur.ref.id === replace.id) || this.tooOld(cur.ref);
@@ -115,6 +136,7 @@ export class Router {
         this.cache.set(tenant, cur);
         return cur;
       }
+      if (!create && !(await this.o.store.get(`${this.prefix}/${tenant}/HEAD`))) throw new UnknownDatabase(tenant);
       const ref = await this.o.spawner.spawn(tenant);
       this.stats.spawned++;
       if (cur) this.stats.replaced++;
@@ -146,9 +168,12 @@ export class Router {
     return max !== undefined && Date.now() - ref.startedAt > max * fraction;
   }
 
-  private async authorized(req: Request, tenant: string) {
+  private async authorized(req: Request, tenant: string, action: string) {
     const auth = req.headers.get("authorization") ?? "";
-    return this.tokenOk(auth.startsWith("Bearer ") ? auth.slice(7) : "", tenant);
+    const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+    // Tenant tokens can't create; the host says so, but there may be none to ask.
+    if (action === "create") return !!token && (await safeEqual(token, this.o.secret));
+    return this.tokenOk(token, tenant);
   }
 
   private async tokenOk(token: string, tenant: string) {
@@ -174,6 +199,7 @@ export class Router {
       },
       websocket: {
         open: (ws: Bun.ServerWebSocket<Relay>) => {
+          this.relays.add(ws);
           ws.data.reader = new StartupReader((b) => void ws.sendBinary(b));
           ws.data.ping = setInterval(() => ws.ping(), WS_PING_MS);
         },
@@ -190,15 +216,21 @@ export class Router {
             ws.close();
           };
           if (typeof got === "string") return fail(got, "08P01");
+          if ("cancel" in got) {
+            r.phase = "connecting";
+            r.cancel = true;
+            return void this.relay(ws, [got.cancel]).catch(() => ws.close());
+          }
           if (r.reader!.database !== r.tenant) return fail(`this endpoint serves database "${r.tenant}" only`, "3D000");
           r.phase = "connecting";
           if (got.rest.length) r.queue.push(got.rest);
           void (async () => {
             if (!(await this.tokenOk(got.password, r.tenant))) return fail(`password authentication failed for database "${r.tenant}"`, "28P01");
             await this.relay(ws, [got.startup, got.passwordMsg]);
-          })().catch((e) => fail(String(e?.message ?? e), "57P03"));
+          })().catch((e) => fail(String(e?.message ?? e), e instanceof UnknownDatabase ? e.code : "57P03"));
         },
         close: (ws: Bun.ServerWebSocket<Relay>) => {
+          this.relays.delete(ws);
           clearInterval(ws.data.ping);
           ws.data.phase = "closed";
           ws.data.upstream?.close();
@@ -209,7 +241,10 @@ export class Router {
 
   private async relay(ws: Bun.ServerWebSocket<Relay>, first: Uint8Array[]) {
     const r = ws.data;
-    let owner = await this.owner(r.tenant);
+    // With no host running there is nothing to cancel.
+    const running = r.cancel ? (this.cache.get(r.tenant) ?? (await this.readOwner(r.tenant))) : undefined;
+    if (running === null) return void ws.close();
+    let owner = running ?? (await this.owner(r.tenant));
     for (let attempt = 0; ; attempt++) {
       const url = `${owner.ref.endpoint.replace(/\/+$/, "").replace(/^http/, "ws")}/v1/tenants/${encodeURIComponent(r.tenant)}/pgwire`;
       const headers = (await this.o.spawner.headers?.(owner.ref)) ?? {};
@@ -224,7 +259,7 @@ export class Router {
       if (!opened) {
         // Could not connect: nothing ran, so a replacement host can take the connection.
         this.log("host unreachable (pgwire)", { tenant: r.tenant, id: owner.ref.id });
-        if (attempt >= 1) throw new Error("tenant host unavailable");
+        if (attempt >= 1 || r.cancel) throw new Error("tenant host unavailable");
         this.cache.delete(r.tenant);
         owner = await this.owner(r.tenant, owner.ref);
         continue;
@@ -261,6 +296,27 @@ export class Router {
   }
 
   fetch = async (req: Request): Promise<Response> => {
+    const cors = { BLOBGRES_CORS_ORIGIN: this.o.corsOrigin };
+    const pre = preflight(req, cors);
+    if (pre) return pre;
+    this.inflight++;
+    try {
+      return withCors(req, cors, this.stopping ? shuttingDown() : await this.route(req));
+    } finally {
+      this.inflight--;
+    }
+  };
+
+  /** Let requests in flight finish, then end streams and connections. */
+  async stop(ms = 8000) {
+    this.stopping = true;
+    const deadline = Date.now() + ms;
+    while (this.inflight > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+    for (const s of this.streams) s.abort();
+    for (const ws of this.relays) ws.close(1001, "shutting down");
+  }
+
+  private async route(req: Request): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === "/healthz") return Response.json({ ok: true, router: true });
     const m = /^\/v1\/tenants\/([^/]+)\/([a-z-]+)$/.exec(url.pathname);
@@ -273,10 +329,16 @@ export class Router {
     }
     if (!TENANT_RE.test(tenant)) return Response.json({ error: { message: "invalid tenant id" } }, { status: 400 });
     // Never start a host for a request that would be refused anyway.
-    if (!(await this.authorized(req, tenant))) return Response.json({ error: { message: "unauthorized" } }, { status: 401 });
+    if (!(await this.authorized(req, tenant, m[2]))) return Response.json({ error: { message: "unauthorized" } }, { status: 401 });
 
     const body = req.method === "GET" || req.method === "HEAD" ? undefined : new Uint8Array(await req.arrayBuffer());
-    let owner = await this.owner(tenant);
+    let owner: Owner;
+    try {
+      owner = await this.owner(tenant, undefined, m[2] === "create" || this.o.autoCreate);
+    } catch (e) {
+      if (!(e instanceof UnknownDatabase)) throw e;
+      return Response.json({ error: { message: e.message, code: e.code, missing: true } }, { status: 404 });
+    }
     for (let attempt = 0; ; attempt++) {
       let res: Response | null = null;
       try {
@@ -288,10 +350,14 @@ export class Router {
         }
         this.log("host unreachable", { tenant, id: owner.ref.id, error: String(e) });
       }
-      const gatewayFailure = res && [502, 503, 504].includes(res.status);
+      // The host says it did not run this: it is shutting down (start another), or cold data
+      // arrived meanwhile (the client sends it again).
+      const refused = res?.status === 503 ? await retryable(res) : null;
+      if (refused && refused !== "57P03") return res!;
+      const gatewayFailure = res && !refused && [502, 503, 504].includes(res.status);
       if (body && gatewayFailure) return unknownOutcome(res?.status === 504);
       // 421 is rejected before dispatch. A fenced engine cannot publish its commit.
-      const retry = !res || gatewayFailure || res.status === 421 || (res.status === 409 && (await this.isFenced(res)));
+      const retry = !res || refused || gatewayFailure || res.status === 421 || (res.status === 409 && (await this.isFenced(res)));
       if (!retry) {
         this.stats.forwarded++;
         if (m[2] === "destroy" && res!.ok) {
@@ -300,7 +366,7 @@ export class Router {
         }
         return res!;
       }
-      if (attempt >= 1) return res ?? Response.json({ error: { message: "tenant host unavailable" } }, { status: 503 });
+      if (attempt >= 1 || this.stopping) return res ?? Response.json({ error: { message: "tenant host unavailable" } }, { status: 503 });
       this.cache.delete(tenant);
       // Unreachable or misrouted: replace it if the registry still names it. Fenced: another
       // host owns the tenant now; follow the registry (it may take a moment to be updated).
@@ -313,10 +379,10 @@ export class Router {
         }
         owner = next.ref.id === owner.ref.id ? await this.owner(tenant, owner.ref) : next;
       } else {
-        owner = await this.owner(tenant, owner.ref);
+        owner = await this.owner(tenant, owner.ref, true);
       }
     }
-  };
+  }
 
   private async isFenced(res: Response) {
     try {
@@ -347,9 +413,14 @@ export class Router {
       if (r.headers.get("content-type")?.startsWith("text/event-stream")) {
         // Streams run as long as the client keeps them: no request timeout, no buffering.
         clearTimeout(t);
+        this.streams.add(ac);
+        ac.signal.addEventListener("abort", () => this.streams.delete(ac), { once: true });
         return new Response(r.body, { status: r.status, headers: r.headers });
       }
-      return new Response(await r.arrayBuffer(), { status: r.status, headers: { "content-type": r.headers.get("content-type") ?? "application/json" } });
+      const out = new Headers({ "content-type": r.headers.get("content-type") ?? "application/json" });
+      const timing = r.headers.get("server-timing");
+      if (timing) out.set("server-timing", timing);
+      return new Response(await r.arrayBuffer(), { status: r.status, headers: out });
     } finally {
       clearTimeout(t);
     }

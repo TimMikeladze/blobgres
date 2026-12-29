@@ -1,0 +1,111 @@
+/**
+ * Pack: one immutable object holding a batch of chunks.
+ *   "PGS3PK01" | u32 headerLen | header JSON | gzip(concatenated chunk data)
+ *   header = { chunks: [fid, idx, ver, len][] }
+ */
+// Format magic predates the rename to blobgres. Changing it makes existing packs in buckets unreadable.
+const MAGIC = new TextEncoder().encode("PGS3PK01");
+export async function gzip(data) {
+    const stream = new Blob([data]).stream().pipeThrough(new CompressionStream("gzip"));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+export async function gunzip(data) {
+    const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("gzip"));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function checksum(bytes) {
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    return Array.from(digest, b => b.toString(16).padStart(2, "0")).join("");
+}
+export async function encodePack(chunks, o = {}) {
+    const fmt = o.fmt ?? 1;
+    const useGzip = o.gzip ?? true;
+    const raw = chunks.reduce((s, c) => s + c.data.length, 0);
+    const body = new Uint8Array(raw);
+    let off = 0;
+    for (const c of chunks) {
+        body.set(c.data, off);
+        off += c.data.length;
+    }
+    const header = new TextEncoder().encode(JSON.stringify({ fmt, sha256: await checksum(body), z: useGzip ? "gzip" : "none", chunks: chunks.map((c) => [c.fid, c.idx, c.ver, c.data.length]) }));
+    const z = useGzip ? await gzip(body) : body;
+    const out = new Uint8Array(MAGIC.length + 4 + header.length + z.length);
+    out.set(MAGIC, 0);
+    new DataView(out.buffer).setUint32(MAGIC.length, header.length);
+    out.set(header, MAGIC.length + 4);
+    out.set(z, MAGIC.length + 4 + header.length);
+    // Without whole-body gzip every chunk is addressable with a range read.
+    let locs = null;
+    if (!useGzip) {
+        locs = [];
+        let at = MAGIC.length + 4 + header.length;
+        for (const c of chunks) {
+            locs.push({ fid: c.fid, idx: c.idx, ver: c.ver, off: at, len: c.data.length });
+            at += c.data.length;
+        }
+    }
+    return { bytes: out, raw, locs };
+}
+export async function decodePack(bytes) {
+    for (let i = 0; i < MAGIC.length; i++)
+        if (bytes[i] !== MAGIC[i])
+            throw new Error("not a blobgres pack");
+    const hl = new DataView(bytes.buffer, bytes.byteOffset).getUint32(MAGIC.length);
+    const header = JSON.parse(new TextDecoder().decode(bytes.subarray(MAGIC.length + 4, MAGIC.length + 4 + hl)));
+    const bodyStart = MAGIC.length + 4 + hl;
+    const rest = bytes.subarray(bodyStart);
+    const body = header.z === "none" ? rest : await gunzip(rest);
+    if (header.sha256 !== undefined && await checksum(body) !== header.sha256)
+        throw new Error("pack checksum mismatch");
+    const out = [];
+    let off = 0;
+    for (const [fid, idx, ver, len] of header.chunks) {
+        if (!Number.isSafeInteger(len) || len < 0 || off + len > body.length)
+            throw new Error("invalid pack chunk length");
+        out.push({ fid, idx, ver, data: body.subarray(off, off + len) });
+        off += len;
+    }
+    if (off !== body.length)
+        throw new Error("invalid pack length");
+    const locs = header.z === "none" ? (() => {
+        let at = bodyStart;
+        return out.map((c) => { const l = { fid: c.fid, idx: c.idx, ver: c.ver, off: at, len: c.data.length }; at += c.data.length; return l; });
+    })() : null;
+    return { checksummed: header.sha256 !== undefined, fmt: header.fmt ?? 1, chunks: out, locs };
+}
+export async function encodeNodes(nodes) {
+    return gzip(new TextEncoder().encode(JSON.stringify(nodes.map((n) => [n.path, n.fid, n.mode, n.size, n.mtime]))));
+}
+export async function decodeNodes(bytes) {
+    const rows = JSON.parse(new TextDecoder().decode(await gunzip(bytes)));
+    return rows.map(([path, fid, mode, size, mtime]) => ({ path, fid, mode, size, mtime }));
+}
+/**
+ * Location index: for one commit (or a whole base), where every chunk lives.
+ *   "PGS3IX01" | u32 headerLen | header JSON { packs, sizes } | gzip(u32 rows: fid, idx, ver, pack, off, len, fmt)
+ * `pack` indexes into header.packs. Lazy restore and forks read only these, never whole packs.
+ */
+const IX_MAGIC = new TextEncoder().encode("PGS3IX01");
+export async function encodeIndex(ix) {
+    const header = new TextEncoder().encode(JSON.stringify({ v: 1, packs: ix.packs, sizes: ix.sizes }));
+    const z = await gzip(new Uint8Array(ix.rows.buffer, ix.rows.byteOffset, ix.rows.byteLength));
+    const out = new Uint8Array(IX_MAGIC.length + 4 + header.length + z.length);
+    out.set(IX_MAGIC, 0);
+    new DataView(out.buffer).setUint32(IX_MAGIC.length, header.length);
+    out.set(header, IX_MAGIC.length + 4);
+    out.set(z, IX_MAGIC.length + 4 + header.length);
+    return out;
+}
+export async function decodeIndex(bytes) {
+    for (let i = 0; i < IX_MAGIC.length; i++)
+        if (bytes[i] !== IX_MAGIC[i])
+            throw new Error("not a blobgres index");
+    const hl = new DataView(bytes.buffer, bytes.byteOffset).getUint32(IX_MAGIC.length);
+    const header = JSON.parse(new TextDecoder().decode(bytes.subarray(IX_MAGIC.length + 4, IX_MAGIC.length + 4 + hl)));
+    const raw = await gunzip(bytes.subarray(IX_MAGIC.length + 4 + hl));
+    const rows = new Uint32Array(raw.byteLength / 4);
+    new Uint8Array(rows.buffer).set(raw);
+    if (rows.length % 7)
+        throw new Error("corrupt index");
+    return { packs: header.packs, sizes: header.sizes ?? header.packs.map(() => 0), rows };
+}

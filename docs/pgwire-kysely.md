@@ -6,7 +6,7 @@ Ways to reach a database besides the HTTP API: a Kysely dialect over HTTP, and t
 
 A Kysely dialect over the HTTP client: Kysely's Postgres adapter, query compiler and introspector, with a driver that sends each compiled query through `tenant.query`. Works anywhere the HTTP client works, Cloudflare included. No interactive transactions over HTTP: `db.transaction()` and streaming throw. Kysely's `Migrator` needs `disableTransactions: true`.
 
-[Exclusive pgwire leases](sql-safety.md) are available for clients that need their own session. Set the pool size to one. Shared mode scopes driver-created named statements by connection, but settings, SQL `PREPARE`, temporary tables and advisory locks can be visible to other clients.
+[Exclusive pgwire leases](sql-safety.md) are available for clients that need their own session. Set the pool size to one. Shared mode scopes driver-created named statements by connection, and settings too, but SQL `PREPARE`, temporary tables and advisory locks can be visible to other clients.
 
 ## pgwire protocol handling
 

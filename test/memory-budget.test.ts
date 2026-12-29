@@ -8,7 +8,7 @@ const ok = async (p: Promise<any>) => {
 };
 
 test("BLOBGRES_MEMORY_MB: a third to shared_buffers, the cache gets what the heap leaves", async () => {
-  const h = new TenantHost({ BLOBGRES_TOKEN: "t", BLOBGRES_MEMORY_MB: "240" } as any, { store: null });
+  const h = new TenantHost({ BLOBGRES_TOKEN: "t", BLOBGRES_AUTO_CREATE: "1", BLOBGRES_MEMORY_MB: "240" } as any, { store: null });
   const a = h.api("m");
   expect((await ok(a.query("m", "show shared_buffers"))).rows[0].shared_buffers).toBe("80MB");
   const s = await ok(a.status("m"));
@@ -23,17 +23,17 @@ test("BLOBGRES_MEMORY_MB: a third to shared_buffers, the cache gets what the hea
 }, 120_000);
 
 test("BLOBGRES_POSTGRESQL_CONF overrides the shared_buffers share; no budget keeps the fixed cache", async () => {
-  const h = new TenantHost({ BLOBGRES_TOKEN: "t", BLOBGRES_MEMORY_MB: "240", BLOBGRES_POSTGRESQL_CONF: "shared_buffers=16MB" } as any, { store: null });
+  const h = new TenantHost({ BLOBGRES_TOKEN: "t", BLOBGRES_AUTO_CREATE: "1", BLOBGRES_MEMORY_MB: "240", BLOBGRES_POSTGRESQL_CONF: "shared_buffers=16MB" } as any, { store: null });
   expect((await ok(h.api("m").query("m", "show shared_buffers"))).rows[0].shared_buffers).toBe("16MB");
   await h.shutdown();
-  const plain = new TenantHost({ BLOBGRES_TOKEN: "t" } as any, { store: null });
+  const plain = new TenantHost({ BLOBGRES_TOKEN: "t", BLOBGRES_AUTO_CREATE: "1" } as any, { store: null });
   expect((await ok(plain.api("m").query("m", "show shared_buffers"))).rows[0].shared_buffers).toBe("8MB");
   expect((await ok(plain.api("m").status("m"))).cacheBytes).toBe(16 * 2 ** 20);
   await plain.shutdown();
 }, 120_000);
 
 test("on the host, BLOBGRES_MEMORY_MB is split between open tenants", async () => {
-  const h = new TenantHost({ BLOBGRES_TOKEN: "t", BLOBGRES_MEMORY_MB: "600" } as any, { store: null });
+  const h = new TenantHost({ BLOBGRES_TOKEN: "t", BLOBGRES_AUTO_CREATE: "1", BLOBGRES_MEMORY_MB: "600" } as any, { store: null });
   const a = h.api("a");
   expect((await ok(a.query("a", "show shared_buffers"))).rows[0].shared_buffers).toBe("200MB");
   const alone = await ok(a.status("a"));

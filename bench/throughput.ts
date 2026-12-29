@@ -73,6 +73,7 @@ const engine = new TenantEngine(
 );
 const T = "bench";
 const must = async <X,>(p: Promise<any>): Promise<X> => { const r = await p; if (!r.ok) throw new Error(JSON.stringify(r.error)); return r.result; };
+await must(engine.create(T));
 await must(engine.exec(T, `create table t(id int primary key, v text, n int);
   insert into t select g, md5(g::text), g % 100 from generate_series(1, 100000) g; checkpoint;`));
 

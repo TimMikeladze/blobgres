@@ -6,7 +6,7 @@ export class LocalStore implements BlobStore {
   readonly db: Database;
   constructor(path: string) {
     this.db = new Database(path, { create: true });
-    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
+    this.db.exec(`PRAGMA busy_timeout=10000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
       CREATE TABLE IF NOT EXISTS objects(key TEXT PRIMARY KEY, body BLOB NOT NULL, etag TEXT NOT NULL, modified INTEGER NOT NULL)`);
   }
 

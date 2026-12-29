@@ -52,9 +52,12 @@ export class LocalProcessSpawner implements Spawner {
     this.procs.get(ref.id)?.kill(9);
   }
 
-  stopAll() {
-    for (const p of this.procs.values()) p.kill();
+  /** Stop every host; resolves once they have shut down. */
+  async stopAll() {
+    const procs = [...this.procs.values()];
     this.procs.clear();
+    for (const p of procs) p.kill();
+    await Promise.all(procs.map((p) => p.exited));
   }
 }
 

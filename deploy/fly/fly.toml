@@ -1,5 +1,9 @@
 # Used by scripts/deploy-fly.sh, which passes the app name, region and bucket.
 # One Machine with one volume: tenants are single-writer, so never scale this past one.
+# Time to finish requests and ship changes when the Machine stops or is replaced.
+kill_signal = "SIGTERM"
+kill_timeout = "20s"
+
 [build]
   dockerfile = "Dockerfile"
 

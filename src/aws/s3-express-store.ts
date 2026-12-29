@@ -15,6 +15,9 @@ import type { BlobStore } from "../replication/blobstore";
  */
 export class SdkS3Store implements BlobStore {
   readonly client: S3Client;
+  get id() {
+    return `s3://${this.bucket}`;
+  }
   constructor(
     readonly bucket: string,
     config: S3ClientConfig = {},

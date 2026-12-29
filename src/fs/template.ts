@@ -26,7 +26,7 @@ export async function buildTemplate(fs: DOStorageFS): Promise<Uint8Array> {
   const chunks: number[][] = [];
   for (const r of rows) {
     const data = new Uint8Array(r.data as ArrayBuffer);
-    const key = Buffer.from(data).toString("base64");
+    const key = data.join();
     let b = byContent.get(key);
     if (b === undefined) {
       b = blobs.push(data.slice()) - 1;

@@ -129,7 +129,7 @@ test("request limits and resident tenant admission", () => withService(async (m,
   expect((await r(api)).databases[0].queries).toBe(1);
   m.limits.maxDatabases = 1;
   await r(api, { name: "excess" }, "admin", 429);
-  const h = new TenantHost({ BLOBGRES_MAX_OPEN: "1" }, { store: null });
+  const h = new TenantHost({ BLOBGRES_AUTO_CREATE: "1", BLOBGRES_MAX_OPEN: "1" }, { store: null });
   await h.api("one").query("one", "select 1");
   expect(await h.api("two").query("two", "select 1")).toMatchObject({ ok: false, error: { code: "53300" } });
   await h.shutdown();
@@ -150,7 +150,7 @@ test("expired parents stay protected until the remaining branch is independent",
 }), 60000);
 
 test("RSS admission reserves a cold start before allocating a tenant", async () => {
-  const h = new TenantHost({ BLOBGRES_MAX_RSS_MB: "1" }, { store: null });
+  const h = new TenantHost({ BLOBGRES_AUTO_CREATE: "1", BLOBGRES_MAX_RSS_MB: "1" }, { store: null });
   expect(await h.api("one").query("one", "select 1")).toMatchObject({ ok: false, error: { code: "53300" } });
   await h.shutdown();
 });

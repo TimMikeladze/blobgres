@@ -11,7 +11,7 @@ export function hostBackend(host: TenantHost): WireBackend {
   return {
     env: host.env,
     openWire: (db, session) => host.openWire(db, session),
-    query: (db, sql) => host.api(db).query(db, sql, [], { rowMode: "object" }),
+    cancel: (pid, secret) => host.cancel(pid, secret),
   };
 }
 
@@ -52,6 +52,8 @@ export interface PgWireOptions extends PgWireConfig {
 
 export interface PgWireListener {
   port: number;
+  /** Stop accepting connections; open ones go on. */
+  drain(): void;
   stop(): void;
 }
 
@@ -107,6 +109,7 @@ export async function listenPgWire(host: TenantHost, o: PgWireOptions): Promise<
   else await listen("::").catch((e) => (e?.code === "EAFNOSUPPORT" || e?.code === "EADDRNOTAVAIL" ? listen("0.0.0.0") : Promise.reject(e)));
   return {
     port: (server.address() as net.AddressInfo).port,
+    drain: () => void server.close(),
     stop() {
       server.close();
       for (const s of sockets) s.destroy();

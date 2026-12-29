@@ -1,5 +1,6 @@
-import type { QueryResult, RowMode, Statement, TransactionOptions, TenantStatus, RpcError, ForkResult, History } from "../types";
-export type { QueryResult, RowMode, Statement, TransactionOptions, TenantStatus, RpcError, ForkResult, History } from "../types";
+import { encodeParam, jsonParam, reviveFloats } from "../server/encoding";
+import type { CreateResult, QueryResult, RowMode, Statement, TransactionOptions, TenantStatus, RpcError, ForkResult, History } from "../types";
+export type { CreateResult, QueryResult, RowMode, Statement, TransactionOptions, TenantStatus, RpcError, ForkResult, History } from "../types";
 
 export interface ClientOptions {
   /** Base URL of the deployed Worker, e.g. https://blobgres.example.workers.dev */
@@ -31,6 +32,8 @@ export class BlobgresError extends Error {
   fenced?: boolean;
   conflict?: boolean;
   invalid?: boolean;
+  /** There is no database of this name: create() makes one. */
+  missing?: boolean;
   /** Cold data was fetched while running the request; sending it again will succeed. */
   retryable?: boolean;
   status: number;
@@ -63,10 +66,12 @@ export interface SubscribeOptions {
   signal?: AbortSignal;
 }
 
-// JSON.stringify writes a Float32Array as {"0":…}: send embeddings as plain arrays.
-const floatArrays = (_: string, v: unknown) => (v instanceof Float32Array || v instanceof Float64Array ? Array.from(v) : v);
+const encodeParams = (params: unknown[]) => params.map(encodeParam);
 
-/** HTTP client for one tenant database. Safe to use from Vercel, Node, Bun, browsers, Workers. */
+/**
+ * HTTP client for one tenant database, for Vercel, Node, Bun, Workers and browsers. In a browser use
+ * a tenant token: anyone who can open the page can read the token it carries.
+ */
 export class TenantClient {
   constructor(private o: ClientOptions, readonly tenant: string) {}
 
@@ -84,7 +89,7 @@ export class TenantClient {
   private async callOnce<T>(method: "GET" | "POST", action: string, body?: unknown): Promise<T> {
     const f = this.o.fetch ?? fetch;
     const timeout = this.o.timeoutMs ?? 60_000;
-    const payload = body ? JSON.stringify(body, floatArrays) : undefined;
+    const payload = body ? JSON.stringify(body, jsonParam) : undefined;
     let res: Response;
     let text: string;
     try {
@@ -108,7 +113,7 @@ export class TenantClient {
       throw new BlobgresError(res.status, { message: `non-JSON response (${res.status}): ${text.slice(0, 200)}`, code: method === "POST" ? "OUTCOME_UNKNOWN" : undefined });
     }
     if (!res.ok) throw new BlobgresError(res.status, data?.error ?? { message: `HTTP ${res.status}` });
-    return data as T;
+    return reviveFloats(data) as T;
   }
 
   /**
@@ -138,7 +143,7 @@ export class TenantClient {
       res = await f(`${this.o.url.replace(/\/+$/, "")}/v1/tenants/${encodeURIComponent(this.tenant)}/${action}`, {
         method: "POST",
         headers: { authorization: `Bearer ${this.o.token}`, "content-type": "application/json", accept: "text/event-stream" },
-        body: JSON.stringify(body, floatArrays),
+        body: JSON.stringify(body, jsonParam),
         signal: ac.signal,
       });
     } catch (e: any) {
@@ -222,13 +227,18 @@ export class TenantClient {
    * result changes. Resolves after the first result has been passed to `onResult`.
    */
   live<T = Record<string, unknown>>(sql: string, params: unknown[], onResult: (r: QueryResult<T>) => void, opts: SubscribeOptions & { rowMode?: RowMode } = {}) {
-    return this.subscribe("live", { sql, params, rowMode: opts.rowMode }, "rows", (event, data) => {
-      if (event === "rows") onResult(data as QueryResult<T>);
+    return this.subscribe("live", { sql, params: encodeParams(params), rowMode: opts.rowMode }, "rows", (event, data) => {
+      if (event === "rows") onResult(reviveFloats(data as QueryResult<T>));
     }, opts);
   }
 
+  /** Create this database. Resolves with created: false when it already exists. Needs BLOBGRES_TOKEN. */
+  create() {
+    return this.call<CreateResult>("POST", "create", {});
+  }
+
   query<T = Record<string, unknown>>(sql: string, params: unknown[] = [], opts: { rowMode?: RowMode } = {}) {
-    return this.call<QueryResult<T>>("POST", "query", { sql, params, rowMode: opts.rowMode });
+    return this.call<QueryResult<T>>("POST", "query", { sql, params: encodeParams(params), rowMode: opts.rowMode });
   }
 
   /** Run several statements (no params) in one round trip. */
@@ -238,7 +248,7 @@ export class TenantClient {
 
   /** Run statements atomically in one round trip. */
   transaction(statements: Statement[], opts: TransactionOptions = {}) {
-    return this.call<QueryResult[]>("POST", "transaction", { statements, rowMode: opts.rowMode, idempotencyKey: opts.idempotencyKey });
+    return this.call<QueryResult[]>("POST", "transaction", { statements: statements.map((s) => (s.params ? { ...s, params: encodeParams(s.params) } : s)), rowMode: opts.rowMode, idempotencyKey: opts.idempotencyKey });
   }
 
   status() {

@@ -53,7 +53,7 @@ The [management guide](docs/management.md) covers the CLI, grants, automatic sna
 - **Fencing.** HEAD is written with conditional writes (`If-Match`). A new owner bumps the epoch; a stale or
   zombie writer can never commit, and its objects are namespaced so it cannot overwrite live data.
 - **Cloudflare or AWS.** On Cloudflare each tenant is a Durable Object. On AWS each tenant gets a
-  Lambda MicroVM (or shares a Bun process on ECS/EC2); commits are durable in an S3 Express One Zone
+  Lambda MicroVM (or shares a Bun host on ECS/EC2, one thread per open database); commits are durable in an S3 Express One Zone
   journal before they are acknowledged, so hosts need no durable disk. Same API, same client.
 - **Stock PGlite, no fork.** A build step precompiles every WASM blob PGlite would compile at runtime (Workers
   forbid that) and lowers the 128MB memory floor baked into `pglite.wasm` to 32MB.
@@ -118,14 +118,18 @@ docker build -t blobgres .
 docker run -p 8080:8080 -e BLOBGRES_TOKEN=dev-token -v blobgres-data:/data blobgres
 ```
 
-Then, on 8787 for `wrangler dev` or 8080 for the Bun host and Docker:
+Then create a database and query it, on 8787 for `wrangler dev` or 8080 for the Bun host and Docker:
 
 ```bash
+curl -X POST localhost:8787/v1/tenants/acme/create -H 'authorization: Bearer dev-token'
 curl -X POST localhost:8787/v1/tenants/acme/query \
   -H 'authorization: Bearer dev-token' -H 'content-type: application/json' \
   -d '{"sql":"select 1 as one"}'
 # {"rows":[{"one":1}],"fields":[{"name":"one","dataTypeID":23}],"affectedRows":0}
 ```
+
+A name that was never created gets a 404 (SQLSTATE `3D000`), so a typo doesn't make a database. `create` is
+safe to repeat. `BLOBGRES_AUTO_CREATE=1` brings back creation on first use.
 
 Pick extensions at build time to trim the bundle:
 `node build/build-wasm.mjs --extensions=vector,pg_trgm`. Any extension in `@electric-sql/pglite`'s `dist/`
@@ -164,6 +168,10 @@ select id from posts order by body <@> 'object storage' limit 10;
 | `BLOBGRES_LOCAL_MAX_MB` | `8192` | Local storage high watermark; eviction brings it down to 75%. Keep it under the 10GB Durable Object limit |
 | `BLOBGRES_LAZY_RESTORE` | `on` | Restore from location indexes and fetch data on first read. `off` downloads everything up front |
 | `BLOBGRES_PREFETCH` | `off` | After a lazy restore or fork, keep pulling data in the background while idle and under half the watermark |
+| `BLOBGRES_AUTO_CREATE` | `0` | `1`: the first request for an unknown name creates the database. By default only `create` and `fork` do |
+| `BLOBGRES_CORS_ORIGIN` | `*` | Origins browsers may call from: `*`, a comma-separated list, or `off`. Every request still needs its token |
+| `BLOBGRES_AUTOVACUUM` | `on` | `off`: don't vacuum and analyze in the background |
+| `BLOBGRES_AUTOVACUUM_DELAY_MS` | `5000` | How long after a write to look for tables that need it |
 | `BLOBGRES_LIVE_DEBOUNCE_MS` | `50` | Wait after a write before rerunning live queries |
 | `BLOBGRES_LIVE_MAX` | `100` | Live queries per database (409 past it) |
 
@@ -214,6 +222,8 @@ Tigris bucket for the journal. You pay for the Machine only while it runs ($6.70
 | `BLOBGRES_PGWIRE_LEASE_IDLE_MS` | `30000` | Maximum idle time in an exclusive connection |
 | `BLOBGRES_MAX_OPEN` | unset | Maximum resident tenants on a Bun host. Reclaim idle slots first |
 | `BLOBGRES_MAX_RSS_MB` | unset | Refuse a new slot above this projected process RSS. `BLOBGRES_BOOT_RESERVE_MB` defaults to 128 per cold slot |
+| `BLOBGRES_THREADS` | `1` | `0`: run every database in the host's own thread. A long query then holds up all the others, and can't be cancelled |
+| `BLOBGRES_SHUTDOWN_MS` | `8000` | On SIGTERM or SIGINT, how long running requests get to finish and changes to ship before the host exits |
 | `BLOBGRES_TENANT_IDLE_MS` | `60000` | Close a tenant's Postgres after this long without requests (`0`: never). Ships pending changes first. Needs `BLOBGRES_DATA_DIR` or a journal to reopen from; in-memory tenants without one, and one-tenant hosts (MicroVMs), stay open |
 
 ## Using it from Vercel
@@ -229,6 +239,9 @@ export function dbFor(tenantId: string) {
   return drizzleTenant(client.tenant(tenantId), { schema });
 }
 
+// once per tenant; safe to repeat
+await client.tenant("acme").create();
+
 // per-tenant migrations (drizzle-kit output), applied atomically
 await migrateTenant(dbFor("acme"), client.tenant("acme"), { migrationsFolder: "./drizzle" });
 
@@ -236,16 +249,22 @@ const rows = await dbFor("acme").select().from(schema.users);
 ```
 
 Plain SQL: `client.tenant("acme").query("select * from t where id = $1", [1])`, `.exec(sql)`,
-`.transaction([{ sql, params }, ...])` (atomic, one round trip), `.status()`, `.replicate({ base })`,
+`.transaction([{ sql, params }, ...])` (atomic, one round trip), `.create()`, `.status()`, `.replicate({ base })`,
 `.destroy()`, `.fork(to, { at })`, `.history()`, `.detach()`, `.listen(channels, cb)`, `.live(sql, params, cb)`
 ([LISTEN/NOTIFY and live queries](#listennotify-and-live-queries)). Requests time out after 60s by default
 (`createClient({ timeoutMs })`).
 
-The client is published as compiled ESM (`npm run build:client`, run automatically on install from git), so
-Next.js on Vercel can import it without `transpilePackages`.
+In a browser, give the page a tenant token or a management grant, never `BLOBGRES_TOKEN`: whoever has the
+token can run any SQL on that database.
+
+The package is compiled ESM (`npm run build:dist`, run automatically on install from git), so Node and Next.js
+on Vercel can import it without `transpilePackages`. `blobgres/server` is for Workers: bundled by wrangler it
+includes the Durable Object, and elsewhere only the HTTP handler and types.
 
 Values come back the way node-postgres + Drizzle expect: ints/floats/bools/JSON/arrays parsed; timestamps,
-dates, `int8`, `numeric` and `bytea` as Postgres text.
+dates, `int8`, `numeric` and `bytea` as Postgres text. Parameters can be `Uint8Array` (`bytea`) and `bigint`.
+JSON has no `NaN` or infinities, so the HTTP API sends them as the strings `"NaN"`, `"Infinity"` and
+`"-Infinity"`; the client turns them back into numbers in float columns, and accepts them as parameters.
 
 ### Kysely
 
@@ -265,7 +284,7 @@ Kysely's `Migrator` wraps migrations in a transaction, so over HTTP it needs `di
 ### Postgres wire protocol (psql)
 
 With `BLOBGRES_PGWIRE_PORT` set, the Bun host accepts Postgres connections. The database name picks the
-database (created on first use) and the password is `BLOBGRES_TOKEN` or a tenant token for that database.
+database, which must exist (`create`), and the password is `BLOBGRES_TOKEN` or a tenant token for that database.
 `docker compose up` listens on 55432 without TLS (`PGWIRE_PORT` changes it):
 
 ```bash
@@ -288,11 +307,18 @@ PGlite's protocol handler; replies wait until the commit is durable, as on the H
 - Each database is one Postgres session. While a connection has a transaction open, or has sent a Flush
   without its Sync, HTTP requests and other connections to that database wait. A connection holding it
   idle for `BLOBGRES_PGWIRE_IDLE_TX_MS` is closed and its transaction rolled back.
+- Each connection has its own settings: startup options (`options=-c search_path=app`,
+  `?application_name=`) and `SET` don't reach other connections or HTTP. A host puts them in place when a
+  different client takes its turn, which costs about 0.1ms.
 - Driver-created named statements are scoped to their connection. In shared mode, SQL `PREPARE`,
-  temporary tables, advisory locks and session settings remain visible to other clients. Set
+  temporary tables and advisory locks remain visible to other clients. Set
   `BLOBGRES_PGWIRE_SESSION=exclusive` to [reserve the backend](docs/sql-safety.md) for one client.
 - When Postgres restarts under a connection (cold data eviction, takeover), a connection inside a
   transaction or with named prepared statements gets FATAL `57P01` and is closed; pools reconnect.
+- Status, history and backups don't wait for an open transaction. Deleting or resetting a database ends its
+  connections with FATAL `57P01`.
+- On the Bun host, cancel requests (Ctrl+C in `psql`, or from a driver), `statement_timeout`,
+  `transaction_timeout` and the idle timeouts work. See [Query limits](#query-limits).
 - `COPY ... FROM STDIN` is refused, here and over HTTP: Postgres asking PGlite for COPY data hangs the
   process. `COPY ... TO STDOUT` works.
 - Tested with `psql` 18, `pg`, Kysely's `PostgresDialect` and `drizzle-orm/node-postgres`.
@@ -307,6 +333,20 @@ refused. Direct TLS (`sslnegotiation=direct`, libpq 17+) isn't supported; the de
 ```bash
 psql "postgres://app:$BLOBGRES_TOKEN@db.example.com:5432/acme?sslmode=verify-full&sslrootcert=system"
 ```
+
+#### Query limits
+
+`SET statement_timeout = '5s'` limits a connection's queries, and one startup option limits a pool's
+(`new pg.Pool({ statement_timeout: 5000 })`). For everyone who uses a database, HTTP included, store it there:
+
+```sql
+alter role postgres set statement_timeout = '30s';
+```
+
+Postgres in WASM has no signals, so the Bun host adds a check to PGlite's interrupt polling. Each open
+database also runs in its own thread, so a long query doesn't hold up the others. Not on Cloudflare: a
+Worker's clock stands still while a query computes, so timeouts and cancel requests can't take effect there.
+`limits.cpu_ms` in `wrangler.jsonc` is the limit, and reaching it restarts the database.
 
 #### Over a WebSocket (Cloudflare included)
 
@@ -378,7 +418,7 @@ listening. `LISTEN`/`UNLISTEN` over HTTP `query`/`exec`/`transaction` returns 40
 
 A live query reruns as a `READ ONLY` transaction `BLOBGRES_LIVE_DEBOUNCE_MS` (50ms) after any commit that
 wrote, and its result is sent only when it changed. It doesn't track which tables a commit touched, so
-every live query reruns after every write; `BLOBGRES_LIVE_MAX` (100) caps them per database. If a rerun
+every live query reruns after every write, and after a reset from backup; `BLOBGRES_LIVE_MAX` (100) caps them per database. If a rerun
 fails (the table was dropped), the stream ends with that error, and `onClose(err)` and `sub.closed` report
 it. There's no automatic reconnect.
 
@@ -428,7 +468,7 @@ happen when a tenant outgrows them:
   ]);
   ```
 
-  A plain `set` sticks: a tenant is one long-lived session. On Cloudflare the WASM heap already sits
+  A plain `set` over HTTP sticks for later HTTP requests, until Postgres restarts. On Cloudflare the WASM heap already sits
   around 66MB, so 64MB more runs the isolate out of memory: create the index on the empty table and insert
   the vectors in batches instead.
 - **Queries and inserts.** Once the index is bigger than `shared_buffers` plus the chunk cache, every
@@ -468,6 +508,8 @@ All routes need `Authorization: Bearer <token>`; tenant ids match `[a-zA-Z0-9][a
 
 Two kinds of token:
 
+Browsers can call the API from any origin (`BLOBGRES_CORS_ORIGIN` narrows that).
+
 - `BLOBGRES_TOKEN` can call every route for every tenant.
 - A tenant token, `await tenantToken(BLOBGRES_TOKEN, "acme")` from `blobgres/client`, can call only `query`,
   `exec`, `transaction`, `listen`, `live`, `status` and `history`, and only for `acme` (401 for other tenants, 403 for other
@@ -477,22 +519,23 @@ Two kinds of token:
 
 | Route | Body | Returns |
 |---|---|---|
+| `POST /v1/tenants/:t/create` | | `{ tenant, created }`; `created` is false if it existed |
 | `POST /v1/tenants/:t/query` | `{ sql, params?, rowMode? }` | `{ rows, fields, affectedRows }` |
 | `POST /v1/tenants/:t/exec` | `{ sql }` (multi-statement) | `QueryResult[]` |
 | `POST /v1/tenants/:t/transaction` | `{ statements: [{ sql, params? }], rowMode?, idempotencyKey? }` | `QueryResult[]` |
 | `POST /v1/tenants/:t/listen` | `{ channels: string[] }` (1–100 names, ≤63 bytes) | `text/event-stream`: `ready`, then `notification` events `{ channel, payload }` |
 | `POST /v1/tenants/:t/live` | `{ sql, params?, rowMode? }` | `text/event-stream`: a `rows` event (`QueryResult`) now and after each change; `error` ends it |
-| `GET /v1/tenants/:t/status` | | sizes, heap, cache stats, replication state, open subscriptions |
+| `GET /v1/tenants/:t/status` | | sizes, heap, cache stats, replication state, open subscriptions, `rejectedSettings` |
 | `POST /v1/tenants/:t/replicate` | `{ base?, detach? }` (booleans) | ship now; `base` takes a new base snapshot, `detach` also copies data still owned by the parent (forks) |
 | `POST /v1/tenants/:t/evict` | `{ bytes? }` | drop cold data locally now (default: all that is eligible); the server also does this on its own |
 | `POST /v1/tenants/:t/gc` | `{ minAgeMs? }` | delete unreferenced objects |
 | `POST /v1/tenants/:t/reset-from-remote` | | discard local state, restore from bucket |
-| `POST /v1/tenants/:t/destroy` | `{ confirm: "<tenant>" }` | delete the tenant locally and in the bucket (409 while forks depend on it) |
+| `POST /v1/tenants/:t/destroy` | `{ confirm: "<tenant>" }` | delete the tenant locally and in the bucket, and end its connections (409 while forks depend on it) |
 | `POST /v1/tenants/:t/fork` | `{ to, at?, operationId? }` | `{ tenant, from, version }`; 409 if `to` exists |
 | `GET /v1/tenants/:t/history` | | versions you can fork from, and live forks |
 
-Errors: `{ error: { message, code?, detail?, hint?, position?, fenced? } }` — 400 SQL error, 401, 404,
-409 fenced, 500.
+Errors: `{ error: { message, code?, detail?, hint?, position?, fenced? } }` — 400 SQL error, 401, 404 (`missing: true`
+when the database doesn't exist), 409 fenced, 500, 503 while a host stops.
 
 Every response carries `Server-Timing: app;dur=<ms>`, the time spent in the Worker or host with the
 database included. The rest of the latency a client sees is network.
@@ -559,6 +602,22 @@ orphaned chunks). A first `initdb` (or template copy) that was interrupted is de
 at startup the tenant keeps serving from local storage and replication retries; only an *empty* object
 (which must restore) fails. A conditional HEAD write whose response was lost is re-checked, so client
 retries never cause a false fence. A fenced writer closes its open cut so it stops paying copy-on-write.
+
+**A new bucket.** Each database remembers which bucket its data is in. Point a host at an empty bucket and the
+first backup is a complete one; a journaled host makes it before it serves the database. If some data exists only in the old bucket (evicted
+locally, or never fetched after a restore or fork), the database refuses to back up or start there, says so,
+and leaves the local copy alone.
+
+**Settings Postgres can't start with.** If a boot fails with `ALTER SYSTEM` settings present, they are set
+aside and the boot is tried without them. `status` returns them as `rejectedSettings`, and the console shows them.
+
+**Vacuum** (`src/engine/vacuum.ts`). PGlite has no background processes, so the engine follows autovacuum's
+rules itself: a few seconds after a write, and before an idle database closes, it vacuums and analyzes the
+tables past Postgres's thresholds. `autovacuum_*` settings and storage parameters apply. Space inside a table is
+reused rather than returned, as in Postgres; `VACUUM FULL` shrinks the files.
+
+**Stopping** (`src/node/signals.ts`). On SIGTERM a host refuses new work with 503, lets requests finish, ends
+streams and connections, ships pending changes and exits with code 0.
 
 **Branching** (`forkDatabase` in `src/replication/replicator.ts`).
 
@@ -641,6 +700,7 @@ PGlite's filesystem during startup. `pglite.wasm`'s imported memory minimum is p
   `exec` without transaction control, and `exec` that is one `BEGIN ... COMMIT` block. An `exec` that
   mixes committed and uncommitted parts (`...; COMMIT; ...`) is refused before execution.
   Use [keyed batches](docs/sql-safety.md) to retry a write whose response was lost.
+- On Cloudflare, `statement_timeout` and cancel requests don't take effect ([why](#query-limits)).
 - No interactive transactions over HTTP (Drizzle's `pg-proxy` has none either); use `transaction([...])`, or
   pgwire on a Bun host.
 - Live queries rerun after every write to the database, not only writes to the tables they read: on a
@@ -671,6 +731,9 @@ PGlite's filesystem during startup. `pglite.wasm`'s imported memory minimum is p
 bun test test/fs-model.test.ts test/fs.test.ts test/replication.test.ts   # unit + PGlite integration
 bun test test/tiering.test.ts                                              # eviction, faults, lazy restore/fork, detach
 bun run verify                                                            # full suite, including RustFS and workerd
+bun test test/data-safety.test.ts test/upkeep.test.ts                      # unknown names, fork conflicts, new buckets, bad settings, vacuum
+bun test test/sessions.test.ts test/limits.test.ts test/serving.test.ts    # per-connection settings, timeouts, cancel, threads, shutdown, CORS, grants
+bun test test/values.test.ts test/package.test.ts                          # NaN, bytea and bigint over HTTP; importing the package in Node
 bun test test/journal.test.ts                                              # commit journal: crash, fencing, trim, rebuild
 bun test test/deferred-writes.test.ts                                      # crashes while data pages lag the WAL
 bun test test/cut-tracking.test.ts                                         # tracked cuts read exactly what a scan reads

@@ -181,6 +181,7 @@ function renderOverview(db, status, history, policy, error, verification) {
     <div class="row recovery"><h3>Backups and recovery</h3>
       ${ready && versions?.length ? '<button class="end" data-action="time">Restore by time</button>' : ""}
     </div>
+    ${status?.rejectedSettings ? `<p role="alert">Postgres didn’t start with these ALTER SYSTEM settings, so it runs without them: <code>${escape(status.rejectedSettings)}</code></p>` : ""}
     ${status?.replication?.lastError ? `<p role="alert">Backup failed. ${escape(status.replication.lastError)}</p>` : ""}
     ${status?.replication?.pending ? "<p>Local changes are waiting for backup.</p>" : ""}
     ${versions?.length ? `<p>Latest version v${versions[0].hi} · ${date(versions[0].at)}. Oldest version v${versions.at(-1).hi} · ${date(versions.at(-1).at)}.</p>` : ""}

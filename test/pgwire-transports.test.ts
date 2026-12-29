@@ -13,7 +13,7 @@ import { MemoryStore } from "../src/replication/blobstore";
 import { copiesFromStdin } from "../src/engine/tenant-engine";
 import { createClient } from "../src/client/index";
 
-const host = new TenantHost({ BLOBGRES_TOKEN: "secret", BLOBGRES_TENANT_IDLE_MS: "0" }, { store: null });
+const host = new TenantHost({ BLOBGRES_TOKEN: "secret", BLOBGRES_AUTO_CREATE: "1", BLOBGRES_TENANT_IDLE_MS: "0" }, { store: null });
 const cleanup: (() => unknown)[] = [];
 afterAll(async () => {
   for (const f of cleanup.reverse()) await f();
@@ -172,7 +172,7 @@ test("a connection inside a transaction when its database is fenced frees the se
   await c.query("create table t(n int)");
   await c.query("begin");
   await c.query("insert into t values (1)");
-  const engine = (host as any).slot("fenced").engine;
+  const engine = (host as any).slot("fenced").unit.engine;
   engine.fencedReason = "test takeover";
   await expect(c.query("select 1")).rejects.toThrow(/fenced/);
   // The lock is free: HTTP answers (with the fenced error) instead of waiting forever.
@@ -186,7 +186,7 @@ test("Postgres restarting under a connection with prepared statements ends it wi
   const w = await listenPgWire(host, { port: 0, hostname: "127.0.0.1", ssl: "off" });
   cleanup.push(() => w.stop());
   const { MemoryStore } = await import("../src/replication/blobstore");
-  const h = new TenantHost({ BLOBGRES_TOKEN: "secret", BLOBGRES_TENANT_IDLE_MS: "0", BLOBGRES_REPLICATION_DELAY_MS: "600000" }, { store: new MemoryStore() });
+  const h = new TenantHost({ BLOBGRES_TOKEN: "secret", BLOBGRES_AUTO_CREATE: "1", BLOBGRES_TENANT_IDLE_MS: "0", BLOBGRES_REPLICATION_DELAY_MS: "600000" }, { store: new MemoryStore() });
   const hw = await listenPgWire(h, { port: 0, hostname: "127.0.0.1", ssl: "off" });
   cleanup.push(() => h.shutdown());
   cleanup.push(() => hw.stop());
@@ -253,9 +253,9 @@ test("the WebSocket endpoint serves only the database in its URL", async () => {
 });
 
 test("the router checks the password, starts a host, and relays pgwire to it", async () => {
-  const spawner = new LocalProcessSpawner({ entry: join(import.meta.dir, "../src/node/main.ts"), env: { BLOBGRES_TOKEN: "secret", BLOBGRES_TENANT_IDLE_MS: "0" } });
+  const spawner = new LocalProcessSpawner({ entry: join(import.meta.dir, "../src/node/main.ts"), env: { BLOBGRES_TOKEN: "secret", BLOBGRES_AUTO_CREATE: "1", BLOBGRES_TENANT_IDLE_MS: "0" } });
   cleanup.push(() => spawner.stopAll());
-  const router = new Router({ store: new MemoryStore(), spawner, secret: "secret" });
+  const router = new Router({ store: new MemoryStore(), spawner, secret: "secret", autoCreate: true });
   const server = Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 255, ...router.serve() });
   cleanup.push(() => server.stop(true));
   const proxy = await proxyPgWire({ url: `http://127.0.0.1:${server.port}`, port: 0 });

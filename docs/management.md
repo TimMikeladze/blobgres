@@ -19,7 +19,7 @@ bun run blobgres workspace trial --from orders-clean --expires-in 2h
 bun run blobgres connect trial
 ```
 
-`connect` requires `psql`. It opens a temporary loopback TCP proxy and connects via WebSocket. Type `\q` to quit. The embedded host reserves a fresh backend per connection by default. Set a pool size of one per database. [Shared mode and session limits](sql-safety.md) also apply through the gateway.
+`connect` requires `psql`. It opens a temporary loopback TCP proxy and connects via WebSocket. Type `\q` to quit. Startup options such as `search_path` are passed on. The console, HTTP requests and other connections keep working while you are connected; they wait only while a transaction is open. Start the service with `BLOBGRES_PGWIRE_SESSION=exclusive` to [reserve a fresh backend](sql-safety.md) per connection instead, with a pool size of one per database.
 
 ## Run SQL in the console
 
@@ -36,7 +36,7 @@ curl -H "authorization: Bearer $BLOBGRES_MANAGEMENT_TOKEN" http://127.0.0.1:8799
 curl -H "authorization: Bearer $BLOBGRES_MANAGEMENT_TOKEN" http://127.0.0.1:8799/api/databases/orders/schema
 ```
 
-Rows come back as arrays in column order. `int8`, `numeric`, dates and times stay as Postgres text. A long query holds the database until it finishes: there is no cancel.
+Rows come back as arrays in column order. `int8`, `numeric`, dates and times stay as Postgres text. `NaN` and infinities are strings. A long query holds its own database until it finishes, and other databases keep running. The console has no cancel button: set `statement_timeout`, or run it through `connect`, where Ctrl+C works.
 
 ## Choose storage before creating databases
 
@@ -54,7 +54,7 @@ bun run blobgres inspect trial
 bun run blobgres revoke trial GRANT_ID
 ```
 
-The first command returns the token once. Give a trusted project only that token as `BLOBGRES_GRANT`. It takes priority over the management token in the CLI. Grants allow unrestricted SQL on one writable database via HTTP and pgwire. They cannot administer the project. Only a digest is stored. Grants expire with their database or sooner. Revocation closes sessions, and expiry is checked on messages and once per second. Work already submitted can still commit. Recreating the same name assigns a new ID.
+The first command returns the token once. Give a trusted project only that token as `BLOBGRES_GRANT`. It takes priority over the management token in the CLI. Grants allow unrestricted SQL on one writable database via HTTP and pgwire, its listen and live query streams, and reading its status and history. Browsers can use them from any origin (`BLOBGRES_CORS_ORIGIN` narrows that). They cannot administer the project. Only a digest is stored. Grants expire with their database or sooner. Revocation closes sessions and streams, and expiry is checked on messages and once per second. Work already submitted can still commit. Recreating the same name assigns a new ID.
 
 To retry a write after a lost response, keep the same JSON file and request ID.
 
@@ -65,7 +65,7 @@ bun run blobgres transaction trial --file order.json --request-id order-2
 
 Running that command again returns the original result. Changing the statement or parameters under the same ID returns a conflict. The CLI requires an ID for this command.
 
-Use the management URL, grant and logical name with `createClient({ url, token }).tenant("trial")` for `query`, `exec` or `transaction`. See [idempotent retries](sql-safety.md). Use a distinct sanitized database for each coding agent. A shared Bun process does not contain hostile SQL, memory growth or resource exhaustion.
+Use the management URL, grant and logical name with `createClient({ url, token }).tenant("trial")` for `query`, `exec`, `transaction`, `listen`, `live`, `status` or `history`. See [idempotent retries](sql-safety.md). Use a distinct sanitized database for each coding agent. Databases on one host run in separate threads of one process, which does not contain hostile SQL, memory growth or resource exhaustion.
 
 ## Keep restore points
 
@@ -130,7 +130,7 @@ The action creates a preview per run, attempt and job, checks SQL readiness with
 | Setting | Default | Scope |
 |---|---:|---|
 | BLOBGRES_MAX_DATABASES | 100 | All entries including retained copies and pending cleanup |
-| BLOBGRES_MAX_CONCURRENT | 8 | Active database operations and open pgwire sessions |
+| BLOBGRES_MAX_CONCURRENT | 8 | Active database operations, open pgwire sessions and open streams |
 | BLOBGRES_MAX_PER_DATABASE | 4 | Same, per physical ID |
 | BLOBGRES_MAX_BODY_BYTES | 1048576 | HTTP body or WebSocket message |
 | BLOBGRES_MAX_OPEN | 6 embedded | Resident Bun host slots, including cold storage handles |

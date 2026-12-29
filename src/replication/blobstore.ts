@@ -18,6 +18,8 @@ export interface BlobStore {
   put(key: string, body: Uint8Array, cond?: { ifMatch?: string; ifNoneMatch?: "*" }): Promise<string | null>;
   delete(keys: string[]): Promise<void>;
   list(prefix: string): Promise<{ key: string; lastModified: number }[]>;
+  /** Names the bucket: the same for every client of it, different for another one. */
+  readonly id?: string;
 }
 
 /** Wait for every in-flight storage operation before a failing restore can be retried. */
@@ -48,6 +50,9 @@ export interface S3StoreOptions {
 }
 
 export class S3Store implements BlobStore {
+  get id() {
+    return this.base;
+  }
   private aws: AwsClient;
   private base: string;
   private deleteConcurrency: number;
@@ -199,6 +204,7 @@ export class R2Store implements BlobStore {
 // ------------------------------------------------------------------ In-memory (tests)
 
 export class MemoryStore implements BlobStore {
+  readonly id = `memory:${crypto.randomUUID()}`;
   objects = new Map<string, { body: Uint8Array; etag: string; lastModified: number }>();
   private n = 0;
   ops = { get: 0, put: 0, delete: 0, list: 0, range: 0 };

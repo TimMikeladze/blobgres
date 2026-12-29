@@ -820,6 +820,50 @@ export class DOStorageFS extends BaseFilesystem {
     return { freed, chunks };
   }
 
+  /** Packs holding chunks that have no local copy, and how many chunks each. */
+  remoteOnlyPacks(): { key: string; chunks: number }[] {
+    if (!this.hasLocs) return [];
+    return this.storage.sql
+      .exec<{ key: string; c: number }>(
+        `SELECT p.key, COUNT(*) AS c FROM fs_loc l JOIN fs_pack p ON p.id=l.pack
+         WHERE l.len > 0 AND l.fid IN (SELECT fid FROM fs_node WHERE fid > 0)
+           AND NOT EXISTS (SELECT 1 FROM fs_chunk c WHERE c.fid=l.fid AND c.idx=l.idx) GROUP BY p.key`,
+      )
+      .toArray()
+      .map((r) => ({ key: String(r.key), chunks: Number(r.c) }));
+  }
+
+  /**
+   * Forget where locally stored chunks live in object storage (it no longer holds them): the next
+   * base ships them again. Locations of remote-only chunks stay; all-zero chunks need none.
+   */
+  dropStoredLocs() {
+    this.tx(() => {
+      const sql = this.storage.sql;
+      sql.exec(`DELETE FROM fs_loc WHERE len = 0 OR EXISTS (SELECT 1 FROM fs_chunk c WHERE c.fid=fs_loc.fid AND c.idx=fs_loc.idx)`);
+      sql.exec(`DELETE FROM fs_ship_loc`);
+      sql.exec(`DELETE FROM fs_cut_loc`);
+      sql.exec(`DELETE FROM fs_pack WHERE id NOT IN (SELECT DISTINCT pack FROM fs_loc)`);
+      this.hasLocs = !!sql.exec(`SELECT 1 AS x FROM fs_loc LIMIT 1`).toArray().length;
+    });
+  }
+
+  /** Bytes under a directory of PGDATA, from the file table. */
+  directoryBytes(dir: string): number {
+    let n = 0;
+    for (const f of this.fidIndex.values()) if (f.path.startsWith(dir)) n += f.size;
+    return n;
+  }
+
+  /** A small file's bytes, or null when there is none. */
+  readSmall(path: string): Uint8Array | null {
+    const n = this.nodes.get(norm(path));
+    if (!n?.fid) return null;
+    const out = new Uint8Array(n.size);
+    for (let at = 0; at < n.size; at += CHUNK_SIZE) out.set(this.readChunkRaw(n.fid, at / CHUNK_SIZE).subarray(0, n.size - at), at);
+    return out;
+  }
+
   /** Remote-only chunk count (status). */
   remoteChunkCount(): number {
     if (!this.hasLocs) return 0;

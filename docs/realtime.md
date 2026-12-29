@@ -6,7 +6,7 @@ Each tenant has one PGlite session, shared by HTTP requests and pgwire connectio
 
 - The engine keeps one set of subscribers per tenant. A subscriber is a pgwire connection or an HTTP stream (`POST /v1/tenants/:id/listen`), and each has a set of channels. The PGlite session listens to the union of those sets.
 - PGlite calls `onNotification` from `execProtocolRaw` and `query` (but not `execProtocolRawSync`). The engine registers that hook at every boot, then re-issues `LISTEN` for the union, because a restart (eviction, idle close) drops the session's listens.
-- Notifications are buffered while an operation runs and delivered after its commit is durable (the journal append). The sender pid is the pgwire connection's BackendKeyData pid, or 0 for HTTP.
+- Notifications are buffered while an operation runs and delivered after its commit is durable (the journal append). If that fails, they are dropped. The sender pid is the pgwire connection's BackendKeyData pid, or 0 for HTTP.
 - pgwire: `A` messages are stripped from cycle replies, and the engine pushes them to each listening connection. A connection holds them while a cycle is in flight or while it is inside a transaction (Postgres does the same), and sends them after its next ReadyForQuery `I`. The queue holds at most 10,000; anything past that is dropped with a warning.
 - Tracking a connection's channels: the `LISTEN`/`UNLISTEN` statements in each cycle (simple Query and Parse) are parsed and held as pending until the session is idle again. They are applied if the transaction committed (no ErrorResponse since it began, and the last tag isn't `ROLLBACK`), otherwise dropped. Afterwards the session is reconciled to the union using `pg_listening_channels()`, so one connection's `UNLISTEN *` doesn't cut off another.
 - HTTP `query`/`exec`/`transaction` refuse `LISTEN`/`UNLISTEN`, which would change the shared session's listens behind the engine. `NOTIFY` and `pg_notify()` work on every path.
@@ -19,6 +19,7 @@ Each tenant has one PGlite session, shared by HTTP requests and pgwire connectio
 - Reruns are debounced (`BLOBGRES_LIVE_DEBOUNCE_MS`, default 50) and serialized: a commit during a rerun round schedules exactly one more round. Each rerun is a `READ ONLY` transaction under the session lock, so it can't change data and waits its turn behind pgwire transactions.
 - There is no per-table dependency tracking. Every live query reruns after every write, which costs CPU on write-heavy tenants. `BLOBGRES_LIVE_MAX` (default 100) caps live queries per tenant.
 - While an exclusive pgwire lease holds the tenant, reruns retry every second.
+- A reset from backup counts as a write, so live queries show the restored data right after it.
 - A rerun error (the table was dropped, the tenant is fenced) is sent as an `error` event and closes the stream.
 
 ## Streams
@@ -44,7 +45,7 @@ data: {"message":"..."}
 - Worker: the Durable Object returns the `ReadableStream` over RPC.
 - Bun host: a stream counts as an open connection, so the tenant isn't closed while it's idle.
 - Router: `text/event-stream` responses are passed through unbuffered and without the 60s request timeout.
-- Tenant tokens can call both.
+- Tenant tokens and management grants can call both. A stream opened with a grant ends when the grant does.
 
 ## Client
 

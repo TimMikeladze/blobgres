@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { tenantToken } from "../client/index";
 import { AUTH_CLEARTEXT, StartupReader, errorResponse, pgwireTenant } from "../server/pgwire";
+import { preflight, withCors, type CorsEnv } from "../server/cors";
 import type { Management } from "./service";
 
 const assets = new Map([
@@ -27,7 +28,7 @@ function frame(payload: Buffer, type?: string) {
 }
 
 // Terminate client authentication here. Only a tenant-scoped credential reaches the upstream.
-async function relay(service: Management, ws: Bun.ServerWebSocket<Relay>, password: string, rest: Uint8Array) {
+async function relay(service: Management, ws: Bun.ServerWebSocket<Relay>, password: string, rest: Uint8Array, params: Record<string, string>) {
   const r = ws.data;
   const db = service.catalog.get(r.name);
   r.session = service.session(db, password, () => { r.upstream?.close(); ws.close(); });
@@ -39,7 +40,9 @@ async function relay(service: Management, ws: Bun.ServerWebSocket<Relay>, passwo
   r.upstream = upstream;
   upstream.onopen = () => {
     if (r.phase === "closed" || !r.session?.valid()) return upstream.close();
-    upstream.send(frame(Buffer.from("\x00\x03\x00\x00user\0app\0database\0" + db.id + "\0\0")));
+    // Everything the client asked for at startup, under the database's internal name.
+    const startup = { ...params, user: "app", database: db.id };
+    upstream.send(frame(Buffer.from("\x00\x03\x00\x00" + Object.entries(startup).map(([k, v]) => k + "\0" + v + "\0").join("") + "\0")));
   };
   let auth = 0;
   upstream.onmessage = e => {
@@ -60,7 +63,19 @@ async function relay(service: Management, ws: Bun.ServerWebSocket<Relay>, passwo
   upstream.onerror = upstream.onclose = () => ws.close();
 }
 
-export function serveManagement(service: Management, port: number, hostname = "127.0.0.1") {
+// The key in a cancel request is its authorization, so it goes upstream as it is.
+async function cancel(service: Management, name: string, request: Uint8Array) {
+  const db = service.catalog.find(name);
+  if (!db) return;
+  const url = service.options.upstream.url.replace(/\/+$/, "").replace(/^http/, "ws");
+  const upstream = new WebSocket(url + "/v1/tenants/" + db.id + "/pgwire");
+  await new Promise<void>(done => {
+    upstream.onopen = () => upstream.send(request);
+    upstream.onclose = upstream.onerror = () => done();
+  });
+}
+
+export function serveManagement(service: Management, port: number, hostname = "127.0.0.1", cors: CorsEnv = {}) {
   const sweep = setInterval(() => void service.sweep().catch(console.error), 10_000);
   const leases = setInterval(() => service.checkSessions(), 1000);
   const server = Bun.serve<Relay>({
@@ -77,7 +92,9 @@ export function serveManagement(service: Management, port: number, hostname = "1
           "x-content-type-options": "nosniff", "cache-control": "no-cache",
         },
       });
-      return service.fetch(req);
+      // Browsers may call the data API with a grant; the console's own API stays same-origin.
+      if (!path.startsWith("/v1/")) return service.fetch(req);
+      return preflight(req, cors) ?? service.fetch(req).then(res => withCors(req, cors, res));
     },
     websocket: {
       maxPayloadLength: service.limits.maxBodyBytes,
@@ -96,10 +113,13 @@ export function serveManagement(service: Management, port: number, hostname = "1
           ws.sendBinary(errorResponse("Database authentication failed", "28P01"));
           ws.close();
         };
-        if (typeof got === "string" || d.reader!.database !== d.name) return fail();
+        if (typeof got === "string") return fail();
         d.phase = "connecting";
+        const { database, params } = d.reader!;
         d.reader = undefined;
-        void relay(service, ws, got.password, got.rest).catch(fail);
+        if ("cancel" in got) return void cancel(service, d.name, got.cancel).finally(() => ws.close());
+        if (database !== d.name) return fail();
+        void relay(service, ws, got.password, got.rest, params).catch(fail);
       },
       close(ws) {
         clearTimeout(ws.data.deadline);
@@ -109,5 +129,15 @@ export function serveManagement(service: Management, port: number, hostname = "1
       },
     },
   });
-  return { server, stop: () => { clearInterval(sweep); clearInterval(leases); server.stop(true); } };
+  const clear = () => { clearInterval(sweep); clearInterval(leases); };
+  return {
+    server,
+    stop: async () => {
+      clear();
+      const flushed = server.stop();
+      await service.drain(4000);
+      await Promise.race([flushed, Bun.sleep(500)]);
+      return server.stop(true);
+    },
+  };
 }

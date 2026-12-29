@@ -33,6 +33,7 @@ test("the hero shows the call that creates a database", () => {
   expect(pitch).toContain("<h1>Serverless Postgres on object storage");
   const call = pitch.split('<code class="call">')[1].split("</code>")[0];
   expect(call).toContain('client.<span class="fn">tenant</span>(<span class="string">"acme"</span>)');
+  expect(call).toContain('db.<span class="fn">create</span>()');
   expect(call).toContain('db.<span class="fn">query</span>(');
 });
 
@@ -51,6 +52,7 @@ test("Get started leads straight to the published image and a first query", () =
   expect(commands[0]).toContain("-p 127.0.0.1:8080:8080 -p 127.0.0.1:55432:5432");
   expect(commands[0]).toEndWith("ghcr.io/timmikeladze/blobgres");
   expect(commands[1]).toContain("localhost:8080/v1/tenants/acme/query");
+  for (const c of commands.slice(1)) expect(c).toStartWith("curl -X POST localhost:8080/v1/tenants/acme/create");
   expect(commands[1]).toContain('{"sql":"select 1 as one"}');
   expect(commands[2]).toContain('psql "postgres://app:dev-token@127.0.0.1:55432/acme"');
   expect(commands[2]).toContain("-c 'select 1 as one'");
@@ -118,6 +120,7 @@ for (const layout of layouts) {
 
   test(`${layout} uses the local Docker port and has valid navigation targets`, () => {
     expect(html).toContain("ghcr.io/timmikeladze/blobgres");
+    expect(html).toContain("curl -X POST localhost:8080/v1/tenants/acme/create");
     expect(html).toContain("curl -X POST localhost:8080/v1/tenants/acme/query");
     const ids = [...html.matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
     expect(new Set(ids).size).toBe(ids.length);

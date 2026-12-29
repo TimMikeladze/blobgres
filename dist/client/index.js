@@ -1,3 +1,4 @@
+import { encodeParam, jsonParam, reviveFloats } from "../server/encoding.js";
 /**
  * Derive a token that can only query one tenant (query, exec, transaction, status, history).
  * Run this on your server with BLOBGRES_TOKEN; hand the result to code you trust less.
@@ -18,6 +19,8 @@ export class BlobgresError extends Error {
     fenced;
     conflict;
     invalid;
+    /** There is no database of this name: create() makes one. */
+    missing;
     /** Cold data was fetched while running the request; sending it again will succeed. */
     retryable;
     status;
@@ -28,9 +31,11 @@ export class BlobgresError extends Error {
         this.status = status;
     }
 }
-// JSON.stringify writes a Float32Array as {"0":…}: send embeddings as plain arrays.
-const floatArrays = (_, v) => (v instanceof Float32Array || v instanceof Float64Array ? Array.from(v) : v);
-/** HTTP client for one tenant database. Safe to use from Vercel, Node, Bun, browsers, Workers. */
+const encodeParams = (params) => params.map(encodeParam);
+/**
+ * HTTP client for one tenant database, for Vercel, Node, Bun, Workers and browsers. In a browser use
+ * a tenant token: anyone who can open the page can read the token it carries.
+ */
 export class TenantClient {
     o;
     tenant;
@@ -53,7 +58,7 @@ export class TenantClient {
     async callOnce(method, action, body) {
         const f = this.o.fetch ?? fetch;
         const timeout = this.o.timeoutMs ?? 60_000;
-        const payload = body ? JSON.stringify(body, floatArrays) : undefined;
+        const payload = body ? JSON.stringify(body, jsonParam) : undefined;
         let res;
         let text;
         try {
@@ -82,7 +87,7 @@ export class TenantClient {
         }
         if (!res.ok)
             throw new BlobgresError(res.status, data?.error ?? { message: `HTTP ${res.status}` });
-        return data;
+        return reviveFloats(data);
     }
     /**
      * Open a server-sent event stream and resolve once its first event of type `first` arrives.
@@ -112,7 +117,7 @@ export class TenantClient {
             res = await f(`${this.o.url.replace(/\/+$/, "")}/v1/tenants/${encodeURIComponent(this.tenant)}/${action}`, {
                 method: "POST",
                 headers: { authorization: `Bearer ${this.o.token}`, "content-type": "application/json", accept: "text/event-stream" },
-                body: JSON.stringify(body, floatArrays),
+                body: JSON.stringify(body, jsonParam),
                 signal: ac.signal,
             });
         }
@@ -206,13 +211,17 @@ export class TenantClient {
      * result changes. Resolves after the first result has been passed to `onResult`.
      */
     live(sql, params, onResult, opts = {}) {
-        return this.subscribe("live", { sql, params, rowMode: opts.rowMode }, "rows", (event, data) => {
+        return this.subscribe("live", { sql, params: encodeParams(params), rowMode: opts.rowMode }, "rows", (event, data) => {
             if (event === "rows")
-                onResult(data);
+                onResult(reviveFloats(data));
         }, opts);
     }
+    /** Create this database. Resolves with created: false when it already exists. Needs BLOBGRES_TOKEN. */
+    create() {
+        return this.call("POST", "create", {});
+    }
     query(sql, params = [], opts = {}) {
-        return this.call("POST", "query", { sql, params, rowMode: opts.rowMode });
+        return this.call("POST", "query", { sql, params: encodeParams(params), rowMode: opts.rowMode });
     }
     /** Run several statements (no params) in one round trip. */
     exec(sql) {
@@ -220,7 +229,7 @@ export class TenantClient {
     }
     /** Run statements atomically in one round trip. */
     transaction(statements, opts = {}) {
-        return this.call("POST", "transaction", { statements, rowMode: opts.rowMode, idempotencyKey: opts.idempotencyKey });
+        return this.call("POST", "transaction", { statements: statements.map((s) => (s.params ? { ...s, params: encodeParams(s.params) } : s)), rowMode: opts.rowMode, idempotencyKey: opts.idempotencyKey });
     }
     status() {
         return this.call("GET", "status");

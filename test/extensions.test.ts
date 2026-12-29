@@ -12,7 +12,7 @@ const ok = async <T,>(p: Promise<RpcResult<T>>): Promise<T> => {
   return r.result;
 };
 const host = (store: MemoryStore, env: Partial<HostEnv> = {}) =>
-  new TenantHost({ BLOBGRES_TOKEN: "t", BLOBGRES_TENANT_IDLE_MS: "0", BLOBGRES_REPLICATION_DELAY_MS: "600000", ...env }, { store });
+  new TenantHost({ BLOBGRES_TOKEN: "t", BLOBGRES_AUTO_CREATE: "1", BLOBGRES_TENANT_IDLE_MS: "0", BLOBGRES_REPLICATION_DELAY_MS: "600000", ...env }, { store });
 const nodeQ = (h: TenantHost, tenant: string): Q => async (sql, params) => (await ok(h.api(tenant).query(tenant, sql, params))).rows as any[];
 
 const totals = async (q: Q) =>
@@ -109,6 +109,7 @@ const up = await fetch(`${url}/healthz`).then((r) => r.ok, () => false);
 
 test.skipIf(!up)("every new extension on the Workers build", async () => {
   const t = createClient({ url, token: process.env.BLOBGRES_TOKEN ?? "dev-token" }).tenant(`ext-${Date.now()}`);
+  await t.create();
   const q: Q = async (sql, params) => (await t.query(sql, params)).rows as any[];
   await checkCrypto(q);
   await checkUuidv7(q);

@@ -1,5 +1,5 @@
-import type { QueryResult, RowMode, Statement, TransactionOptions, TenantStatus, RpcError, History } from "../types";
-export type { QueryResult, RowMode, Statement, TransactionOptions, TenantStatus, RpcError, ForkResult, History } from "../types";
+import type { CreateResult, QueryResult, RowMode, Statement, TransactionOptions, TenantStatus, RpcError, History } from "../types.js";
+export type { CreateResult, QueryResult, RowMode, Statement, TransactionOptions, TenantStatus, RpcError, ForkResult, History } from "../types.js";
 export interface ClientOptions {
     /** Base URL of the deployed Worker, e.g. https://blobgres.example.workers.dev */
     url: string;
@@ -22,6 +22,8 @@ export declare class BlobgresError extends Error {
     fenced?: boolean;
     conflict?: boolean;
     invalid?: boolean;
+    /** There is no database of this name: create() makes one. */
+    missing?: boolean;
     /** Cold data was fetched while running the request; sending it again will succeed. */
     retryable?: boolean;
     status: number;
@@ -45,7 +47,10 @@ export interface SubscribeOptions {
     /** Aborting it closes the stream. */
     signal?: AbortSignal;
 }
-/** HTTP client for one tenant database. Safe to use from Vercel, Node, Bun, browsers, Workers. */
+/**
+ * HTTP client for one tenant database, for Vercel, Node, Bun, Workers and browsers. In a browser use
+ * a tenant token: anyone who can open the page can read the token it carries.
+ */
 export declare class TenantClient {
     private o;
     readonly tenant: string;
@@ -69,6 +74,8 @@ export declare class TenantClient {
     live<T = Record<string, unknown>>(sql: string, params: unknown[], onResult: (r: QueryResult<T>) => void, opts?: SubscribeOptions & {
         rowMode?: RowMode;
     }): Promise<Subscription>;
+    /** Create this database. Resolves with created: false when it already exists. Needs BLOBGRES_TOKEN. */
+    create(): Promise<CreateResult>;
     query<T = Record<string, unknown>>(sql: string, params?: unknown[], opts?: {
         rowMode?: RowMode;
     }): Promise<QueryResult<T>>;

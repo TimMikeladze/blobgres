@@ -1,5 +1,5 @@
 import { COPY_FROM_STDIN_MESSAGE, TENANT_RE, copiesFromStdin, replayable, SessionLostError, type WireSession } from "../engine/tenant-engine";
-import type { RpcResult, QueryResult } from "../types";
+import type { RpcResult } from "../types";
 import { safeEqual, tenantToken } from "./worker";
 
 /**
@@ -55,6 +55,38 @@ export function errorResponse(message: string, code: string, severity = "FATAL")
   return msg("E", concat([enc.encode("S"), cstr(severity), enc.encode("V"), cstr(severity), enc.encode("C"), cstr(code), enc.encode("M"), cstr(message), new Uint8Array([0])]));
 }
 
+/** Startup parameters that are not settings. client_encoding: the server is told, and speaks, UTF8. */
+const NOT_SETTINGS = new Set(["user", "database", "options", "replication", "client_encoding"]);
+
+/**
+ * Settings from a startup packet: its own parameters, and those in `options` as postgres takes them
+ * on its command line (`-c name=value`, `--name=value`; backslashes escape spaces).
+ * Throws on options it can't apply, as Postgres refuses the connection.
+ */
+export function startupSettings(params: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  const words: string[] = [];
+  let word: string | null = null;
+  const text = params.options ?? "";
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "\\" && i + 1 < text.length) word = (word ?? "") + text[++i];
+    else if (/\s/.test(text[i])) {
+      if (word !== null) words.push(word);
+      word = null;
+    } else word = (word ?? "") + text[i];
+  }
+  if (word !== null) words.push(word);
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    const setting = w === "-c" ? words[++i] : w.startsWith("--") ? w.slice(2) : w.startsWith("-c") ? w.slice(2) : undefined;
+    const eq = setting?.indexOf("=") ?? -1;
+    if (setting === undefined || eq < 1) throw new Error(`invalid command-line argument for server process: ${w}`);
+    out[setting.slice(0, eq).replace(/-/g, "_")] = setting.slice(eq + 1);
+  }
+  for (const [k, v] of Object.entries(params)) if (!NOT_SETTINGS.has(k) && !k.startsWith("_pq_.")) out[k] = v;
+  return out;
+}
+
 const nameOf = (m: Uint8Array, from: number) => dec.decode(m.subarray(from, m.indexOf(0, from)));
 const sqlOf = (m: Uint8Array) => {
   if (m[0] === 0x51) return dec.decode(m.subarray(5, m.length - 1));
@@ -86,9 +118,10 @@ export interface WireTransport {
   startTls?: () => boolean;
 }
 
-/** A connection's way into its database's session (TenantEngine.wire / wireClose). */
+/** A connection's way into its database's session (TenantEngine.wireStart / wire / wireClose). */
 export interface WireHandle {
-  lease?(sql: string): Promise<RpcResult<QueryResult>>;
+  /** Opens the database and applies the startup settings; returns the parameters to report. */
+  start(o: { settings?: Record<string, string>; exclusive?: boolean }): Promise<RpcResult<Record<string, string>>>;
   cycle(bytes: Uint8Array, o: { replay: boolean; named: string[]; stateful?: boolean }): Promise<Uint8Array>;
   close(statements: string[]): Promise<void>;
 }
@@ -96,8 +129,8 @@ export interface WireHandle {
 export interface WireBackend {
   env: { BLOBGRES_TOKEN?: string; BLOBGRES_HOST_TENANT?: string; BLOBGRES_PGWIRE_SESSION?: string; BLOBGRES_PGWIRE_LEASE_IDLE_MS?: string };
   openWire(db: string, session: WireSession): Promise<WireHandle>;
-  /** A query outside the connection's session, in object row mode. */
-  query(db: string, sql: string): Promise<RpcResult<QueryResult>>;
+  /** Cancel what the connection with this BackendKeyData is running, if there is one. */
+  cancel?(pid: number, secret: number): void;
 }
 
 export class PgWireConnection {
@@ -109,8 +142,10 @@ export class PgWireConnection {
   private readonly session: WireSession = {
     release: null,
     status: "I",
-    pid: (Math.random() * 2 ** 31) | 0,
+    pid: 1 + Math.floor(Math.random() * (2 ** 31 - 2)),
+    secret: crypto.getRandomValues(new Int32Array(1))[0],
     notify: (channel, payload, pid) => this.notify(notificationResponse(pid, channel, payload)),
+    terminate: (message, code) => this.terminate(message, code),
   };
   /** Cycles queued or running: notifications wait until none are. */
   private cycles = 0;
@@ -147,6 +182,12 @@ export class PgWireConnection {
     }
   }
 
+  /** End the connection once the statements it already sent have been answered. */
+  terminate(message: string, code: string) {
+    if (!this.cycles) return this.fatal(message, code);
+    this.queue = this.queue.then(() => this.fatal(message, code));
+  }
+
   /** Bytes from the client. */
   feed(chunk: Uint8Array) {
     if (this.phase === "closed") return;
@@ -181,6 +222,11 @@ export class PgWireConnection {
     }
     if (code === GSS_REQUEST) return this.send(enc.encode("N"));
     if (code === CANCEL_REQUEST) {
+      // No reply either way, as in Postgres: the key is the authorization.
+      if (packet.length >= 16) {
+        const v = new DataView(packet.buffer, packet.byteOffset);
+        this.host.cancel?.(v.getInt32(8), v.getInt32(12));
+      }
       this.t.end();
       return this.closed();
     }
@@ -215,32 +261,24 @@ export class PgWireConnection {
     const wire = await this.host.openWire(db, this.session);
     this.wire = wire;
     if ((this.phase as string) === "closed") return void wire.close([]);
-    // Boots (or creates) the database, and reads what clients expect to be told at startup.
-    const sql = "select current_setting('server_version') v, current_setting('TimeZone') tz, current_setting('DateStyle') ds, current_setting('IntervalStyle') iv";
-    const exclusive = this.host.env.BLOBGRES_PGWIRE_SESSION === "exclusive";
-    if (exclusive && !wire.lease) return this.fatal("exclusive sessions unavailable", "0A000");
-    const startup = exclusive ? wire.lease!(sql) : this.host.query(db, sql);
+    let settings: Record<string, string>;
+    try {
+      settings = startupSettings(this.params);
+    } catch (e: any) {
+      return this.fatal(e.message, "42601");
+    }
+    const startup = wire.start({ settings, exclusive: this.host.env.BLOBGRES_PGWIRE_SESSION === "exclusive" });
     // A disconnect during login must wait for the reservation before releasing it.
     this.queue = startup.then(() => {}, () => {});
     const r = await startup;
-    if (!r.ok) return this.fatal(r.error.message, r.error.code === "53300" ? "53300" : "57P03");
+    if (!r.ok) return this.fatal(r.error.message, /^[0-9A-Z]{5}$/.test(r.error.code ?? "") ? r.error.code! : "57P03");
     if ((this.phase as string) === "closed") return;
-    const row = r.result.rows[0] as { v: string; tz: string; ds: string; iv: string };
     this.phase = "ready";
     this.send(
       concat([
         msg("R", int32(0)),
-        parameterStatus("server_version", row.v),
-        parameterStatus("server_encoding", "UTF8"),
-        parameterStatus("client_encoding", "UTF8"),
-        parameterStatus("DateStyle", row.ds),
-        parameterStatus("IntervalStyle", row.iv),
-        parameterStatus("TimeZone", row.tz),
-        parameterStatus("integer_datetimes", "on"),
-        parameterStatus("standard_conforming_strings", "on"),
-        parameterStatus("application_name", this.params.application_name ?? ""),
-        parameterStatus("is_superuser", "on"),
-        msg("K", concat([int32(this.session.pid!), int32((Math.random() * 2 ** 31) | 0)])),
+        ...Object.entries(r.result).map(([k, v]) => parameterStatus(k, v)),
+        msg("K", concat([int32(this.session.pid!), int32(this.session.secret!)])),
         readyForQuery("I"),
       ]),
     );
@@ -311,6 +349,11 @@ export class PgWireConnection {
           : await this.wire!.cycle(bytes, { replay, named, stateful });
         if ((this.phase as string) === "closed") return;
         this.send(out);
+        // Postgres ended the session (a FATAL error is the last thing in `out`).
+        if (this.session.ended) {
+          this.t.end();
+          return this.closed();
+        }
         this.armIdleTimeout();
       } catch (e: any) {
         this.fatal(String(e?.message ?? e), e instanceof SessionLostError ? "57P01" : "XX000");
@@ -344,15 +387,19 @@ export class PgWireConnection {
   }
 
   private armIdleTimeout() {
-    const tx = this.cfg.idleInTransactionMs ?? 30_000;
+    const limits = [this.cfg.idleInTransactionMs ?? 30_000, this.session.idle?.transaction ?? 0].filter((ms) => ms > 0);
+    const tx = Math.min(2 ** 31 - 1, ...limits);
+    const idle = this.session.idle?.session;
     const configured = Number(this.host.env.BLOBGRES_PGWIRE_LEASE_IDLE_MS);
     const lease = this.host.env.BLOBGRES_PGWIRE_SESSION === "exclusive"
       ? (configured > 0 && configured <= 2_147_483_647 ? configured : 30_000)
       : Infinity;
-    if (this.session.release && tx > 0 && tx <= lease) {
+    if (this.session.release && limits.length && tx <= lease) {
       this.idleTimer = setTimeout(() => this.fatal("terminating connection due to idle-in-transaction timeout", "25P03"), tx);
     } else if (Number.isFinite(lease)) {
       this.idleTimer = setTimeout(() => this.fatal("exclusive connection idle timeout", "57P05"), lease);
+    } else if (idle && !this.session.release) {
+      this.idleTimer = setTimeout(() => this.fatal("terminating connection due to idle-session timeout", "57P05"), Math.min(2 ** 31 - 1, idle));
     }
   }
 
@@ -394,10 +441,15 @@ export class StartupReader {
   private buf = new Uint8Array();
   private startup?: Uint8Array;
   database?: string;
+  /** Everything in the startup packet. */
+  params: Record<string, string> = {};
   constructor(private readonly reply: (b: Uint8Array) => void) {}
 
-  /** Feeds bytes; returns {startup, password, rest} once a password arrived, an error string, or null for more. */
-  feed(chunk: Uint8Array): { startup: Uint8Array; password: string; passwordMsg: Uint8Array; rest: Uint8Array } | string | null {
+  /**
+   * Feeds bytes; returns {startup, password, rest} once a password arrived, {cancel} for a cancel
+   * request, an error string, or null for more.
+   */
+  feed(chunk: Uint8Array): { startup: Uint8Array; password: string; passwordMsg: Uint8Array; rest: Uint8Array } | { cancel: Uint8Array } | string | null {
     this.buf = this.buf.length ? concat([this.buf, chunk]) : new Uint8Array(chunk);
     for (;;) {
       const typed = !!this.startup;
@@ -419,11 +471,11 @@ export class StartupReader {
         this.reply(enc.encode("N"));
         continue;
       }
+      if (code === CANCEL_REQUEST) return { cancel: m };
       if (code !== PROTOCOL_3) return "unsupported frontend protocol";
       const parts = dec.decode(m.subarray(8)).split("\0");
-      const params: Record<string, string> = {};
-      for (let i = 0; i + 1 < parts.length && parts[i]; i += 2) params[parts[i]] = parts[i + 1];
-      this.database = params.database || params.user;
+      for (let i = 0; i + 1 < parts.length && parts[i]; i += 2) this.params[parts[i]] = parts[i + 1];
+      this.database = this.params.database || this.params.user;
       this.startup = m;
       this.reply(msg("R", int32(3)));
     }

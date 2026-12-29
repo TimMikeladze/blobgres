@@ -43,7 +43,7 @@ test("a database from the template boots without initdb, in a Durable Object's m
 
 test("engine: a database from the template replicates and restores", async () => {
   const store = new MemoryStore();
-  const env = { BLOBGRES_TOKEN: "t", BLOBGRES_REPLICATION_DELAY_MS: "600000" };
+  const env = { BLOBGRES_TOKEN: "t", BLOBGRES_AUTO_CREATE: "1", BLOBGRES_REPLICATION_DELAY_MS: "600000" };
   const ok = async (p: Promise<any>) => {
     const r = await p;
     if (!r.ok) throw new Error(JSON.stringify(r.error));

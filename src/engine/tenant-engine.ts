@@ -1,4 +1,7 @@
 import { InvalidSqlRequest, KeyConflict, replayable, validateSql } from "../server/sql";
+import { reviveFloats, toJson } from "../server/encoding";
+import { SessionSettings, idleTimeouts, touchesSettings, type SessionOwner } from "./session";
+import { dueTables, type Carried } from "./vacuum";
 export { COPY_FROM_STDIN_MESSAGE, copiesFromStdin, replayable, sqlKeywords } from "../server/sql";
 import { installTemplate } from "../fs/template";
 import type { PGlite, Results } from "@electric-sql/pglite";
@@ -9,7 +12,7 @@ import { Fetcher } from "../tiering/fetcher";
 import { Journal, UnknownCommit, type JournalMode } from "../journal/journal";
 import { Replicator, FencedError, ForkError, forkDatabase, livePins, readHistory, type Head } from "../replication/replicator";
 import type { BlobStore } from "../replication/blobstore";
-import { DRIVER_PARSERS, TOUCHES_EXTENSIONS, hasArrayParam, vectorSerializers, type Serializers } from "../server/parsers";
+import { BASE_SERIALIZERS, DRIVER_PARSERS, TOUCHES_EXTENSIONS, hasArrayParam, vectorSerializers, type Serializers } from "../server/parsers";
 import type { QueryResult, RpcResult, Statement, RowMode, TransactionOptions, TenantStatus } from "../types";
 import { lastCommandTag, listenOps, messagesSql, quoteIdent, stripNotifications, validChannel, type ListenOp } from "./notify";
 import { eventStream, type EventSink } from "./events";
@@ -25,6 +28,16 @@ export interface EngineHost {
   store: BlobStore | null;
   /** Object storage for the commit journal (S3 Express One Zone in append mode), when used. */
   journalStore?: BlobStore | null;
+  /**
+   * Does this host already have a database called `tenant` that object storage may not know about?
+   * Asked before a fork takes that name.
+   */
+  exists?(tenant: string): boolean | Promise<boolean>;
+  /**
+   * Lets timeouts and cancel requests interrupt running SQL (src/node/interrupts.ts). `begin` names
+   * the connection whose SQL runs until `end`; Postgres is left alone outside of that.
+   */
+  interrupts?: { begin(pid: number): void; end(): void };
   /** Run `fn` with no other request interleaving (Durable Object blockConcurrencyWhile). Must not reject. */
   exclusive<T>(fn: () => Promise<T>): Promise<T>;
   /** Call engine.tick() after `delayMs` (an alarm). Repeated calls before it fires may coalesce. */
@@ -50,6 +63,15 @@ export interface EngineHost {
 
 /** Settings, read from Worker vars or process environment variables. */
 export interface EngineEnv {
+  /**
+   * "1": the first request to an unknown database creates it. Default: it fails with 3D000 (404),
+   * and databases are created with POST /v1/tenants/:id/create.
+   */
+  BLOBGRES_AUTO_CREATE?: string;
+  /** "off": don't vacuum and analyze tables in the background. */
+  BLOBGRES_AUTOVACUUM?: string;
+  /** How long after a write to look for tables that need vacuuming. Default 5000ms. */
+  BLOBGRES_AUTOVACUUM_DELAY_MS?: string;
   /** Reserve a fresh Postgres session per pgwire connection. Default shared. */
   BLOBGRES_PGWIRE_SESSION?: string;
   /** Idle timeout for an exclusive connection, in milliseconds. Default 30000. */
@@ -119,7 +141,17 @@ async function batchDigest(statements: Statement[], rowMode: RowMode) {
 }
 
 /** A pgwire connection's hold on the database's one Postgres session. */
-export interface WireSession {
+export interface WireSession extends SessionOwner {
+  /** BackendKeyData: what a cancel request for this connection must present. */
+  secret?: number;
+  /** Ends the connection with a FATAL error (its database was deleted, the host shuts down). */
+  terminate?: (message: string, code: string) => void;
+  /** Set once terminated: nothing more runs for this connection. */
+  ended?: string;
+  /** idle_in_transaction_session_timeout and idle_session_timeout in ms, 0 for none: the connection's own timers enforce them. */
+  idle?: { transaction: number; session: number };
+  /** The open transaction, or a prepared statement, may change settings. */
+  touched?: "transaction" | "statement";
   /** Set while this connection holds the session lock (a transaction is open). */
   release: (() => void) | null;
   /** Transaction status from the last ReadyForQuery: I idle, T in a transaction, E failed transaction. */
@@ -162,14 +194,22 @@ class LimitReached extends Error {
   readonly code = "53300";
 }
 
+/** No database of this name, and requests don't create one. */
+export class UnknownDatabase extends Error {
+  readonly code = "3D000";
+  constructor(tenant: string) {
+    super(`database "${tenant}" does not exist; create it with POST /v1/tenants/${tenant}/create`);
+  }
+}
+
 async function digestOf(r: QueryResult) {
-  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([r.fields, r.rows])));
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(toJson({ fields: r.fields, rows: r.rows })));
   return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 class SessionBusy extends Error {
   readonly code = "53300";
-  constructor() { super("tenant reserved by an exclusive pgwire connection"); }
+  constructor(message = "tenant reserved by an exclusive pgwire connection") { super(message); }
 }
 
 
@@ -217,12 +257,30 @@ function hasError(out: Uint8Array): boolean {
   return false;
 }
 
+/** The FATAL ErrorResponse in a run of backend messages, if there is one, and where it ends. */
+function fatalError(out: Uint8Array): { message: string; end: number } | undefined {
+  for (let i = 0; i + 5 <= out.length; ) {
+    const end = i + 1 + (((out[i + 1] << 24) | (out[i + 2] << 16) | (out[i + 3] << 8) | out[i + 4]) >>> 0);
+    if (out[i] === 0x45) {
+      const fields = new TextDecoder().decode(out.subarray(i + 5, end)).split("\0");
+      if (fields.includes("VFATAL")) return { message: fields.find((f) => f[0] === "M")?.slice(1) ?? "terminating connection", end };
+    }
+    i = end;
+  }
+}
+
 /** FIFO async lock. */
 class Lock {
   private tail: Promise<void> = Promise.resolve();
+  private users = 0;
+  /** Held, or about to be. */
+  get busy() {
+    return this.users > 0;
+  }
   acquire(): Promise<() => void> {
     let release!: () => void;
-    const next = new Promise<void>((r) => (release = r));
+    this.users++;
+    const next = new Promise<void>((r) => (release = () => (this.users--, r())));
     const ready = this.tail.then(() => release);
     this.tail = this.tail.then(() => next);
     return ready;
@@ -253,6 +311,7 @@ const errorOf = (e: any) => ({
   position: e?.position as string | undefined,
   fenced: !(e instanceof UnknownCommit) && (e instanceof FencedError || e?.name === "FencedError") || undefined,
   conflict: e instanceof SessionBusy || e instanceof LimitReached || e instanceof KeyConflict || ((e instanceof ForkError || e?.name === "ForkError") && e.status !== 400) || undefined,
+  missing: e instanceof UnknownDatabase || undefined,
   invalid: e instanceof InvalidSqlRequest || ((e instanceof ForkError || e?.name === "ForkError") && e.status === 400) || undefined,
 });
 
@@ -268,6 +327,19 @@ const toResult = (r: Results<any>): QueryResult => ({
   fields: r.fields.map((f) => ({ name: f.name, dataTypeID: f.dataTypeID })),
   affectedRows: r.affectedRows ?? 0,
 });
+
+/** PGlite reports affectedRows of several statements as a running total. */
+const toResults = (rs: Results<any>[]) =>
+  rs.map((r, i) => ({ ...toResult(r), affectedRows: (r.affectedRows ?? 0) - (i ? (rs[i - 1].affectedRows ?? 0) : 0) }));
+
+const AUTO_CONF = "/postgresql.auto.conf";
+/** Files of the `postgres` database (its OID is fixed), the only one connections use. */
+const DATABASE_DIR = "/base/5/";
+/** Settings reported to clients at startup (libpq's ParameterStatus). */
+const REPORTED = [
+  "server_version", "server_encoding", "client_encoding", "application_name", "DateStyle", "IntervalStyle", "TimeZone",
+  "integer_datetimes", "standard_conforming_strings", "is_superuser", "session_authorization", "default_transaction_read_only", "search_path",
+];
 
 /**
  * One Postgres database (one tenant). PGDATA lives in local SQLite storage; changes replicate to
@@ -288,9 +360,18 @@ export class TenantEngine {
   private serializersGen = 0;
   private storageReady?: Promise<void>;
   private pgReady?: Promise<PGlite>;
-  private alarmSet = false;
+  /** When the next tick is due (0: none scheduled), and what for. */
+  private wakeAt = 0;
+  private shipDue = 0;
+  private vacuumDue = 0;
   private retryAfter = 0;
+  /** Creating a database on request: an unknown one is not an error. */
+  private creating = false;
+  /** A destroy or reset is replacing the database. */
+  private replacing: Promise<void> | null = null;
   get booted() { return !!this.pg; }
+  /** Changes are waiting to be shipped (a host about to close the database ships them first). */
+  get shipping() { return this.shipDue > 0; }
   get replicationRetryAt() { return this.retryAfter; }
   private bootMs = 0;
   private fencedReason: string | null = null;
@@ -314,9 +395,25 @@ export class TenantEngine {
   private readonly sinks = new Set<EventSink>();
   /** Notifications from the running operation, delivered once its commit is durable. */
   private notes: Note[] = [];
+  /** Notifications of commits whose journal append failed: delivered if a later one succeeds. */
+  private held: Note[] = [];
+  /** Open pgwire connections. */
+  private readonly wires = new Set<WireSession>();
+  private readonly settings = new SessionSettings();
+  /** HTTP requests share their settings; the engine's own work runs with none. */
+  private readonly http: SessionOwner = {};
+  private readonly system: SessionOwner = {};
+  /** What ended the session of the current Postgres instance. */
+  private fatal: unknown;
+  /** Dead-row counts from before this Postgres instance started. */
+  private carried: Carried | null = null;
+  private vacuumRetry = new Map<string, number>();
+  private vacuumChecked = 0;
   /** Pid of the connection whose operation is running (0: HTTP). */
   private sender = 0;
   private readonly lives = new Set<LiveQuery>();
+  /** Live queries running for the first time: they count towards the limit. */
+  private opening = 0;
   private liveTimer: ReturnType<typeof setTimeout> | null = null;
   private liveRunning = false;
   private liveDirty = false;
@@ -346,72 +443,96 @@ export class TenantEngine {
    */
   private ensureStorage(tenant: string): Promise<void> {
     if (!TENANT_RE.test(tenant)) return Promise.reject(new Error(`invalid tenant id "${tenant}"`));
-    this.storageReady ??= (async () => {
-      const storage = this.host.storage;
-      // Before boot the heap is unknown: assume PGlite's 32MB minimum plus shared_buffers.
-      const cacheBytes = this.cacheBudget(32 * MB + this.sharedBuffersMB() * MB);
-      let codec: ChunkCodec | undefined;
-      if ((this.env.BLOBGRES_COMPRESSION ?? "zstd") === "zstd") codec = await createZstdCodec(1, this.host.zstdWasm);
-      // With a memory budget the cache shrinks as the heap grows; dirty chunks can't be dropped, so
-      // keep their share small.
-      const maxDirtyBytes = this.budgetMB() ? Math.min(cacheBytes / 2, 8 * MB) : cacheBytes / 2;
-      const fs = new DOStorageFS(storage, { cacheBytes, maxDirtyBytes, codec, onFlush: () => this.scheduleReplication() });
-      const bound = fs.getMeta("tenant");
-      if (bound && bound !== tenant) throw new Error(`this object holds tenant "${bound}", not "${tenant}"`);
-      if (!bound) fs.putMeta("tenant", tenant);
-      const store = this.host.store;
-      const interrupted = !!fs.getMeta("restore_pending");
-      if (interrupted && !store) throw new Error("restore interrupted: reconnect the object store");
-      const mode = this.env.BLOBGRES_JOURNAL as JournalMode | undefined;
-      if (mode && !store) throw new Error("BLOBGRES_JOURNAL needs object storage");
-      if (store) {
-        const prefix = prefixFor(this.env, tenant);
-        const log = (m: string, x?: Record<string, unknown>) => console.log(`[blobgres ${tenant}] ${m}`, x ?? "");
-        this.journal = mode
-          ? new Journal(this.host.journalStore ?? store, { prefix, mode, writerId: crypto.randomUUID(), log })
-          : null;
-        this.rep = new Replicator(fs, store, {
-          prefix,
-          packBytes: 2 * 2 ** 20,
-          tiering: this.tiering,
-          journalPosition: this.journal ? () => this.journal!.position : undefined,
-          log,
-        });
-        this.tier = new Fetcher(fs, store);
-        if (this.journal) {
-          await this.recoverWithJournal(fs, tenant);
-        } else if (interrupted || (fs.isEmpty() && await this.rep.remoteExists())) {
-          // An empty object must know whether the bucket holds this tenant; if the bucket is
-          // unreachable we fail rather than create a fresh database that would diverge.
-          await this.restoreFromRemote(fs, tenant);
-        }
-        try {
-          if (!this.journal) await this.rep.open();
-        } catch (e) {
-          if (e instanceof FencedError) this.fencedReason = e.message;
-          // Otherwise (bucket briefly unreachable): keep serving from local storage, which is the
-          // primary copy; the next replication step retries the claim.
-          else console.error(`[blobgres ${tenant}] could not reach object storage at startup`, String(e));
-        }
-      }
-      // A first initdb that was interrupted leaves a partial PGDATA that can never boot.
-      if (!fs.isEmpty() && !fs.getMeta("pg_ready") && !(this.rep && this.rep.status().lastHi > 0)) {
-        console.warn(`[blobgres ${tenant}] discarding partially initialized database`);
-        fs.wipe();
-        fs.putMeta("tenant", tenant);
-      }
-      if (fs.isEmpty() && this.host.template && codec && !this.journal) {
-        const chunks = await installTemplate(fs, this.host.template);
-        console.log(`[blobgres ${tenant}] new database from template`, { chunks });
-      }
-      this.fs = fs;
-      // A process restart loses its timer, while dirty versions and open cuts survive on disk.
-      if (this.rep?.pending && !this.rep.fenced && !this.fencedReason) this.scheduleReplication();
-    })().catch((e) => {
+    this.storageReady ??= this.openStorage(tenant).catch((e) => {
       this.storageReady = undefined;
       throw e;
     });
     return this.storageReady;
+  }
+
+  private async openStorage(tenant: string) {
+    const storage = this.host.storage;
+    const store = this.host.store;
+    const prefix = prefixFor(this.env, tenant);
+    const mode = this.env.BLOBGRES_JOURNAL as JournalMode | undefined;
+    if (mode && !store) throw new Error("BLOBGRES_JOURNAL needs object storage");
+    // Before anything is written here: a mistyped name must not leave a database behind.
+    if (this.localIsEmpty() && !this.creating && this.env.BLOBGRES_AUTO_CREATE !== "1" && !(await this.known(prefix))) {
+      throw new UnknownDatabase(tenant);
+    }
+    // Before boot the heap is unknown: assume PGlite's 32MB minimum plus shared_buffers.
+    const cacheBytes = this.cacheBudget(32 * MB + this.sharedBuffersMB() * MB);
+    let codec: ChunkCodec | undefined;
+    if ((this.env.BLOBGRES_COMPRESSION ?? "zstd") === "zstd") codec = await createZstdCodec(1, this.host.zstdWasm);
+    // With a memory budget the cache shrinks as the heap grows; dirty chunks can't be dropped, so
+    // keep their share small.
+    const maxDirtyBytes = this.budgetMB() ? Math.min(cacheBytes / 2, 8 * MB) : cacheBytes / 2;
+    const fs = new DOStorageFS(storage, { cacheBytes, maxDirtyBytes, codec, onFlush: () => this.scheduleReplication() });
+    const bound = fs.getMeta("tenant");
+    if (bound && bound !== tenant) throw new Error(`this object holds tenant "${bound}", not "${tenant}"`);
+    if (!bound) fs.putMeta("tenant", tenant);
+    const interrupted = !!fs.getMeta("restore_pending");
+    if (interrupted && !store) throw new Error("restore interrupted: reconnect the object store");
+    if (store) {
+      const log = (m: string, x?: Record<string, unknown>) => console.log(`[blobgres ${tenant}] ${m}`, x ?? "");
+      this.journal = mode
+        ? new Journal(this.host.journalStore ?? store, { prefix, mode, writerId: crypto.randomUUID(), log })
+        : null;
+      const rep = (this.rep = new Replicator(fs, store, {
+        prefix,
+        packBytes: 2 * 2 ** 20,
+        tiering: this.tiering,
+        journalPosition: this.journal ? () => this.journal!.position : undefined,
+        log,
+      }));
+      this.tier = new Fetcher(fs, store);
+      let claimed = false;
+      if (this.journal) {
+        await this.recoverWithJournal(fs, tenant);
+      } else if (interrupted || (fs.isEmpty() && (await rep.remoteExists()))) {
+        await this.restoreFromRemote(fs, tenant);
+      } else if (fs.isEmpty()) {
+        // A new database. Its name is claimed in the bucket before it takes a write, so that a
+        // fork can't take the name too; with the bucket unreachable it is not created. If a fork
+        // was made just now, this is that fork.
+        const head = await rep.claim();
+        if (head.base) await this.restoreFromRemote(fs, tenant, true);
+        claimed = true;
+      }
+      try {
+        if (!this.journal && !claimed) await rep.open();
+      } catch (e) {
+        if (e instanceof FencedError) this.fencedReason = e.message;
+        // Otherwise (bucket briefly unreachable, or not the one this copy was shipped to): keep
+        // serving from local storage, which is the primary copy; the next replication step
+        // retries the claim and status() shows the error.
+        else {
+          console.error(`[blobgres ${tenant}] could not open object storage at startup`, String(e));
+          rep.lastError = String((e as Error)?.message ?? e);
+        }
+      }
+    }
+    // A first initdb that was interrupted leaves a partial PGDATA that can never boot.
+    if (!fs.isEmpty() && !fs.getMeta("pg_ready") && !(this.rep && this.rep.status().lastHi > 0)) {
+      console.warn(`[blobgres ${tenant}] discarding partially initialized database`);
+      fs.wipe();
+      fs.putMeta("tenant", tenant);
+    }
+    if (fs.isEmpty() && this.host.template && codec && !this.journal) {
+      const chunks = await installTemplate(fs, this.host.template);
+      console.log(`[blobgres ${tenant}] new database from template`, { chunks });
+    }
+    this.fs = fs;
+    // A process restart loses its timer, while dirty versions and open cuts survive on disk.
+    if (this.rep?.pending && !this.rep.fenced && !this.fencedReason) this.scheduleReplication();
+  }
+
+  /** Does object storage hold this database (its HEAD, or its commit journal)? */
+  private async known(prefix: string) {
+    const store = this.host.store;
+    if (!store) return false;
+    if (await store.get(`${prefix}/HEAD`)) return true;
+    return !!this.env.BLOBGRES_JOURNAL && !!(await (this.host.journalStore ?? store).get(`${prefix}/j/COMMIT`));
   }
 
   /**
@@ -426,12 +547,15 @@ export class TenantEngine {
     if (!fs.isEmpty()) {
       const raw = fs.getMeta("journal_at");
       const at = raw ? (JSON.parse(String(raw)) as { seg: number; size: number; id?: string }) : { seg: -1, size: 0 };
+      if (await this.adoptStore(fs, tenant, at.id)) return;
       await j.open(0, undefined, true);
       if (at.id && at.id === j.endBeforeSeal.id && j.endBeforeSeal.seg === at.seg && j.endBeforeSeal.size === at.size) {
         try {
+          const shipped = rep.status().lastHi > 0;
           await rep.open();
-          fs.putMeta("journal_at", JSON.stringify(j.end));
-          fs.enableJournal();
+          // HEAD is gone, and the journal's older segments with it: only a new base covers them.
+          if (shipped && !rep.committed?.base) await this.shipAll();
+          this.journaled(fs);
           return;
         } catch (e) {
           if (!(e instanceof FencedError)) throw e;
@@ -466,8 +590,69 @@ export class TenantEngine {
       fs.putMeta("pg_ready", 1);
     }
     console.log(`[blobgres ${tenant}] recovered`, { snapshot: hi, replayed });
-    fs.putMeta("journal_at", JSON.stringify(j.end));
+    this.journaled(fs);
+  }
+
+  /** Local storage is where the journal ends: record that, and journal every change from here on. */
+  private journaled(fs: DOStorageFS) {
+    fs.putMeta("journal_at", JSON.stringify(this.journal!.end));
+    fs.putMeta("journal_store", this.storeId());
+    fs.putMeta("adopting", null);
     fs.enableJournal();
+  }
+
+  /** Which buckets the journal and snapshots go to, or null when a store can't tell. */
+  private storeId(): string | null {
+    const { store, journalStore } = this.host;
+    const ids = [store?.id, (journalStore ?? store)?.id];
+    return ids.every(Boolean) ? ids.join(" ") : null;
+  }
+
+  private async shipAll() {
+    const rep = this.rep!;
+    while ((await rep.step({ budgetMs: 25_000 })).more);
+  }
+
+  /**
+   * This disk holds a database whose journal is not in the bucket: the host was pointed at another
+   * bucket, or journaling was just turned on. Local storage is then the only copy, so keep it: open
+   * a journal and ship a complete snapshot before serving. Returns false when the bucket is where
+   * this copy came from, or another host has written there: the bucket wins, as usual.
+   */
+  private async adoptStore(fs: DOStorageFS, tenant: string, journaledBefore: string | undefined): Promise<boolean> {
+    const j = this.journal!;
+    const rep = this.rep!;
+    // Set while adopting, so an interrupted attempt is not mistaken for an outdated copy.
+    const resuming = !!fs.getMeta("adopting");
+    if (!fs.getMeta("pg_ready")) return false;
+    if (!resuming) {
+      if (await j.exists()) return false;
+      if (journaledBefore) {
+        const was = fs.getMeta("journal_store") ?? null;
+        const now = this.storeId();
+        if (was && was === now) return false; // same bucket: the database was deleted there
+        if ((!was || !now) && (await rep.remoteState()) === "none") {
+          throw new Error(
+            "the bucket has nothing for this database, but this host's disk has a copy that was journaled elsewhere. " +
+              "Point the host at the previous bucket, or delete the local copy to start over",
+          );
+        }
+      }
+      fs.putMeta("adopting", 1);
+    }
+    let foreign = 0;
+    try {
+      await rep.open();
+      await j.open(0, (batch) => void (foreign += batch.length));
+    } catch (e) {
+      if (!(e instanceof FencedError)) throw e;
+      return false;
+    }
+    if (foreign) return false;
+    console.warn(`[blobgres ${tenant}] no journal in this bucket yet: shipping the local copy to it`);
+    await this.shipAll();
+    this.journaled(fs);
+    return true;
   }
 
   /**
@@ -519,10 +704,10 @@ export class TenantEngine {
    * Restore into this (empty) object. Lazy when every cut in HEAD is indexed: only chunk locations
    * and the file table come down, plus the small non-relation files Postgres needs to boot.
    */
-  private async restoreFromRemote(fs: DOStorageFS, tenant: string) {
+  private async restoreFromRemote(fs: DOStorageFS, tenant: string, claimed = !!this.journal) {
     // Lazy only applies to indexed chains (written with tiering on); others restore eagerly.
     const lazy = this.tiering !== false && (this.env.BLOBGRES_LAZY_RESTORE ?? "on") !== "off";
-    if (!await this.rep!.restore({ lazy, claimed: !!this.journal }))
+    if (!await this.rep!.restore({ lazy, claimed }))
       throw new Error("restore interrupted: missing remote base");
     if (lazy && this.tier) await this.tier.fetchAll({ filter: (f) => !f.evictable });
     fs.putMeta("tenant", tenant);
@@ -533,6 +718,7 @@ export class TenantEngine {
     this.pgReady ??= (async () => {
       await this.ensureStorage(tenant);
       const t0 = Date.now();
+      let setAside: { conf: Uint8Array; error: unknown } | null = null;
       // Booting can read relation data that is only in object storage (crash recovery after a
       // lazy restore replays WAL into data pages): fetch what it faulted on and boot again.
       for (let attempt = 0; ; attempt++) {
@@ -548,9 +734,25 @@ export class TenantEngine {
           this.bootMs = Date.now() - t0;
           this.fitCache(pg);
           // initdb or crash recovery wrote files: make them durable before serving.
+          if (setAside) {
+            const rejected = new TextDecoder().decode(setAside.conf).split("\n").filter((l) => l && !l.startsWith("#")).join("\n");
+            console.warn(`[blobgres ${tenant}] Postgres does not start with these ALTER SYSTEM settings; started without them:\n${rejected}`);
+            this.fs!.putMeta("rejected_settings", rejected);
+          }
           await this.durable({ force: true });
           if (!this.fs!.getMeta("pg_ready")) this.fs!.putMeta("pg_ready", 1);
           this.dropSerializers();
+          this.settings.forget();
+          this.carried = null;
+          // After a FATAL error PGlite still sends its Sync and ROLLBACK, and reports how those
+          // failed: remember the first one.
+          this.fatal = undefined;
+          const send = pg.execProtocolStream.bind(pg);
+          pg.execProtocolStream = (m, options) =>
+            send(m, options).catch((e) => {
+              if (e?.severity === "FATAL") this.fatal ??= e;
+              throw e;
+            });
           pg.onNotification((channel, payload) => this.notes.push({ channel, payload, pid: this.sender }));
           // A new instance listens to nothing: take up the subscribers' channels again.
           await this.reconcileListens(pg, true);
@@ -562,6 +764,21 @@ export class TenantEngine {
           this.fs!.releaseInstance();
           const misses = this.fs!.takeMisses();
           if (!misses.length || !this.tier || attempt >= 30) {
+            // ALTER SYSTEM accepts values Postgres can't start with (a missing library, more
+            // memory than there is). Nobody can connect to undo that, so try without.
+            const conf: Uint8Array | null = setAside ? null : this.fs!.readSmall(AUTO_CONF);
+            if (conf && new TextDecoder().decode(conf).split("\n").some((l) => l.trim() && !l.trim().startsWith("#"))) {
+              setAside = { conf, error: e };
+              this.fs!.writeFile(AUTO_CONF, "# Do not edit this file manually!\n# It will be overwritten by the ALTER SYSTEM command.\n");
+              this.fs!.releaseInstance();
+              continue;
+            }
+            if (setAside) {
+              // They were not the cause: put them back.
+              this.fs!.writeFile(AUTO_CONF, setAside.conf);
+              this.fs!.releaseInstance();
+              e = setAside.error;
+            }
             console.error(`[blobgres ${tenant}] boot failed`, String(e?.message ?? e), String(e?.cause?.message ?? e?.cause ?? ""));
             throw e;
           }
@@ -593,7 +810,17 @@ export class TenantEngine {
    * the journal append failed: those changes are only local, so keep this engine (the next
    * request retries the append) instead of discarding it.
    */
-  close() {
+  async close() {
+    // Under the session lock: a request that is still running finishes first.
+    const resume = await this.lock.acquire();
+    try {
+      await this.closeNow();
+    } finally {
+      resume();
+    }
+  }
+
+  private closeNow() {
     return this.host.exclusive(async () => {
       await this.closePg();
       if (this.journal && this.fs && (this.jBacklog.length || this.fs.journalNeedsAppend)) {
@@ -602,14 +829,38 @@ export class TenantEngine {
     });
   }
 
+  /** The host is stopping: end connections and streams, so that close() has nothing to wait for. */
+  disconnect(message = "terminating connection: the server is shutting down") {
+    this.endWires(message);
+    for (const sink of [...this.sinks]) sink.close({ message, code: "57P01" });
+  }
+
   /** Shut Postgres down (it checkpoints); the next request boots it again. */
+  /**
+   * Postgres ended its session with a FATAL error (transaction_timeout does): the instance can't
+   * go on, and the next request starts another, which recovers from the WAL as after a crash.
+   */
+  private abandonPg() {
+    this.fs?.flush(true);
+    this.pg = undefined;
+    this.pgReady = undefined;
+    this.settings.forget();
+    this.fs?.releaseInstance();
+  }
+
   private async closePg() {
     const pg = this.pg;
     this.pg = undefined;
     this.pgReady = undefined;
+    this.settings.forget();
     if (pg) await pg.close().catch((e) => console.warn("[blobgres] close failed", String(e)));
     this.fs?.releaseInstance();
     await this.durable({ force: true }).catch((e) => console.warn("[blobgres] journal append after close failed", String(e)));
+  }
+
+  /** A new ALTER SYSTEM: whoever ran it has seen to the settings that were set aside. */
+  private settingsReviewed(sql: string) {
+    if (/\balter\s+system\b/i.test(sql) && this.fs?.getMeta("rejected_settings")) this.fs.putMeta("rejected_settings", null);
   }
 
   /**
@@ -617,7 +868,12 @@ export class TenantEngine {
    * them and run it again. Each retry fetches more (readahead widens on sequential access), so a
    * cold scan converges in a few rounds.
    */
-  private async withFaults<T>(tenant: string, fn: (pg: PGlite) => Promise<T>, o: { replay?: boolean; quiet?: boolean } = {}): Promise<T> {
+  private async withFaults<T>(
+    tenant: string,
+    fn: (pg: PGlite) => Promise<T>,
+    o: { replay?: boolean; quiet?: boolean; owner?: SessionOwner; sql?: string; maxFetches?: number } = {},
+  ): Promise<T> {
+    const owner = o.owner ?? this.http;
     for (let attempt = 0; ; attempt++) {
       this.active++;
       let notes: Note[] = [];
@@ -629,14 +885,24 @@ export class TenantEngine {
         try {
           if (this.lease) throw new SessionBusy();
           const pg = await this.writable(tenant);
+          await this.settings.enter(pg, owner);
           this.fs!.takeMisses();
           const flushes = this.fs!.stats.flushes;
           let completed = false;
+          let died = false;
           try {
+            if (owner !== this.system) this.host.interrupts?.begin(0);
             v = await fn(pg);
             completed = true;
+          } catch (e) {
+            died = (e as { severity?: string })?.severity === "FATAL";
+            throw died ? (this.fatal ?? e) : e;
           } finally {
-            const idle = await this.ensureIdle(pg);
+            this.host.interrupts?.end();
+            if (died) this.abandonPg();
+            const idle = died || (await this.ensureIdle(pg));
+            if (o.sql !== undefined && touchesSettings(o.sql) && this.pg === pg) await this.settings.note(pg, owner, o.sql);
+            if (completed && o.sql !== undefined) this.settingsReviewed(o.sql);
             if (!idle && completed) throw new InvalidSqlRequest("HTTP cannot leave a transaction open");
           }
           // PGlite skips its sync after the COMMIT of pg.transaction(): without this, a transaction
@@ -650,14 +916,16 @@ export class TenantEngine {
           release();
         }
         // Acknowledge only once the commit is durable (a no-op without a journal).
-        await this.durable();
-        this.deliver(notes);
+        const mine = notes;
+        notes = [];
+        await this.settle(mine);
         return v;
       } catch (e) {
-        this.deliver(notes);
+        // Part of the request may have committed before the error.
+        if (notes.length) await this.settle(notes).catch(() => {});
         if (e instanceof FencedError) throw e;
         const misses = this.fs?.takeMisses() ?? [];
-        if (!misses.length || !this.tier || attempt >= 200) throw e;
+        if (!misses.length || !this.tier || attempt >= (o.maxFetches ?? 200)) throw e;
         await this.tier.fetchMisses(misses);
         if (o.replay === false) {
           // Not safe to resend blindly: part of it may have committed before the fault.
@@ -670,6 +938,18 @@ export class TenantEngine {
         this.active--;
       }
     }
+  }
+
+  /** Make commits durable, then deliver their notifications: nobody hears of a commit that failed. */
+  private async settle(notes: Note[]) {
+    try {
+      await this.durable();
+    } catch (e) {
+      this.held.push(...notes);
+      throw e;
+    }
+    if (this.held.length) this.deliver(this.held.splice(0));
+    this.deliver(notes);
   }
 
   private budgetMB(): number | undefined {
@@ -714,25 +994,92 @@ export class TenantEngine {
     return this.ensurePg(tenant);
   }
 
-  private scheduleReplication(delayMs?: number) {
-    if (!this.rep || this.alarmSet) return;
-    this.alarmSet = true;
-    const delay = delayMs ?? Number(this.env.BLOBGRES_REPLICATION_DELAY_MS ?? 2000);
-    this.host.schedule(delay);
+  /** Ask for a tick in `ms`, unless one comes sooner. */
+  private wake(ms: number) {
+    const at = Date.now() + ms;
+    if (this.wakeAt && this.wakeAt <= at) return;
+    this.wakeAt = at;
+    this.host.schedule(ms);
   }
 
-  /** The alarm: replicate, evict, prefetch. */
+  private scheduleReplication(delayMs?: number) {
+    if (!this.rep || this.shipDue) return;
+    const delay = delayMs ?? Number(this.env.BLOBGRES_REPLICATION_DELAY_MS ?? 2000);
+    this.shipDue = Date.now() + delay;
+    this.wake(delay);
+  }
+
+  private scheduleVacuum() {
+    if (this.vacuumDue || this.env.BLOBGRES_AUTOVACUUM === "off") return;
+    const delay = Number(this.env.BLOBGRES_AUTOVACUUM_DELAY_MS ?? 5000);
+    // Under steady writes, look at the tables every six delays (30s by default).
+    const ms = Math.max(delay, this.vacuumChecked + 6 * delay - Date.now());
+    this.vacuumDue = Date.now() + ms;
+    this.wake(ms);
+  }
+
+  /** The alarm: replicate, evict, prefetch, vacuum. */
   async tick() {
-    const release = await this.maintenance.acquire();
+    this.wakeAt = 0;
+    const early = 20; // timers may fire a little before their time
     try {
-      await this.tickOnce();
+      const due = (at: number) => at > 0 && at <= Date.now() + early;
+      // Only skipped when this wake-up is for the vacuum alone. (After a restart nothing is noted
+      // as due: an alarm that outlived it was for replication.)
+      if (!due(this.vacuumDue) || due(this.shipDue)) {
+        const release = await this.maintenance.acquire();
+        try {
+          await this.tickOnce();
+        } finally {
+          release();
+        }
+      }
+      if (due(this.vacuumDue)) await this.autovacuum();
     } finally {
-      release();
+      const next = Math.min(this.shipDue || Infinity, this.vacuumDue || Infinity);
+      if (Number.isFinite(next)) this.wake(Math.max(0, next - Date.now()));
+    }
+  }
+
+  /**
+   * Vacuum and analyze the tables that need it, one statement per turn of the session so that
+   * requests run in between. Also called by a host before it closes an idle database.
+   */
+  async autovacuum(o: { closing?: boolean } = {}) {
+    const wanted = this.vacuumDue > 0;
+    this.vacuumDue = 0;
+    const tenant = this.fs?.getMeta("tenant");
+    if (!wanted || !this.pg || !tenant || this.lease || this.fencedReason || this.rep?.fenced || this.replacing) return;
+    if (this.lock.busy) return o.closing ? undefined : this.scheduleVacuum(); // in use: later
+    const run = <T>(fn: (pg: PGlite) => Promise<T>) =>
+      this.withFaults(String(tenant), fn, { quiet: true, owner: this.system, maxFetches: 20 });
+    this.vacuumChecked = Date.now();
+    try {
+      this.carried ??= JSON.parse(String(this.fs!.getMeta("vacuum") ?? "{}")) as Carried;
+      const { tasks, counts } = await run((pg) => dueTables(pg, this.carried!));
+      for (const t of tasks) {
+        if ((this.vacuumRetry.get(t.oid) ?? 0) > Date.now()) continue;
+        if (!this.pg || this.lease || this.replacing) break;
+        try {
+          await run((pg) => pg.exec(t.sql));
+          this.vacuumRetry.delete(t.oid);
+          delete this.carried?.[t.oid];
+          delete counts[t.oid];
+        } catch (e) {
+          if (e instanceof FencedError) throw e;
+          console.warn(`[blobgres ${tenant}] autovacuum of ${t.table} failed`, String((e as Error)?.message ?? e));
+          this.vacuumRetry.set(t.oid, Date.now() + 3_600_000);
+        }
+      }
+      const text = JSON.stringify(counts);
+      if (this.fs && text !== String(this.fs.getMeta("vacuum") ?? "{}")) this.fs.putMeta("vacuum", text);
+    } catch (e) {
+      console.warn(`[blobgres ${tenant}] autovacuum failed`, String((e as Error)?.message ?? e));
     }
   }
 
   private async tickOnce() {
-    this.alarmSet = false;
+    this.shipDue = 0;
     this.retryAfter = 0;
     let tenant: unknown = this.fs?.getMeta("tenant");
     if (!tenant) {
@@ -743,7 +1090,12 @@ export class TenantEngine {
       }
     }
     if (!tenant) return;
-    await this.ensureStorage(String(tenant));
+    try {
+      await this.ensureStorage(String(tenant));
+    } catch (e) {
+      if (e instanceof UnknownDatabase) return; // its creation never finished
+      throw e;
+    }
     if (!this.rep || this.rep.fenced) return;
     try {
       // Short slices: requests queued behind this alarm run between slices.
@@ -840,9 +1192,9 @@ export class TenantEngine {
     this.serializersGen++;
   }
 
-  /** Serializers for a statement's params, or undefined when none is an array. */
-  private async vectorParams(params: unknown[], read: () => Promise<Serializers>): Promise<Serializers | undefined> {
-    if (!hasArrayParam(params)) return undefined;
+  /** Serializers for a statement's params: pgvector's types only when one is an array. */
+  private async vectorParams(params: unknown[], read: () => Promise<Serializers>): Promise<Serializers> {
+    if (!hasArrayParam(params)) return BASE_SERIALIZERS;
     if (this.serializers) return this.serializers;
     const gen = this.serializersGen;
     const serializers = await read();
@@ -872,7 +1224,7 @@ export class TenantEngine {
       try {
         return await this.withFaults(tenant, async (pg) =>
           toResult(await pg.query(sql, params, { rowMode: opts.rowMode ?? "object", parsers: DRIVER_PARSERS, serializers })),
-          { replay: replayable(sql) },
+          { replay: replayable(sql), sql },
         );
       } finally {
         if (TOUCHES_EXTENSIONS.test(sql)) this.dropSerializers();
@@ -886,11 +1238,11 @@ export class TenantEngine {
       refuseListen(sql);
       return this.withFaults(tenant, async (pg) => {
         try {
-          return (await pg.exec(sql, { parsers: DRIVER_PARSERS })).map(toResult);
+          return toResults(await pg.exec(sql, { parsers: DRIVER_PARSERS }));
         } finally {
           if (TOUCHES_EXTENSIONS.test(sql)) this.dropSerializers();
         }
-      }, { replay: replayable(sql) });
+      }, { replay: replayable(sql), sql });
     });
   }
 
@@ -915,7 +1267,7 @@ export class TenantEngine {
                 "SELECT digest, result FROM blobgres_internal.transactions WHERE request_key = $1", [key]);
               if (rows.length) {
                 if (rows[0].digest !== digest) throw new KeyConflict("idempotencyKey already used for a different batch");
-                return JSON.parse(rows[0].result) as QueryResult[];
+                return reviveFloats(JSON.parse(rows[0].result) as QueryResult[]);
               }
             }
             const out: QueryResult[] = [];
@@ -928,7 +1280,7 @@ export class TenantEngine {
             }
             if (key) {
               await tx.query("INSERT INTO blobgres_internal.transactions(request_key, digest, result) VALUES ($1, $2, $3)",
-                [key, digest, JSON.stringify(out)]);
+                [key, digest, toJson(out)]);
             }
             return out;
           });
@@ -936,31 +1288,57 @@ export class TenantEngine {
           // A rollback discards types read inside the transaction.
           if (statements.some((s) => TOUCHES_EXTENSIONS.test(s.sql))) this.dropSerializers();
         }
-      });
+      }, { sql: statements.map((s) => s.sql).join(";\n") });
     });
   }
 
   private lease?: WireSession;
 
-  /** Reserve before awaiting, then drain calls already inside the maintenance and SQL locks. */
-  async wireLease(tenant: string, s: WireSession, sql: string): Promise<RpcResult<QueryResult>> {
+  /**
+   * Attach a pgwire connection: open the database, apply the settings from its startup packet, and
+   * return the parameters clients are told. `exclusive` reserves the database for it, with a
+   * fresh Postgres session, until wireClose.
+   */
+  async wireStart(tenant: string, s: WireSession, o: { settings?: Record<string, string>; exclusive?: boolean } = {}): Promise<RpcResult<Record<string, string>>> {
     if (this.lease) return { ok: false, error: errorOf(new SessionBusy()) };
-    this.lease = s;
-    const release = await this.maintenance.acquire();
+    // Reserve before awaiting, then drain calls already inside the maintenance and SQL locks.
+    if (o.exclusive) this.lease = s;
+    this.wires.add(s);
+    const release = o.exclusive ? await this.maintenance.acquire() : undefined;
     const resume = await this.lock.acquire();
     this.active++;
+    let ok = false;
     try {
-      if (this.pg) await this.closePg();
+      if (s.ended) throw new SessionLostError(s.ended);
+      if (o.exclusive && this.pg) await this.closePg();
       const pg = await this.writable(tenant);
       s.pg = pg;
-      return { ok: true, result: toResult(await pg.query(sql)) };
+      await this.settings.enter(pg, s);
+      if (o.settings && Object.keys(o.settings).length) await this.settings.start(pg, s, o.settings);
+      s.idle = idleTimeouts(s);
+      const { rows } = await pg.query<{ k: string; v: string }>(
+        `select n k, pg_catalog.current_setting(n) v from pg_catalog.unnest($1::text[]) n`, [REPORTED]);
+      ok = true;
+      return { ok: true, result: Object.fromEntries(rows.map((r) => [r.k, r.v])) };
     } catch (e) {
-      this.lease = undefined;
-      this.active--;
       return { ok: false, error: errorOf(e) };
     } finally {
+      // An exclusive connection stays active: nothing may close Postgres under it.
+      if (!ok || !o.exclusive) this.active--;
+      if (!ok) {
+        this.wires.delete(s);
+        if (o.exclusive) this.lease = undefined;
+      }
       resume();
-      release();
+      release?.();
+    }
+  }
+
+  /** End every pgwire connection, as Postgres does when its database is dropped or the server stops. */
+  private endWires(message: string) {
+    for (const s of [...this.wires]) {
+      s.ended = message;
+      s.terminate?.(message, "57P01");
     }
   }
 
@@ -976,6 +1354,7 @@ export class TenantEngine {
    */
   async wire(tenant: string, s: WireSession, bytes: Uint8Array, o: { replay: boolean; named: string[]; stateful?: boolean }): Promise<Uint8Array> {
     for (let attempt = 0; ; attempt++) {
+      if (s.ended) throw new SessionLostError(s.ended);
       if (this.lease && this.lease !== s) throw new SessionBusy();
       if (this.lease === s && s.pg !== this.pg) throw new SessionLostError("Postgres restarted. Reconnect to reserve a new session.");
       const inTransaction = !!s.release;
@@ -985,7 +1364,10 @@ export class TenantEngine {
       }
       let pg: PGlite;
       try {
+        // Terminated while waiting for the session.
+        if (s.ended) throw new SessionLostError(s.ended);
         pg = await this.writable(tenant);
+        if (!inTransaction) await this.settings.enter(pg, s);
       } catch (e) {
         this.endWire(s);
         throw e;
@@ -999,7 +1381,11 @@ export class TenantEngine {
       s.pg = pg;
       const before = s.status;
       const text = new TextDecoder().decode(bytes);
-      const ops = s.notify && /listen/i.test(text) ? messagesSql(bytes).flatMap(listenOps) : [];
+      const sqls = /listen|set|discard|\bdo\b|call/i.test(text) ? messagesSql(bytes) : [];
+      const ops = s.notify && sqls.length ? sqls.flatMap(listenOps) : [];
+      // A prepared SET runs again without its text being sent.
+      for (const sql of sqls) this.settingsReviewed(sql);
+      if (sqls.some(touchesSettings)) s.touched = o.named.length ? "statement" : (s.touched ?? "transaction");
       this.fs!.takeMisses();
       const flushes = this.fs!.stats.flushes;
       // A throw leaves the session in an unknown state: keep the lock; the connection is closed
@@ -1007,8 +1393,10 @@ export class TenantEngine {
       this.sender = s.pid ?? 0;
       let out: Uint8Array;
       try {
+        this.host.interrupts?.begin(this.sender);
         out = await pg.execProtocolRaw(bytes);
       } finally {
+        this.host.interrupts?.end();
         this.sender = 0;
       }
       this.fs!.flush(true);
@@ -1016,6 +1404,14 @@ export class TenantEngine {
       const ready = readyStatus(out);
       if (ready) s.status = ready;
       const failed = hasError(out);
+      const fatal = failed ? fatalError(out) : undefined;
+      if (fatal) {
+        s.ended = fatal.message;
+        this.abandonPg();
+        this.endWire(s);
+        await this.settle(this.takeNotes());
+        return stripNotifications(out.slice(0, fatal.end));
+      }
       const misses = failed ? this.fs!.takeMisses() : [];
       if (misses.length && ready === "I" && o.named.length) {
         for (const n of o.named) await pg.execProtocolRaw(closeStatement(n)).catch(() => {});
@@ -1032,16 +1428,17 @@ export class TenantEngine {
           // The cycle changed the session's listens directly; put back what others listen to.
           await this.reconcileListens(pg).catch((e) => console.warn("[blobgres] LISTEN reconcile failed", String(e)));
         }
+        if (s.touched) {
+          await this.settings.note(pg, s, sqls.join(";\n"));
+          s.idle = idleTimeouts(s);
+          if (s.touched === "transaction") s.touched = undefined;
+        }
       }
       const notes = this.takeNotes();
       if (this.fs!.stats.flushes !== flushes) this.wrote();
       if (ready === "I") this.endWire(s);
       if (TOUCHES_EXTENSIONS.test(text)) this.dropSerializers();
-      try {
-        await this.durable();
-      } finally {
-        this.deliver(notes);
-      }
+      await this.settle(notes);
       if (misses.length && this.tier && attempt < 200) {
         await this.tier.fetchMisses(misses);
         if (o.replay && before === "I" && ready === "I") continue;
@@ -1055,6 +1452,7 @@ export class TenantEngine {
    * cycle, a transaction), drop its named statements, and free the session.
    */
   async wireClose(tenant: string, s: WireSession, statements: string[]) {
+    this.wires.delete(s);
     this.subscribers.delete(s as WireSession & Subscriber);
     s.channels?.clear();
     if (this.lease === s) {
@@ -1072,15 +1470,15 @@ export class TenantEngine {
       }
       return;
     }
-    if (!s.release && (!statements.length || !s.pg || s.pg !== this.pg)) return;
+    if (!s.release && (!statements.length || !s.pg || s.pg !== this.pg || s.ended)) return;
     if (!s.release) {
       s.release = await this.lock.acquire();
       this.active++;
     }
     try {
-      const pg = await this.writable(tenant);
-      // Statements prepared in an instance that has since stopped are already gone.
-      if (s.pg !== pg) statements = [];
+      // The instance it used is gone, and so is all it left there. Don't boot one to clean up.
+      if (!this.pg || s.pg !== this.pg) return;
+      const pg = this.pg;
       // Executing a portal that doesn't exist errors, so the Sync after it aborts an implicit
       // transaction left by a Flush without its Sync; an explicit one then needs ROLLBACK.
       const ready = readyStatus(await pg.execProtocolRaw(CLOSE_CYCLE).catch(() => new Uint8Array()));
@@ -1181,7 +1579,7 @@ export class TenantEngine {
       if (!Array.isArray(params)) throw new InvalidSqlRequest("Expected an array of parameters");
       if (rowMode !== "object" && rowMode !== "array") throw new InvalidSqlRequest("invalid rowMode");
       const max = Number(this.env.BLOBGRES_LIVE_MAX ?? 100);
-      if (this.lives.size >= max) throw new LimitReached(`live query limit reached (${max} per database, BLOBGRES_LIVE_MAX)`);
+      if (this.lives.size + this.opening >= max) throw new LimitReached(`live query limit reached (${max} per database, BLOBGRES_LIVE_MAX)`);
       const lq: LiveQuery = { tenant, sql, params, rowMode, sink: undefined as unknown as EventSink };
       const { stream, sink } = eventStream(() => {
         this.lives.delete(lq);
@@ -1190,15 +1588,21 @@ export class TenantEngine {
       lq.sink = sink;
       const writes = this.writes;
       let first: QueryResult;
+      this.opening++;
       try {
         first = await this.runLive(lq);
+        lq.digest = await digestOf(first);
+        // The reader can be gone by now.
+        if (!sink.closed) {
+          this.lives.add(lq);
+          this.sinks.add(sink);
+        }
       } catch (e) {
         sink.close();
         throw e;
+      } finally {
+        this.opening--;
       }
-      lq.digest = await digestOf(first);
-      this.lives.add(lq);
-      this.sinks.add(sink);
       sink.send("rows", first);
       // A commit between the first run and now would otherwise go unseen.
       if (this.writes !== writes) this.wrote();
@@ -1220,6 +1624,7 @@ export class TenantEngine {
   /** Something was committed: rerun live queries after the debounce. */
   private wrote(delayMs = Number(this.env.BLOBGRES_LIVE_DEBOUNCE_MS ?? 50)) {
     this.writes++;
+    this.scheduleVacuum();
     if (!this.lives.size) return;
     this.liveDirty = true;
     if (this.liveRunning || this.liveTimer) return;
@@ -1266,34 +1671,92 @@ export class TenantEngine {
     this.active--;
   }
 
-  /** Keep destructive lifecycle changes out of replication steps and active sessions. */
-  private maintain<T>(fn: () => Promise<T>, stopQueries = false) {
-    return this.run(async () => {
+  /**
+   * One lifecycle operation at a time, and none during a replication step. `session`: what it needs
+   * from the Postgres session. "free": nothing, so an open transaction or an exclusive connection
+   * doesn't hold it up. "closed": it closes Postgres, so not while a connection has it reserved.
+   */
+  private maintain<T>(fn: () => Promise<T>, session: "free" | "closed" = "free") {
+    return this.guard(async () => {
+      const busy = () => {
+        if (session === "closed" && this.lease) throw new SessionBusy();
+      };
+      busy();
       const release = await this.maintenance.acquire();
-      const resume = stopQueries ? await this.lock.acquire() : undefined;
       try {
-        if (this.lease) throw new SessionBusy();
+        busy();
         return await fn();
       } finally {
+        release();
+      }
+    });
+  }
+
+  /** Like maintain, for operations that replace or delete the database: connections end first. */
+  private replace<T>(message: string, fn: () => Promise<T>) {
+    return this.guard(async () => {
+      let done!: () => void;
+      const release = await this.maintenance.acquire();
+      const p = new Promise<void>((r) => (done = r));
+      this.replacing = p;
+      let resume: (() => void) | undefined;
+      try {
+        this.endWires(message);
+        resume = await this.lock.acquire();
+        return await fn();
+      } finally {
+        this.replacing = null;
+        done();
         resume?.();
         release();
       }
     });
   }
 
+  private async guard<T>(fn: () => Promise<T>): Promise<RpcResult<T>> {
+    try {
+      return { ok: true, result: await fn() };
+    } catch (e) {
+      return { ok: false, error: errorOf(e) };
+    }
+  }
+
+  /**
+   * Create the database if there is none of this name. Returns once it accepts queries and, with
+   * object storage, once its name is claimed there.
+   */
+  create(tenant: string) {
+    return this.guard(async () => {
+      let created = false;
+      try {
+        for (let attempt = 0; ; attempt++) {
+          try {
+            await this.ensureStorage(tenant);
+            break;
+          } catch (e) {
+            if (!(e instanceof UnknownDatabase) || attempt >= 10) throw e;
+            created = this.creating = true;
+          }
+        }
+        if (created) await this.withFaults(tenant, (pg) => pg.query("show server_version"), { quiet: true, owner: this.system });
+      } finally {
+        this.creating = false;
+      }
+      return { tenant, created };
+    });
+  }
+
+  /** Is there a local copy of a database? Answers without waiting for anything that runs. */
+  exists(): boolean {
+    return !this.localIsEmpty();
+  }
+
+  /** Reads counters and file sizes only, so it answers while a transaction is open or a query runs. */
   status(tenant: string) {
-    return this.maintain(async (): Promise<TenantStatus> => {
+    return this.guard(async (): Promise<TenantStatus> => {
+      while (this.replacing) await this.replacing;
       await this.ensureStorage(tenant);
       const pg = this.pg;
-      let dbSize: number | null = null;
-      if (pg) {
-        const release = await this.lock.acquire();
-        try {
-          dbSize = Number((await pg.query<{ s: string }>(`select pg_database_size(current_database())::text s`)).rows[0].s);
-        } finally {
-          release();
-        }
-      }
       const fetch = this.tier?.stats;
       return {
         tenant,
@@ -1302,11 +1765,12 @@ export class TenantEngine {
         wasmHeapBytes: (pg as any)?.mod?.HEAPU8?.byteLength ?? null,
         cacheBytes: this.fs?.cacheBytes ?? null,
         bootMs: this.bootMs,
-        databaseBytes: dbSize,
+        databaseBytes: this.fs!.isEmpty() ? null : this.fs!.directoryBytes(DATABASE_DIR),
         storedBytes: this.fs!.storedBytes(),
         fs: this.fs!.stats,
         billedRows: this.host.storage.billing ? { ...this.host.storage.billing } : null,
         fenced: this.fencedReason ?? this.rep?.fenced ?? null,
+        rejectedSettings: (this.fs!.getMeta("rejected_settings") as string | null) ?? null,
         replication: this.rep ? { ...this.rep.status(), retryAt: this.retryAfter || null } : null,
         journal: this.journal
           ? {
@@ -1361,9 +1825,12 @@ export class TenantEngine {
         if (i > 10_000) throw new Error("replication did not catch up; try again");
         await this.rep.step({ budgetMs: 25_000 });
       }
-      while (this.active > 0) await new Promise((r) => setTimeout(r, 10));
+      // Not forever: an open transaction would hold up backups meanwhile.
+      for (const t0 = Date.now(); this.active > 0; await new Promise((r) => setTimeout(r, 10))) {
+        if (Date.now() - t0 > 10_000) throw new SessionBusy("the database is in use (a transaction is open)");
+      }
       return this.maybeEvict(opts.bytes ?? Number.MAX_SAFE_INTEGER);
-    });
+    }, "closed");
   }
 
   collectGarbage(tenant: string, opts: { minAgeMs?: number } = {}) {
@@ -1379,7 +1846,14 @@ export class TenantEngine {
    * history(); default is the current state, which is replicated first so the fork includes
    * every write acknowledged so far.
    */
-  fork(tenant: string, to: string, opts: { at?: number; operationId?: string } = {}) {
+  async fork(tenant: string, to: string, opts: { at?: number; operationId?: string } = {}) {
+    // A checkpoint first: the fork then starts with (almost) no crash recovery to run, which
+    // matters because the fork boots lazily and recovery would fault on cold pages. Not worth
+    // waiting for when a transaction is open.
+    if (opts.at === undefined && this.pg && !this.lease && !this.lock.busy && !this.fencedReason && !this.rep?.fenced) {
+      await this.withFaults(tenant, (pg) => pg.exec("CHECKPOINT"), { owner: this.system, quiet: true })
+        .catch((e) => console.warn(`[blobgres ${tenant}] checkpoint before fork failed`, String(e)));
+    }
     return this.maintain(async () => {
       if (!TENANT_RE.test(tenant)) throw new Error(`invalid tenant id "${tenant}"`);
       if (!TENANT_RE.test(to)) throw new Error(`invalid tenant id "${to}"`);
@@ -1388,13 +1862,12 @@ export class TenantEngine {
       if (!store) throw new Error("forking needs replication (set BUCKET or S3_* bindings)");
       let atLeast: number | undefined;
       // On a cold journal host even the first base may still be entirely in the log.
+      const prefix = prefixFor(this.env, tenant);
+      if (!this.fs && this.localIsEmpty() && !(await this.known(prefix))) throw new UnknownDatabase(tenant);
       if (opts.at === undefined && (this.env.BLOBGRES_JOURNAL || this.fs || !this.localIsEmpty())) {
         await this.ensureStorage(tenant);
         const rep = this.rep!;
         if (this.fencedReason ?? rep.fenced) throw new FencedError(`database is fenced: ${this.fencedReason ?? rep.fenced}`);
-        // A checkpoint first: the fork then starts with (almost) no crash recovery to run, which
-        // matters because the fork boots lazily and recovery would fault on cold pages.
-        if (this.pg) await this.withFaults(tenant, (pg) => pg.exec("CHECKPOINT"));
         await this.pg?.syncToFs();
         // Wait for every write acknowledged before this call, not for writes that keep arriving.
         const target = this.fs!.lastChangeVersion;
@@ -1404,6 +1877,11 @@ export class TenantEngine {
         }
         atLeast = target;
       }
+      // Databases claim their name in the bucket when they are created. One that hasn't (the bucket
+      // was added later) is only known to its host.
+      if (this.host.exists && !(await store.get(`${prefixFor(this.env, to)}/HEAD`)) && (await this.host.exists(to))) {
+        throw new ForkError(`target ${to} already exists`);
+      }
       const r = await forkDatabase(store, { fromPrefix: prefixFor(this.env, tenant), toPrefix: prefixFor(this.env, to), at: opts.at, atLeast, operationId: opts.operationId });
       return { tenant: to, from: tenant, version: r.hi };
     });
@@ -1411,11 +1889,12 @@ export class TenantEngine {
 
   /** Versions of this tenant that can be forked from (point-in-time), oldest first. Reads HEAD only. */
   history(tenant: string) {
-    return this.maintain(async () => {
+    return this.guard(async () => {
       if (!TENANT_RE.test(tenant)) throw new Error(`invalid tenant id "${tenant}"`);
       const store = this.host.store;
       if (!store) throw new Error("history needs replication (set BUCKET or S3_* bindings)");
       const prefix = prefixFor(this.env, tenant);
+      if (!this.fs && this.localIsEmpty() && !(await this.known(prefix))) throw new UnknownDatabase(tenant);
       const forks = (await livePins(store, prefix)).map((p) => p.child.split("/").pop()!);
       return { versions: await readHistory(store, prefix), forks };
     });
@@ -1436,9 +1915,22 @@ export class TenantEngine {
    * `confirm` must equal the tenant id.
    */
   destroy(tenant: string, confirm: string) {
-    return this.maintain(async () => {
+    const check = () => {
       if (confirm !== tenant) throw new Error(`refusing to destroy: pass confirm="${tenant}"`);
       if (!TENANT_RE.test(tenant)) throw new Error(`invalid tenant id "${tenant}"`);
+    };
+    const forksOf = async () =>
+      this.host.store ? (await livePins(this.host.store, prefixFor(this.env, tenant))).map((p) => p.child.split("/").pop()!) : [];
+    const refuse = (forks: string[]) =>
+      new ForkError(
+        `refusing to destroy: forks still read this database's data (${forks.join(", ")}). ` +
+          `Destroy them, or detach each (client.detach() / POST /replicate { "detach": true }).`,
+      );
+    // Refuse before connections are ended.
+    return this.guard(async () => (check(), forksOf())).then((r) => {
+      if (!r.ok) return r;
+      if (r.result.length) return { ok: false as const, error: errorOf(refuse(r.result)) };
+      return this.replace(`terminating connection: database "${tenant}" was deleted`, async () => {
       // Deliberately not ensureStorage(): that could restore the whole database just to delete it.
 
       let deleted = 0;
@@ -1446,12 +1938,7 @@ export class TenantEngine {
       if (store) {
         const base = prefixFor(this.env, tenant);
         const prefix = `${base}/`;
-        const refuse = (forks: string[]) =>
-          new ForkError(
-            `refusing to destroy: forks still read this database's data (${forks.join(", ")}). ` +
-              `Destroy them, or detach each (client.detach() / POST /replicate { "detach": true }).`,
-          );
-        const forks = (await livePins(store, base)).map((p) => p.child.split("/").pop()!);
+        const forks = await forksOf();
         if (forks.length) throw refuse(forks);
         await this.closePg();
         const headObj = await store.get(`${prefix}HEAD`);
@@ -1459,7 +1946,7 @@ export class TenantEngine {
         if (headObj) await store.delete([`${prefix}HEAD`]);
         // A fork created between the check and the delete would point at data we are about to
         // remove: put HEAD back and refuse.
-        const late = (await livePins(store, base)).map((p) => p.child.split("/").pop()!);
+        const late = await forksOf();
         if (late.length) {
           if (headObj) {
             const restored = await store.put(`${prefix}HEAD`, headObj.body, { ifNoneMatch: "*" });
@@ -1499,9 +1986,13 @@ export class TenantEngine {
       this.jBacklog = [];
       this.storageReady = undefined;
       this.fencedReason = null;
-      this.alarmSet = false;
+      this.wakeAt = this.shipDue = this.vacuumDue = 0;
+      this.held = [];
+      this.carried = null;
+      this.http.settings = undefined;
       return { destroyed: tenant, objectsDeleted: deleted };
-    }, true);
+      });
+    });
   }
 
   /**
@@ -1509,11 +2000,12 @@ export class TenantEngine {
    * this object follow the copy in the bucket.
    */
   resetFromRemote(tenant: string) {
-    return this.maintain(async () => {
+    return this.replace("terminating connection: the database is being reset from object storage", async () => {
       await this.ensureStorage(tenant);
       if (!this.rep) throw new Error("replication is not configured");
+      if (!this.journal && !(await this.rep.remoteExists())) throw new Error("nothing to restore: no snapshot in object storage");
       await this.closePg().catch(() => {});
-      if (!this.journal && !(await this.rep.remoteExists())) throw new Error("nothing to restore: no HEAD in object storage");
+      this.held = [];
       try {
         if (this.journal) {
           this.jBacklog = [];
@@ -1525,6 +2017,8 @@ export class TenantEngine {
           await this.rep.open();
         }
         this.fencedReason = null;
+        // Subscribers see the restored data now, not at the next write.
+        this.wrote();
         return this.rep.status();
       } catch (e) {
         // A partial image must never be treated as a new tenant. Reopen from
@@ -1536,6 +2030,6 @@ export class TenantEngine {
         this.journal = null;
         throw e;
       }
-    }, true);
+    });
   }
 }

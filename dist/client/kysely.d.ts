@@ -1,5 +1,5 @@
 import { Kysely, type DatabaseIntrospector, type Dialect, type DialectAdapter, type Driver, type KyselyConfig, type QueryCompiler } from "kysely";
-import type { TenantClient } from "./index";
+import type { TenantClient } from "./index.js";
 /**
  * Kysely dialect for one database, over the HTTP client:
  *

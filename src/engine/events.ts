@@ -1,3 +1,5 @@
+import { toJson } from "../server/encoding";
+
 /** Server-sent events over a byte stream (byte streams can cross Durable Object RPC). */
 
 const enc = new TextEncoder();
@@ -34,7 +36,7 @@ export function eventStream(onClose: () => void): { stream: ReadableStream<Uint8
     ctrl.enqueue(enc.encode(s));
   };
   const sink: EventSink = {
-    send: (event, data) => write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
+    send: (event, data) => write(`event: ${event}\ndata: ${toJson(data)}\n\n`),
     close: (error) => {
       if (closed) return;
       if (error) ctrl.enqueue(enc.encode(`event: error\ndata: ${JSON.stringify(error)}\n\n`));

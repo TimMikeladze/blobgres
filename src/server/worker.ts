@@ -1,11 +1,15 @@
-import type { PgliteEnv, TenantDatabase } from "./tenant-database";
+import type { TenantEngine } from "../engine/tenant-engine";
+import type { PgliteEnv } from "./env";
 import type { RpcResult } from "../types";
 import { pgwireTenant } from "./pgwire";
 import { EVENT_STREAM_HEADERS } from "../engine/events";
+import { toJson } from "./encoding";
+import { preflight, withCors, type CorsEnv } from "./cors";
 
 /**
  * HTTP API (all JSON, all require `Authorization: Bearer <BLOBGRES_TOKEN>`):
  *
+ *   POST /v1/tenants/:tenant/create                                     -> { tenant, created }
  *   POST /v1/tenants/:tenant/query        { sql, params?, rowMode? }   -> QueryResult
  *   POST /v1/tenants/:tenant/exec         { sql }                       -> QueryResult[]
  *   POST /v1/tenants/:tenant/transaction  { statements, rowMode?, idempotencyKey? }      -> QueryResult[]
@@ -25,13 +29,15 @@ import { EVENT_STREAM_HEADERS } from "../engine/events";
  * query, exec, transaction, listen, live, status and history for that one tenant only (403 otherwise).
  *
  * Errors: { error: { message, code?, detail?, hint?, position?, fenced? } } with 400 (SQL),
- * 401 (auth), 404, 409 (fenced, or a conflict such as an existing fork target), 503 with
+ * 401 (auth), 404 (unknown route, or code 3D000: no database of this name), 409 (fenced, or a conflict such as an existing fork target), 503 with
  * retryable: true (the request did not run and is safe to send again; the client does so once)
  * or 500.
+ *
+ * NaN and infinities in float columns are the strings "NaN", "Infinity" and "-Infinity".
  */
 
 const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  new Response(toJson(body), { status, headers: { "content-type": "application/json" } });
 
 /** Routes a tenant-scoped token may call. Everything else needs BLOBGRES_TOKEN. */
 const TENANT_ROUTES = new Set(["POST query", "POST exec", "POST transaction", "POST listen", "POST live", "GET status", "GET history"]);
@@ -64,32 +70,34 @@ function streamReply(r: RpcResult<ReadableStream<Uint8Array>>) {
 
 function reply<T>(r: RpcResult<T>) {
   if (r.ok) return json(r.result);
-  const status = r.error.code === "OUTCOME_UNKNOWN" ? 502 : r.error.retryable ? 503 : r.error.invalid ? 400 : r.error.fenced || r.error.conflict ? 409 : r.error.code ? 400 : /invalid tenant|holds tenant|refusing to destroy/.test(r.error.message) ? 400 : 500;
+  const status = r.error.code === "OUTCOME_UNKNOWN" ? 502 : r.error.missing ? 404 : r.error.retryable ? 503 : r.error.invalid ? 400 : r.error.fenced || r.error.conflict ? 409 : r.error.code ? 400 : /invalid tenant|holds tenant|refusing to destroy/.test(r.error.message) ? 400 : 500;
   return json({ error: r.error }, status);
-}
-
-export function tenantStub(env: PgliteEnv, tenant: string): DurableObjectStub<TenantDatabase> {
-  const ns = env.TENANT_DB as unknown as DurableObjectNamespace<TenantDatabase>;
-  return ns.get(ns.idFromName(tenant));
 }
 
 /** What a route needs from a tenant: the Durable Object stub, or an in-process TenantEngine. */
 export type TenantApi = Pick<
-  TenantDatabase,
-  "query" | "exec" | "transaction" | "listen" | "live" | "status" | "replicate" | "evict" | "collectGarbage" | "resetFromRemote" | "destroy" | "fork" | "history"
+  TenantEngine,
+  "query" | "exec" | "transaction" | "listen" | "live" | "status" | "replicate" | "evict" | "collectGarbage" | "resetFromRemote" | "destroy" | "fork" | "history" | "create"
 >;
+
+/** A tenant's Durable Object. */
+export function tenantStub(env: PgliteEnv, tenant: string): TenantApi & { fetch(req: Request): Promise<Response> } {
+  return env.TENANT_DB.get(env.TENANT_DB.idFromName(tenant));
+}
 
 export function handleRequest(req: Request, env: PgliteEnv): Promise<Response> {
   // pgwire over a WebSocket: the database's Durable Object runs the connection and checks the password.
   const wire = pgwireTenant(req);
-  if (wire) return tenantStub(env, wire).fetch(req) as unknown as Promise<Response>;
-  return routeRequest(req, env.BLOBGRES_TOKEN, (tenant) => tenantStub(env, tenant) as unknown as TenantApi);
+  if (wire) return tenantStub(env, wire).fetch(req);
+  return routeRequest(req, env, (tenant) => tenantStub(env, tenant));
 }
 
 /** The HTTP API over any tenant implementation (shared by the Worker and the Bun host). */
-export async function routeRequest(req: Request, secret: string | undefined, api: (tenant: string) => TenantApi): Promise<Response> {
+export async function routeRequest(req: Request, env: CorsEnv & { BLOBGRES_TOKEN?: string }, api: (tenant: string) => TenantApi): Promise<Response> {
+  const pre = preflight(req, env);
+  if (pre) return pre;
   const t0 = performance.now();
-  const res = await route(req, secret, api);
+  const res = withCors(req, env, await route(req, env.BLOBGRES_TOKEN, api));
   // Time spent in the Worker or host, database included: the rest of a client's latency is network.
   res.headers.set("server-timing", `app;dur=${(performance.now() - t0).toFixed(1)}`);
   return res;
@@ -148,6 +156,8 @@ async function route(req: Request, secret: string | undefined, api: (tenant: str
 
   try {
     switch (`${req.method} ${action}`) {
+      case "POST create":
+        return reply(await stub.create(tenant));
       case "POST query":
         return reply(await stub.query(tenant, need("sql"), body.params ?? [], { rowMode: body.rowMode }));
       case "POST exec":
@@ -192,4 +202,4 @@ async function route(req: Request, secret: string | undefined, api: (tenant: str
   }
 }
 
-export default { fetch: handleRequest } satisfies ExportedHandler<PgliteEnv>;
+export default { fetch: handleRequest };

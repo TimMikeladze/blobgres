@@ -28,7 +28,7 @@ async function setup(hostEnv: Record<string, string> = {}) {
   const spawner = new LocalProcessSpawner({
     entry: join(import.meta.dir, "../src/node/main.ts"),
     env: {
-      BLOBGRES_TOKEN: "tok",
+      BLOBGRES_TOKEN: "tok", BLOBGRES_AUTO_CREATE: "1",
       S3_BUCKET: bucket,
       S3_ENDPOINT: endpoint,
       S3_REGION: "us-east-1",
@@ -41,7 +41,7 @@ async function setup(hostEnv: Record<string, string> = {}) {
     },
   });
   spawners.push(spawner);
-  const router = new Router({ store, spawner, secret: "tok" });
+  const router = new Router({ store, spawner, secret: "tok", autoCreate: true });
   const server = Bun.serve({ port: 0, fetch: router.fetch, idleTimeout: 255 });
   servers.push(server);
   const client = createClient({ url: `http://127.0.0.1:${server.port}`, token: "tok", timeoutMs: 120_000 });

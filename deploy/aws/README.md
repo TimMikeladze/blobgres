@@ -14,7 +14,7 @@ client ──HTTPS──▶ router ──X-aws-proxy-auth──▶ MicroVM (one 
 - **Snapshots** (packs, indexes, HEAD) go to a general purpose bucket in the background, as on
   Cloudflare; the journal is trimmed behind them. Cold data is evicted and fetched back by range.
 - **The router** (`bun src/node/main.ts router`) is stateless. It keeps `tenants/<id>/OWNER` in S3
-  (conditional writes), starts a MicroVM per tenant on first use, and replaces hosts that die,
+  (conditional writes), starts a MicroVM per existing tenant on demand, and replaces hosts that die,
   hit the 8-hour MicroVM limit, or were fenced. Several routers can run side by side.
 - **Idle tenants cost storage only**: MicroVMs suspend after `MICROVM_IDLE_SECONDS` without
   traffic and resume on the next request, with memory intact.

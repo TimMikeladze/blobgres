@@ -1,3 +1,5 @@
+import { byteaParam } from "./encoding";
+
 /**
  * Result values as node-postgres + Drizzle expect them: ints, floats, bools, json and arrays
  * are parsed by PGlite's defaults; date/time, int8, numeric and bytea stay as Postgres text
@@ -25,9 +27,14 @@ const VECTOR_TYPES_SQL = `select oid::int as oid from pg_type where typname in (
 const isArrayLike = (v: unknown) => Array.isArray(v) || ArrayBuffer.isView(v);
 const vectorText = (v: any) => (isArrayLike(v) ? `[${Array.from(v as ArrayLike<number>).join(",")}]` : String(v));
 
+/** PGlite's own bytea serializer takes nothing but a Uint8Array, which JSON can't carry. */
+const byteaArray = (v: any): string =>
+  Array.isArray(v) ? `{${v.map((x) => (x == null ? "null" : Array.isArray(x) ? byteaArray(x) : JSON.stringify(byteaParam(x)))).join(",")}}` : String(v);
+export const BASE_SERIALIZERS: Serializers = { 17: byteaParam, 1001: byteaArray };
+
 export async function vectorSerializers(pg: { query<T>(sql: string): Promise<{ rows: T[] }> }): Promise<Serializers> {
   const { rows } = await pg.query<{ oid: number }>(VECTOR_TYPES_SQL);
-  return Object.fromEntries(rows.map((r) => [r.oid, vectorText]));
+  return { ...BASE_SERIALIZERS, ...Object.fromEntries(rows.map((r) => [r.oid, vectorText])) };
 }
 
 export const hasArrayParam = (params: unknown[]) => params.some(isArrayLike);

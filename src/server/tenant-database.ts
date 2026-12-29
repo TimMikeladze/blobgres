@@ -6,40 +6,11 @@ import template from "../wasm/generated/template";
 import { installWasmShim } from "../wasm/shim";
 import { bundledExtensions } from "../wasm/extensions";
 import { fromDurableObjectStorage } from "../fs/storage";
-import { R2Store, S3Store, type BlobStore, type R2BucketLike } from "../replication/blobstore";
 import { DEFAULT_POSTGRESQL_CONF, INITIAL_MEMORY } from "../config";
-import { TenantEngine, type EngineEnv } from "../engine/tenant-engine";
+import { TenantEngine } from "../engine/tenant-engine";
 import type { RowMode, Statement, TransactionOptions } from "../types";
+import { storeFromEnv, type PgliteEnv } from "./env";
 import { PgWireConnection, pgwireTenant, type WireBackend } from "./pgwire";
-
-export interface PgliteEnv extends EngineEnv {
-  /** Durable Object namespace bound to TenantDatabase. */
-  TENANT_DB: DurableObjectNamespace;
-  /** R2 bucket binding for replication (preferred on Cloudflare). */
-  BUCKET?: R2BucketLike;
-  /** Or any S3-compatible store. */
-  S3_ENDPOINT?: string;
-  S3_BUCKET?: string;
-  S3_REGION?: string;
-  S3_ACCESS_KEY_ID?: string;
-  S3_SECRET_ACCESS_KEY?: string;
-  /** Close a pgwire connection idle inside a transaction for this long. Default 30000. */
-  BLOBGRES_PGWIRE_IDLE_TX_MS?: string;
-}
-
-export function storeFromEnv(env: PgliteEnv): BlobStore | null {
-  if (env.BUCKET) return new R2Store(env.BUCKET);
-  if (env.S3_ENDPOINT && env.S3_BUCKET && env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY) {
-    return new S3Store({
-      endpoint: env.S3_ENDPOINT,
-      bucket: env.S3_BUCKET,
-      region: env.S3_REGION ?? "auto",
-      accessKeyId: env.S3_ACCESS_KEY_ID,
-      secretAccessKey: env.S3_SECRET_ACCESS_KEY,
-    });
-  }
-  return null;
-}
 
 /**
  * One Postgres database per Durable Object (one per tenant): a thin adapter that gives the
@@ -75,6 +46,7 @@ export class TenantDatabase extends DurableObject<PgliteEnv> {
             extensions: bundledExtensions(names, wasm.EXTENSION_BUNDLES),
           });
         },
+        exists: (name) => env.TENANT_DB.get(env.TENANT_DB.idFromName(name)).exists(),
         zstdWasm: wasm.zstdWasm,
         template,
       },
@@ -101,7 +73,7 @@ export class TenantDatabase extends DurableObject<PgliteEnv> {
       openWire: async (db, session) => {
         let closed = false;
         return {
-          lease: (sql) => engine.wireLease(db, session, sql),
+          start: (o) => engine.wireStart(db, session, o),
           cycle: (bytes, o) => engine.wire(db, session, bytes, o),
           close: async (statements) => {
             if (closed) return;
@@ -110,7 +82,6 @@ export class TenantDatabase extends DurableObject<PgliteEnv> {
           },
         };
       },
-      query: (db, sql) => engine.query(db, sql, [], { rowMode: "object" }),
     };
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
@@ -169,6 +140,13 @@ export class TenantDatabase extends DurableObject<PgliteEnv> {
   }
   collectGarbage(tenant: string, opts: { minAgeMs?: number } = {}) {
     return this.engine.collectGarbage(tenant, opts);
+  }
+  create(tenant: string) {
+    return this.engine.create(tenant);
+  }
+  /** Asked by a database about to be forked to this name. */
+  exists() {
+    return this.engine.exists();
   }
   fork(tenant: string, to: string, opts: { at?: number; operationId?: string } = {}) {
     return this.engine.fork(tenant, to, opts);

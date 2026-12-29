@@ -6,7 +6,7 @@ import { MemoryStore } from "../src/replication/blobstore";
 
 function host(store: MemoryStore | null = null) {
   return new TenantHost({
-    BLOBGRES_TOKEN: "test", BLOBGRES_TENANT_IDLE_MS: "0", BLOBGRES_REPLICATION_DELAY_MS: "600000",
+    BLOBGRES_TOKEN: "test", BLOBGRES_AUTO_CREATE: "1", BLOBGRES_TENANT_IDLE_MS: "0", BLOBGRES_REPLICATION_DELAY_MS: "600000",
     BLOBGRES_JOURNAL: store ? "objects" : undefined,
   }, { store });
 }
@@ -40,7 +40,7 @@ test("stateless HTTP leaves Postgres idle on success and failure", async () => {
 
 test("lost POST replies are ambiguous, keyed batches replay after journal takeover and cold restore", async () => {
   const store = new MemoryStore(), first = host(store), second = host(store);
-  const router = new Router({ secret: "test", store: new MemoryStore(),
+  const router = new Router({ secret: "test", autoCreate: true, store: new MemoryStore(),
     spawner: { spawn: async () => ({ id: "one", endpoint: "http://local.test", startedAt: Date.now() }) },
   });
   const batch = [{ sql: "insert into t(n) values($1) returning n, random() as token", params: [1] }];

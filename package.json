@@ -5,8 +5,15 @@
   "type": "module",
   "description": "Multi-tenant Postgres (PGlite) on Cloudflare Durable Objects, replicated to S3/R2.",
   "exports": {
-    ".": "./src/index.ts",
-    "./server": "./src/server/index.ts",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./server": {
+      "workerd": "./src/server/index.ts",
+      "types": "./dist/server/portable.d.ts",
+      "default": "./dist/server/portable.js"
+    },
     "./client": {
       "types": "./dist/client/index.d.ts",
       "import": "./dist/client/index.js"
@@ -31,8 +38,8 @@
     "deploy:aws": "bash scripts/deploy-aws.sh",
     "deploy:aws:fargate": "bash scripts/deploy-aws-fargate.sh",
     "deploy:fly": "bash scripts/deploy-fly.sh",
-    "build:client": "tsc -p tsconfig.client.json",
-    "prepare": "npm run build:client",
+    "build:dist": "node build/build-dist.mjs",
+    "prepare": "npm run build:dist",
     "manage": "bun src/manage/main.ts",
     "blobgres": "bun src/manage/cli.ts",
     "verify": "bash scripts/verify.sh"

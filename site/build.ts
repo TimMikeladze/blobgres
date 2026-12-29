@@ -61,8 +61,10 @@ const withBucket = dockerRun(8080, [
 ]);
 const install = "bun add blobgres";
 const request = snippet(`-d '{"sql":"select 1 as one"}'`).split("\n#")[0]
-  .replace("localhost:8787", "localhost:8080")
+  .replaceAll("localhost:8787", "localhost:8080")
+  .replace("/create -H", "/create \\\n  -H")
   .replace(" -H 'content-type", " \\\n  -H 'content-type");
+const create = request.split("\ncurl")[0];
 const drizzle = snippet('import { drizzleTenant, migrateTenant } from "blobgres/client/drizzle";');
 const fork = snippet('main.fork("acme-pr-142")');
 const connect = `import { createClient } from "blobgres/client";
@@ -73,15 +75,17 @@ const client = createClient({
 });`;
 
 const firstCall = `const db = client.tenant("acme");
+await db.create();
 await db.query("select 1");`;
 
 const tasks = [
   {
     id: "query", symbol: "database", label: "Open a database",
-    body: "Name the database in each query. The first request creates it. An idle database boots again in one to two seconds.",
+    body: "Create a database once, then name it in each query. A name that doesn’t exist is an error, so a typo can’t make a new one. An idle database boots again in one to two seconds.",
     code: `${connect}
 
 const db = client.tenant("acme");
+await db.create();
 const result = await db.query("select 1 as one");`,
   },
   {
@@ -134,7 +138,7 @@ if (versions.length) {
 
 const recipes = [
   { id: "local", label: "Run locally", symbol: "terminal", note: "Start the blobgres image in the background. It serves HTTP on port 8080 and pgwire on 55432, and keeps databases in the blobgres-data volume. docker rm -f blobgres stops it.", code: docker, file: "Shell" },
-  { id: "request", label: "Send a query", symbol: "code", note: "Query acme. The first request creates the database. The response includes {\"one\":1}.", code: request, file: "curl" },
+  { id: "request", label: "Send a query", symbol: "code", note: "Create the acme database and query it. The response includes {\"one\":1}.", code: request, file: "curl" },
   { id: "install", label: "Add the client", symbol: "file", note: "Install the TypeScript client in your app and point it at the server. It runs on Vercel, Workers, Node, Bun and in browsers.", code: `// ${install}\n\n${connect}`, file: "app.ts" },
   { id: "history", label: "Choose a saved version", symbol: "branch", note: "Fork the current database, or a version from its history. This example needs at least four saved versions.", code: fork, file: "preview.ts" },
   { id: "deploy", label: "Deploy to Cloudflare", symbol: "cloud", note: "Clone the repo and deploy the Worker. It creates the R2 bucket if it is missing. Needs Workers Paid for its 5-minute CPU limit. The first deploy prints the access token once.", code: `git clone ${repo}.git && cd blobgres\n${snippet("bun run deploy")}`, file: "Shell" },
@@ -230,7 +234,7 @@ function topology() {
     <section class="hero frame">
       <div class="pitch">
         <h1>Serverless Postgres on object storage<span>.</span></h1>
-        <p>The first query creates the database. blobgres saves it to S3, R2 or Tigris, so you can fork or restore any version.</p>
+        <p>One call creates a database. blobgres saves it to S3, R2 or Tigris, so you can fork or restore any version.</p>
         <code class="call">${highlight(firstCall)}</code>
         <div class="actions"><a class="primary" href="#examples">${glyph("terminal")}Get started</a><a class="secondary" href="./guide.html">${glyph("book")}Read docs</a></div>
       </div>
@@ -306,14 +310,14 @@ function workbench() {
 function localStart() {
   const clients = [
     { name: "curl", command: request, result: '{"one":1}' },
-    { name: "psql", command: `${psql} \\
+    { name: "psql", command: `${create}\n${psql} \\
   -c 'select 1 as one'`, result: "one = 1" },
   ];
   return `<section id="examples" class="start frame" aria-labelledby="start-title">
     <div>
       <h2 id="start-title">Run your first query</h2>
       <p>Start the server from the published Docker image. Databases are kept in a local volume until you add a bucket.</p>
-      <p>Then send a query. The first one creates the <code>acme</code> database.</p>
+      <p>Then create the <code>acme</code> database and send it a query.</p>
       <a class="setup" href="./guide.html#local">Setup guide${glyph("arrow")}</a>
     </div>
     <div class="shell">

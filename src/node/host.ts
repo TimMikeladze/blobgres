@@ -1,13 +1,17 @@
 import { PGlite } from "@electric-sql/pglite";
 import { join } from "node:path";
-import { mkdirSync } from "node:fs";
-import { TenantEngine, TENANT_RE, type EngineEnv, type WireSession } from "../engine/tenant-engine";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { TENANT_RE, type EngineEnv, type WireSession } from "../engine/tenant-engine";
 import { S3Store, type BlobStore } from "../replication/blobstore";
 import { SdkS3Store } from "../aws/s3-express-store";
 import { routeRequest, type TenantApi } from "../server/worker";
-import { DEFAULT_POSTGRESQL_CONF } from "../config";
-import { bunSqliteStorage } from "./sqlite-storage";
+import { withCors } from "../server/cors";
+import { LocalStore } from "../manage/local-store";
+import type { RpcResult } from "../types";
+import { holdsDatabase } from "./sqlite-storage";
 import { pickExtensions } from "./extensions";
+import { ENGINE_METHODS, LocalTenant, type EngineMethod, type OpenTenant, type UnitWire } from "./tenant";
+import { ThreadTenant } from "./thread";
 
 export interface HostEnv extends EngineEnv {
   BLOBGRES_TOKEN?: string;
@@ -29,6 +33,17 @@ export interface HostEnv extends EngineEnv {
   /** Optional RSS admission threshold in MiB. Reserve room for simultaneous cold boots. */
   BLOBGRES_MAX_RSS_MB?: string;
   BLOBGRES_BOOT_RESERVE_MB?: string;
+  /**
+   * "0": run every database in the host's own thread, where a long query holds up all the others
+   * and can't be cancelled. Default: one thread per open database.
+   */
+  BLOBGRES_THREADS?: string;
+  /** How long a stopping host lets requests finish and ships changes. Default 8000ms. */
+  BLOBGRES_SHUTDOWN_MS?: string;
+  /** Origins browsers may call from: "*" (default), a comma-separated list, or "off". */
+  BLOBGRES_CORS_ORIGIN?: string;
+  /** A SQLite file standing in for the bucket (the local console and CLI). */
+  BLOBGRES_LOCAL_STORE?: string;
   /** Packs/indexes/HEAD bucket. With S3_ENDPOINT: any S3-compatible API; without: AWS via the SDK. */
   S3_BUCKET?: string;
   S3_ENDPOINT?: string;
@@ -42,6 +57,10 @@ export interface HostEnv extends EngineEnv {
 }
 
 export function storesFromEnv(env: HostEnv): { store: BlobStore | null; journalStore: BlobStore | null } {
+  if (env.BLOBGRES_LOCAL_STORE) {
+    const store = new LocalStore(env.BLOBGRES_LOCAL_STORE);
+    return { store, journalStore: store };
+  }
   if (!env.S3_BUCKET) return { store: null, journalStore: null };
   // AWS_ENDPOINT_URL_S3 and AWS_* keys are what `fly storage create` (Tigris) sets.
   const endpoint = env.S3_ENDPOINT ?? process.env.AWS_ENDPOINT_URL_S3;
@@ -63,26 +82,29 @@ export function storesFromEnv(env: HostEnv): { store: BlobStore | null; journalS
 }
 
 interface Slot {
-  engine: TenantEngine;
-  /** Set while an exclusive section runs: new calls wait for it (blockConcurrencyWhile). */
-  gate: Promise<void> | null;
-  timer: ReturnType<typeof setTimeout> | null;
-  due: number;
-  storage: ReturnType<typeof bunSqliteStorage>;
-  /** Calls in flight and replication ticks running; the slot is closed only at zero. */
+  unit: OpenTenant;
+  /** Calls in flight; the slot is closed only at zero. */
   busy: number;
   last: number;
   /** Set while the slot is being closed: calls wait, then open a new slot. */
   closing: Promise<void> | null;
-  /** Closing or closed: replication timers are no longer scheduled. */
-  closed: boolean;
   /** Open pgwire connections: the slot is not closed while any is attached. */
   wires: number;
 }
 
-const ENGINE_METHODS = [
-  "query", "exec", "transaction", "listen", "live", "status", "replicate", "evict", "collectGarbage", "resetFromRemote", "destroy", "fork", "history",
-] as const;
+/** A pgwire connection that a cancel request can name. */
+interface Cancellable {
+  secret?: number;
+  unit: OpenTenant;
+  running: number;
+}
+
+class QuotaReached extends Error {
+  readonly code = "53300";
+  constructor() {
+    super("Open database quota reached");
+  }
+}
 
 /**
  * Hosts tenants in this process: one TenantEngine per tenant, local SQLite per tenant, timers
@@ -93,6 +115,9 @@ export class TenantHost {
   /** Copied into new databases instead of running initdb (see src/fs/template.ts). */
   template?: Uint8Array;
   private slots = new Map<string, Slot>();
+  private readonly cancellable = new Map<number, Cancellable>();
+  private readonly threads: boolean;
+  private stopping: Promise<void> | null = null;
   private lastRequest = Date.now();
   private inflight = 0;
   /** This host's id in the router's registry (the MicroVM id, or pid-<pid> for local processes). */
@@ -118,13 +143,15 @@ export class TenantHost {
     if (!(this.maxRss > 0) || !(this.bootReserve > 0) || !Number.isFinite(this.bootReserve))
       throw new Error("Invalid RSS admission settings");
     const s = stores ?? storesFromEnv(env);
+    // Stores passed in (tests) are objects of this thread: another one can't use them.
+    this.threads = !stores && env.BLOBGRES_THREADS !== "0";
     this.store = s.store;
     this.journalStore = s.journalStore ?? s.store;
     if (env.BLOBGRES_DATA_DIR) mkdirSync(env.BLOBGRES_DATA_DIR, { recursive: true });
     const idle = Number(env.BLOBGRES_IDLE_EXIT_MS ?? 0);
     if (idle > 0) {
       this.idleTimer = setInterval(() => {
-        if (this.inflight === 0 && Date.now() - this.lastRequest > idle && !this.subscribed()) void this.shutdown().then(() => this.onIdleExit?.());
+        if (this.inflight === 0 && Date.now() - this.lastRequest > idle && !this.subscribed()) void this.stop().then(() => this.onIdleExit?.());
       }, Math.min(idle, 1000));
     }
     const tenantIdle = Number(env.BLOBGRES_TENANT_IDLE_MS ?? 60_000);
@@ -145,201 +172,215 @@ export class TenantHost {
     // re-claim the tenant instead of letting a newer owner fence this host.
     if (!this.reopenable || this.env.BLOBGRES_HOST_TENANT || this.env.BLOBGRES_MICROVM === "1") return;
     const idle = (slot: Slot) =>
-      !slot.closing && !slot.busy && !slot.gate && !slot.wires && !slot.engine.subscriptions && Date.now() - slot.last >= ms;
+      !slot.closing && !slot.busy && !slot.unit.working && !slot.wires && !slot.unit.subscriptions && Date.now() - slot.last >= ms;
     for (const [tenant, slot] of [...this.slots].sort((a, b) => a[1].last - b[1].last)) {
       if (needSpace && !this.atCapacity()) break;
       if (!idle(slot)) continue;
       // Ship what's pending now (a base snapshot takes several slices) rather than keep the
       // tenant open until its timer. A request arriving in between stops this.
-      for (let slices = 0; slot.timer && idle(slot) && slices < 8; slices++) {
-        if (slot.engine.replicationRetryAt > Date.now()) break;
-        clearTimeout(slot.timer);
-        slot.timer = null;
+      let more = true;
+      for (let slices = 0; more && idle(slot) && slices < 8; slices++) {
         slot.busy++;
         try {
-          await slot.engine.tick();
+          more = await slot.unit.finish();
         } catch (e) {
-          console.error(`[blobgres ${tenant}] tick failed`, e);
+          console.error(`[blobgres ${tenant}] finishing work before closing failed`, e);
+          break;
         } finally {
           slot.busy--;
         }
       }
-      if (slot.timer || !idle(slot)) continue;
-      slot.closed = true;
-      slot.closing = (async () => {
-        try {
-          await slot.engine.close();
-        } catch (e) {
-          console.warn(`[blobgres ${tenant}] kept open: ${String(e)}`);
-          slot.closed = false;
-          return;
-        }
-        // Closing checkpoints, which may have scheduled a ship on this engine.
-        if (slot.timer) clearTimeout(slot.timer);
-        slot.timer = null;
-        slot.storage.db.close();
-        this.slots.delete(tenant);
-        this.refitCaches();
-      })();
-      await slot.closing;
-      slot.closing = null;
+      if (!idle(slot)) continue;
+      await this.closeSlot(tenant, slot);
     }
+  }
+
+  private async closeSlot(tenant: string, slot: Slot) {
+    slot.closing = (async () => {
+      try {
+        await slot.unit.close();
+      } catch (e) {
+        console.warn(`[blobgres ${tenant}] kept open: ${String(e)}`);
+        return;
+      }
+      this.drop(tenant, slot);
+    })();
+    await slot.closing;
+    slot.closing = null;
+  }
+
+  private drop(tenant: string, slot: Slot) {
+    if (this.slots.get(tenant) !== slot) return;
+    this.slots.delete(tenant);
+    this.refitCaches();
   }
 
   /** A listen or live stream, or a listening pgwire connection, is open on some tenant. */
   private subscribed() {
-    for (const s of this.slots.values()) if (s.engine.subscriptions) return true;
+    for (const s of this.slots.values()) if (s.unit.subscriptions) return true;
     return false;
   }
 
   /** BLOBGRES_MEMORY_MB is the process's budget: each open tenant gets an equal share. */
-  private memoryShareMB(): number | undefined {
+  private memoryShareMB(open = this.slots.size): number | undefined {
     const total = Number(this.env.BLOBGRES_MEMORY_MB);
-    return total > 0 ? Math.floor(total / Math.max(1, this.slots.size)) : undefined;
+    return total > 0 ? Math.floor(total / Math.max(1, open)) : undefined;
   }
 
   /** Shrink or grow every open tenant's chunk cache to its share after a tenant opens or closes. */
   private refitCaches() {
-    for (const s of this.slots.values()) s.engine.refitCache();
+    const share = this.memoryShareMB();
+    for (const s of this.slots.values()) s.unit.setMemoryBudget(share);
   }
 
   private atCapacity() {
     if (this.slots.size >= this.maxOpen) return true;
     if (!Number.isFinite(this.maxRss)) return false;
     let cold = 1;
-    for (const slot of this.slots.values()) if (!slot.engine.booted) cold++;
+    for (const slot of this.slots.values()) if (!slot.unit.booted) cold++;
     return process.memoryUsage().rss + cold * this.bootReserve > this.maxRss;
   }
 
+  /** This tenant's SQLite file, or undefined in memory. */
+  private path(tenant: string) {
+    return this.env.BLOBGRES_DATA_DIR ? join(this.env.BLOBGRES_DATA_DIR, `${tenant}.sqlite`) : undefined;
+  }
+
   private slot(tenant: string): Slot {
-    let s = this.slots.get(tenant);
-    if (s) return s;
-    if (this.slots.size >= this.maxOpen) throw new Error("Open database quota reached");
-    const storage = bunSqliteStorage(this.env.BLOBGRES_DATA_DIR ? join(this.env.BLOBGRES_DATA_DIR, `${tenant}.sqlite`) : ":memory:");
-    const slot: Slot = { engine: undefined as unknown as TenantEngine, gate: null, timer: null, due: 0, storage, busy: 0, last: Date.now(), closing: null, closed: false, wires: 0 };
-    slot.engine = new TenantEngine(
-      {
-        storage,
-        store: this.store,
-        journalStore: this.journalStore,
-        exclusive: async (fn) => {
-          while (slot.gate) await slot.gate;
-          const p = fn();
-          slot.gate = p.then(() => {}, () => {});
-          try {
-            return await p;
-          } finally {
-            slot.gate = null;
-          }
-        },
-        schedule: (ms) => {
-          if (slot.closed) return;
-          const due = Date.now() + ms;
-          if (slot.timer && slot.due <= due) return;
-          if (slot.timer) clearTimeout(slot.timer);
-          slot.due = due;
-          slot.timer = setTimeout(async () => {
-            slot.timer = null;
-            slot.busy++;
-            try {
-              while (slot.gate) await slot.gate;
-              await slot.engine.tick().catch((e) => console.error(`[blobgres ${tenant}] tick failed`, e));
-            } finally {
-              slot.busy--;
-            }
-          }, ms);
-        },
-        wipe: async () => {
-          if (slot.timer) clearTimeout(slot.timer);
-          slot.timer = null;
-          storage.dropAll();
-        },
-        createPg: (fs, extra) =>
-          PGlite.create({
-            fs,
-            postgresqlconf: [...DEFAULT_POSTGRESQL_CONF, ...extra],
-            extensions: pickExtensions(this.env.BLOBGRES_EXTENSIONS),
-          }),
-        template: this.template,
-        memoryBudgetMB: () => this.memoryShareMB(),
-      },
-      this.env,
-    );
+    const open = this.slots.get(tenant);
+    if (open) return open;
+    if (this.slots.size >= this.maxOpen) throw new QuotaReached();
+    const o = {
+      tenant,
+      env: this.env,
+      path: this.path(tenant),
+      template: this.template,
+      memoryBudgetMB: this.memoryShareMB(this.slots.size + 1),
+      exists: (t: string) => this.exists(t),
+    };
+    const slot: Slot = { unit: undefined as unknown as OpenTenant, busy: 0, last: Date.now(), closing: null, wires: 0 };
+    slot.unit = this.threads
+      ? new ThreadTenant({ ...o, onLost: () => this.drop(tenant, slot) })
+      : new LocalTenant({ ...o, store: this.store, journalStore: this.journalStore });
     this.slots.set(tenant, slot);
     this.refitCaches();
     return slot;
   }
 
+  /**
+   * The tenant's slot, counted as busy in the same synchronous step, so closeIdle can't pick it
+   * in between. Throws QuotaReached when it isn't open and there is no room.
+   */
+  private async acquire(tenant: string): Promise<Slot> {
+    if (!this.slots.has(tenant) && this.atCapacity()) await this.closeIdle(0, true);
+    for (;;) {
+      if (this.stopping) throw Object.assign(new Error("the server is shutting down"), { code: "57P03" });
+      if (!this.slots.has(tenant) && this.atCapacity()) throw new QuotaReached();
+      const slot = this.slot(tenant);
+      if (!slot.closing) {
+        slot.busy++;
+        return slot;
+      }
+      await slot.closing;
+    }
+  }
+
+  private release(tenant: string, slot: Slot, missing: boolean) {
+    slot.busy--;
+    slot.last = Date.now();
+    // A name nobody created: leave neither an open slot nor an empty file behind.
+    if (missing && !slot.busy && !slot.wires && !slot.closing && this.slots.get(tenant) === slot) {
+      slot.unit.kill();
+      this.drop(tenant, slot);
+      const path = this.path(tenant);
+      if (path && !holdsDatabase(path)) for (const x of ["", "-wal", "-shm"]) rmSync(path + x, { force: true });
+    }
+  }
+
+  /** Does this host have a database of this name, whether or not it reached object storage? */
+  private async exists(tenant: string): Promise<boolean> {
+    if (!TENANT_RE.test(tenant)) return false;
+    const slot = this.slots.get(tenant);
+    if (slot && !slot.closing) return !!(await slot.unit.call("exists", []));
+    await slot?.closing;
+    const path = this.path(tenant);
+    return !!path && existsSync(path) && holdsDatabase(path);
+  }
+
   /** The tenant's API, with calls held back while an exclusive section runs. */
   api(tenant: string): TenantApi {
     const out: Record<string, unknown> = {};
-    for (const m of ENGINE_METHODS) {
-      out[m] = async (...args: unknown[]) => {
-        // Check and count in one synchronous step, so closeIdle can't pick the slot in between.
-        if (!this.slots.has(tenant) && this.atCapacity()) await this.closeIdle(0, true);
-        if (!this.slots.has(tenant) && this.atCapacity())
-          return { ok: false, error: { message: "Open database quota reached", code: "53300", retryable: true } };
-        let slot = this.slot(tenant);
-        while (slot.closing) {
-          await slot.closing;
-          if (!this.slots.has(tenant) && this.atCapacity())
-            return { ok: false, error: { message: "Open database quota reached", code: "53300", retryable: true } };
-          slot = this.slot(tenant);
-        }
-        slot.busy++;
-        try {
-          while (slot.gate) await slot.gate;
-          return await (slot.engine as any)[m](...args);
-        } finally {
-          slot.busy--;
-          slot.last = Date.now();
-        }
-      };
-    }
+    for (const m of ENGINE_METHODS) out[m] = (...args: unknown[]) => this.call(tenant, m, args);
     return out as unknown as TenantApi;
   }
 
-  /**
-   * Attach a pgwire connection to a database. Cycles wait behind exclusive sections like API
-   * calls do, except while the connection holds the session (inside its own transaction).
-   */
-  async openWire(tenant: string, session: WireSession) {
-    if (!this.slots.has(tenant) && this.atCapacity()) await this.closeIdle(0, true);
-    if (!this.slots.has(tenant) && this.atCapacity()) throw new Error("Open database quota reached");
-    let slot = this.slot(tenant);
-    while (slot.closing) {
-      await slot.closing;
-      if (!this.slots.has(tenant) && this.atCapacity()) throw new Error("Open database quota reached");
-      slot = this.slot(tenant);
+  private async call(tenant: string, method: EngineMethod, args: unknown[]): Promise<unknown> {
+    let slot: Slot;
+    try {
+      slot = await this.acquire(tenant);
+    } catch (e: any) {
+      return { ok: false, error: { message: e.message, code: e.code, retryable: !!e.code } };
     }
+    let missing = false;
+    try {
+      const r = (await slot.unit.call(method, args)) as RpcResult<unknown>;
+      missing = !r.ok && !!r.error.missing;
+      return r;
+    } finally {
+      this.release(tenant, slot, missing);
+    }
+  }
+
+  /** Attach a pgwire connection to a database. */
+  async openWire(tenant: string, session: WireSession): Promise<UnitWire> {
+    const slot = await this.acquire(tenant);
     slot.wires++;
-    const s = slot;
+    this.release(tenant, slot, false);
+    const wire = slot.unit.wire(session);
+    const key: Cancellable = { secret: session.secret, unit: slot.unit, running: 0 };
+    if (session.pid) this.cancellable.set(session.pid, key);
     const enter = async <T,>(fn: () => Promise<T>) => {
-      s.busy++;
+      slot.busy++;
       this.inflight++;
+      key.running++;
       try {
-        if (!session.release) while (s.gate) await s.gate;
         return await fn();
       } finally {
-        s.busy--;
+        if (!--key.running && session.pid) slot.unit.cancel(session.pid, false);
+        slot.busy--;
         this.inflight--;
-        s.last = this.lastRequest = Date.now();
+        slot.last = this.lastRequest = Date.now();
       }
     };
     let closed = false;
+    let missing = false;
     return {
-      lease: (sql: string) => enter(() => s.engine.wireLease(tenant, session, sql)),
-      cycle: (bytes: Uint8Array, o: { replay: boolean; named: string[]; stateful?: boolean }) => enter(() => s.engine.wire(tenant, session, bytes, o)),
-      close: async (statements: string[]) => {
+      start: (o) =>
+        enter(async () => {
+          const r = await wire.start(o);
+          missing = !r.ok && !!r.error.missing;
+          return r;
+        }),
+      cycle: (bytes, o) => enter(() => wire.cycle(bytes, o)),
+      close: async (statements) => {
         if (closed) return;
         closed = true;
+        if (session.pid) this.cancellable.delete(session.pid);
+        slot.busy++;
         try {
-          await enter(() => s.engine.wireClose(tenant, session, statements));
+          await wire.close(statements);
         } finally {
-          s.wires--;
+          slot.wires--;
+          this.release(tenant, slot, missing);
         }
       },
     };
+  }
+
+  /** A pgwire cancel request: interrupt what the connection with this key is running. */
+  cancel(pid: number, secret: number) {
+    const c = this.cancellable.get(pid);
+    if (c && c.secret === secret && c.running) c.unit.cancel(pid, true);
   }
 
   fetch = async (req: Request): Promise<Response> => {
@@ -353,6 +394,10 @@ export class TenantHost {
   };
 
   private handle = async (req: Request): Promise<Response> => {
+    if (this.stopping) {
+      const error = { message: "the server is shutting down", code: "57P03", retryable: true };
+      return withCors(req, this.env, Response.json({ error }, { status: 503, headers: { connection: "close" } }));
+    }
     const hook = /^\/aws\/lambda-microvms\/runtime\/v1\/([a-z]+)$/.exec(new URL(req.url).pathname);
     if (hook && this.env.BLOBGRES_MICROVM === "1") return this.lifecycle(hook[1], req);
     const only = this.env.BLOBGRES_HOST_TENANT;
@@ -365,14 +410,14 @@ export class TenantHost {
     }
     if (m && !TENANT_RE.test(tenant)) return Response.json({ error: { message: "invalid tenant id" } }, { status: 400 });
     const retry = req.clone() as Request;
-    const res = await routeRequest(req, this.env.BLOBGRES_TOKEN, (t) => this.api(t));
+    const res = await routeRequest(req, this.env, (t) => this.api(t));
     // Fenced, but the registry still names this host: another host sealed the journal and then
     // lost the registration race (two routers started hosts at once). Take the tenant back.
     if (res.status === 409 && m && (await this.shouldReclaim(tenant, res))) {
       console.warn(`[blobgres ${tenant}] fenced but still the registered owner: reclaiming`);
       const recovery = await this.api(tenant).resetFromRemote(tenant);
       if (!recovery.ok) return res;
-      return routeRequest(retry, this.env.BLOBGRES_TOKEN, (x) => this.api(x));
+      return routeRequest(retry, this.env, (x) => this.api(x));
     }
     return res;
   };
@@ -412,7 +457,8 @@ export class TenantHost {
         this.env.BLOBGRES_HOST_TENANT = tenant;
         if (body?.microvmId) this.hostId = String(body.microvmId);
         const r = await this.api(tenant).query(tenant, "select 1");
-        if (!r.ok) return Response.json({ error: r.error }, { status: 500 });
+        // The router starts a host for a database that is about to be created, too.
+        if (!r.ok && !r.error.missing) return Response.json({ error: r.error }, { status: 500 });
       }
       return Response.json({ ok: true });
     }
@@ -424,10 +470,58 @@ export class TenantHost {
     return Response.json({ ok: true });
   }
 
-  /** Stop timers. Commits are already durable (journal) or local (data dir). */
-  async shutdown() {
+  /**
+   * Stop serving: requests that are running finish, streams and pgwire connections are ended, and
+   * every database is shipped and shut down. What isn't done after `ms` is cut off: commits
+   * that were acknowledged are safe on disk or in the journal either way.
+   */
+  stop(ms = Number(this.env.BLOBGRES_SHUTDOWN_MS ?? 8000)): Promise<void> {
+    return (this.stopping ??= this.stopNow(ms));
+  }
+
+  private async stopNow(ms: number) {
+    this.clearIntervals();
+    const deadline = Date.now() + ms;
+    /** Resolves false once `at` has passed. */
+    const within = (p: Promise<unknown>, at: number) => {
+      let t: ReturnType<typeof setTimeout>;
+      return Promise.race([p.then(() => true, () => true), new Promise<boolean>((r) => (t = setTimeout(() => r(false), Math.max(0, at - Date.now()))))]).finally(() => clearTimeout(t));
+    };
+    const units = [...this.slots.values()].map((s) => s.unit);
+    const disconnected = Promise.all(units.map((u) => u.disconnect().catch(() => {})));
+    const drained = async () => {
+      while (this.inflight > 0 || [...this.slots.values()].some((s) => s.wires || s.busy)) await new Promise((r) => setTimeout(r, 20));
+    };
+    // Half the time for requests to finish by themselves, then cancel what still runs.
+    if (!(await within(Promise.all([disconnected, drained()]), Date.now() + ms / 2))) {
+      console.warn("[blobgres] cancelling queries that are still running");
+      for (const u of units) u.interrupt(true);
+      await within(drained(), Date.now() + ms / 8);
+      for (const u of units) u.interrupt(false);
+    }
+    const closed = await within(
+      Promise.all(
+        [...this.slots].map(async ([tenant, slot]) => {
+          for (let more = true; more && Date.now() < deadline; ) more = await slot.unit.finish();
+          await this.closeSlot(tenant, slot);
+        }),
+      ),
+      deadline,
+    );
+    if (!closed) console.warn("[blobgres] stopped before every change was in object storage; they are still on this disk (or in the journal)");
+    for (const s of this.slots.values()) s.unit.kill();
+    this.slots.clear();
+  }
+
+  /** Stop timers and leave everything as it is, as when the process is killed. */
+  shutdown() {
+    this.clearIntervals();
+    for (const s of this.slots.values()) s.unit.halt();
+  }
+
+  private clearIntervals() {
     if (this.idleTimer) clearInterval(this.idleTimer);
     if (this.sweepTimer) clearInterval(this.sweepTimer);
-    for (const s of this.slots.values()) if (s.timer) clearTimeout(s.timer);
+    this.idleTimer = this.sweepTimer = null;
   }
 }

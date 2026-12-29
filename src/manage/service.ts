@@ -3,8 +3,11 @@ import { createClient, type ClientOptions, type TenantClient } from "../client/i
 import { Catalog, duration, expired, kinds, Problem, readonly, validName, type Entry } from "./catalog";
 import { checkBackup } from "../replication/integrity";
 import type { BlobStore } from "../replication/blobstore";
+import type { History } from "../types";
 import { diff, scan, tables } from "./schema";
 import { statementCount } from "../server/sql";
+import { nonFinite } from "../server/encoding";
+import { EVENT_STREAM_HEADERS } from "../engine/events";
 
 export interface Options {
   upstream: ClientOptions;
@@ -26,6 +29,8 @@ const STUDIO_ROWS = 1000;
 const stamp = () => new Date().toISOString();
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 type Body = Record<string, any>;
+/** What a grant may GET; the rest of its routes are POSTs. */
+const READS = new Set(["status", "history"]);
 
 function restoreTime(at: unknown) {
   if (at === "yesterday") return Date.now() - 86400000;
@@ -156,6 +161,7 @@ export class Management {
         db.query("UPDATE databases SET version=? WHERE id=?").run(child.version, id);
       }
       await this.use(d, async target => {
+        await target.create();
         await target.query("select 1");
         if (readonly(d!)) await target.detach();
         else await target.replicate();
@@ -320,6 +326,58 @@ export class Management {
     return { results };
   }
 
+  /** Forks under the names people gave them. */
+  private named(history: History): History {
+    const aliases = new Map(this.catalog.list().map(row => [row.id, row.name]));
+    return { ...history, forks: history.forks.map(key => aliases.get(key) ?? key) };
+  }
+
+  /**
+   * Pass a listen or live stream through. Like a pgwire connection it counts towards the
+   * quotas while it is open, and ends when its credential or database does.
+   */
+  private async stream(d: Entry, token: string, action: string, body: Body, signal: AbortSignal) {
+    const ac = new AbortController();
+    const session = this.session(d, token, () => ac.abort());
+    const end = () => { ac.abort(); session.release(); };
+    signal.addEventListener("abort", end, { once: true });
+    try {
+      const { url, token: upstream } = this.options.upstream;
+      const res = await fetch(url.replace(/\/+$/, "") + "/v1/tenants/" + d.id + "/" + action, {
+        method: "POST", signal: ac.signal, body: JSON.stringify(body),
+        headers: { authorization: "Bearer " + upstream, "content-type": "application/json", accept: "text/event-stream" },
+      });
+      if (!res.ok || !res.body) {
+        const error = ((await res.json().catch(() => null)) as any)?.error ?? { message: "Upstream error" };
+        end();
+        return Response.json({ error }, { status: res.status });
+      }
+      const reader = res.body.getReader();
+      return new Response(new ReadableStream<Uint8Array>({
+        async pull(c) {
+          const r = await reader.read().catch(() => null);
+          if (r && !r.done) return c.enqueue(r.value);
+          // Tell the subscriber why, unless the database already did.
+          if (!r && !session.valid()) c.enqueue(new TextEncoder().encode(
+            'event: error\ndata: {"message":"Credential no longer active","code":"28000"}\n\n'));
+          end();
+          c.close();
+        },
+        cancel: end,
+      }, { highWaterMark: 0 }), { headers: EVENT_STREAM_HEADERS });
+    } catch (e) {
+      end();
+      throw e;
+    }
+  }
+
+  /** Before exiting: let running operations finish, then end streams and connections. */
+  async drain(ms: number) {
+    const deadline = Date.now() + ms;
+    while (this.active > this.sessions.size && Date.now() < deadline) await new Promise(r => setTimeout(r, 20));
+    for (const close of [...this.sessions.keys()]) close();
+  }
+
   private queryable(d: Entry) {
     const live = this.catalog.get(d.name);
     if (readonly(live)) throw new Problem(409, "Fork the saved copy before using SQL");
@@ -335,9 +393,7 @@ export class Management {
       let failed = true;
       try {
         const results = statementCount(text) === 1 ? [await db.query(text, [], { rowMode: "array" })]
-          // PGlite's exec reports affectedRows as a running total across statements.
-          : (await db.exec(text)).map((r, i, all) => ({ ...r, rows: r.rows.map(row => r.fields.map(f => row[f.name])),
-            affectedRows: r.affectedRows - (i ? all[i - 1].affectedRows : 0) }));
+          : (await db.exec(text)).map(r => ({ ...r, rows: r.rows.map(row => r.fields.map(f => row[f.name])) }));
         failed = false;
         return {
           ms: performance.now() - t,
@@ -350,14 +406,17 @@ export class Management {
   private async route(req: Request) {
     const path = new URL(req.url).pathname;
     const token = req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1] ?? "";
-    const sql = /^\/v1\/tenants\/([\w.-]+)\/(query|exec|transaction)$/.exec(path);
+    const sql = /^\/v1\/tenants\/([\w.-]+)\/(query|exec|transaction|listen|live|status|history)$/.exec(path);
     const post = req.method === "POST";
-    if (sql && post) {
+    if (sql && req.method === (READS.has(sql[2]) ? "GET" : "POST")) {
       const d = this.catalog.find(sql[1]);
       if (!d || !this.catalog.authorized(token, d)) throw new Problem(401, "Invalid database credential");
-      const body = await this.body(req);
+      const body = post ? await this.body(req) : {};
       if (!this.catalog.authorized(token, this.catalog.get(d.name)) || this.catalog.get(d.name).id !== d.id)
         throw new Problem(401, "Credential no longer active");
+      if (sql[2] === "listen" || sql[2] === "live") return this.stream(d, token, sql[2], body, req.signal);
+      if (sql[2] === "status") return this.use(d, async db => ({ ...await db.status(), tenant: d.name }));
+      if (sql[2] === "history") return this.use(d, async db => this.named(await db.history()));
       return this.use(d, async db => {
         const t = performance.now();
         let failed = true;
@@ -401,9 +460,7 @@ export class Management {
       };
       if (d.state !== "ready" || expired(d)) return { database: displayed(d), ...extra, status: null, history: { versions: [], forks: [] } };
       return this.use(d, async client => {
-        const status = await this.refresh(d), history = await client.history();
-        const aliases = new Map(this.catalog.list().map(row => [row.id, row.name]));
-        history.forks = history.forks.map(key => aliases.get(key) ?? key);
+        const status = await this.refresh(d), history = this.named(await client.history());
         return { database: this.catalog.get(d.name, false), status, history, ...extra };
       });
     }
@@ -467,7 +524,9 @@ export class Management {
   fetch = async (req: Request) => {
     const headers = { "cache-control": "no-store" };
     try {
-      return Response.json(await this.route(req), { headers });
+      const result = await this.route(req);
+      return result instanceof Response ? result
+        : new Response(JSON.stringify(result, nonFinite), { headers: { ...headers, "content-type": "application/json" } });
     } catch (e: any) {
       const status = e instanceof SyntaxError ? 400 : e.status || 500;
       return Response.json({ error: { message: message(e), code: e.code, detail: e.detail, hint: e.hint, position: e.position, retryable: e.retryable } }, { status, headers });

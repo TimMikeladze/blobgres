@@ -61,11 +61,47 @@ function completeBlock(parts: string[]) {
     parts.slice(1, -1).every(s => !control.test(s) || /^(?:savepoint|release|rollback(?:\s+(?:work|transaction))?\s+to)\b/i.test(s));
 }
 
+/**
+ * Split at top-level semicolons, like psql: not inside parentheses (CREATE RULE ... DO (a; b)), nor
+ * between BEGIN ATOMIC and its END in a routine body. `keywords` has quoted text removed.
+ */
 function commands(keywords: string) {
-  return keywords.split(";").map(s => s.trim()).filter(Boolean);
+  const out: string[] = [];
+  const token = /[;()]|[a-z_\u0080-\uffff][\w$\u0080-\uffff]*/gi;
+  let from = 0, parens = 0, blocks = 0;
+  /** The statement's first words, to recognize CREATE [OR REPLACE] FUNCTION | PROCEDURE. */
+  let words: string[] = [];
+  const end = (at: number) => {
+    const s = keywords.slice(from, at).trim();
+    if (s) out.push(s);
+    from = at + 1;
+    parens = blocks = 0;
+    words = [];
+  };
+  for (let m; (m = token.exec(keywords));) {
+    const t = m[0].toLowerCase();
+    if (t === "(") parens++;
+    else if (t === ")") parens = Math.max(0, parens - 1);
+    else if (t === ";") {
+      if (!parens && !blocks) end(m.index);
+    } else {
+      if (words.length < 4) words.push(t);
+      if (parens) continue;
+      const kind = words[1] === "or" ? words[3] : words[1];
+      if (words[0] !== "create" || (kind !== "function" && kind !== "procedure")) continue;
+      if (t === "begin" && /^\s+atomic\b/i.test(keywords.slice(token.lastIndex, token.lastIndex + 200))) blocks++;
+      else if (blocks && (t === "begin" || t === "case")) blocks++;
+      else if (blocks && t === "end") blocks--;
+    }
+  }
+  end(keywords.length);
+  return out;
 }
 
-export const statementCount = (sql: string) => commands(sqlKeywords(sql)).length;
+/** The statements in `sql`, with comments and quoted text removed. */
+export const topLevelCommands = (sql: string) => commands(sqlKeywords(sql));
+
+export const statementCount = (sql: string) => topLevelCommands(sql).length;
 
 export function replayable(sql: string) {
   const parts = commands(sqlKeywords(sql));

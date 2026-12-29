@@ -14,7 +14,7 @@ const ok = async <T,>(p: Promise<RpcResult<T>>): Promise<T> => {
 const count = async (h: TenantHost, t: string) => ((await ok(h.api(t).query(t, "select count(*)::int c from t"))).rows as any[])[0].c;
 const open = (h: TenantHost) => [...(h as any).slots.keys()];
 const host = (env: Partial<HostEnv>, store?: MemoryStore) =>
-  new TenantHost({ BLOBGRES_TOKEN: "t", BLOBGRES_TENANT_IDLE_MS: "0", BLOBGRES_REPLICATION_DELAY_MS: "600000", ...env }, store ? { store } : { store: null });
+  new TenantHost({ BLOBGRES_TOKEN: "t", BLOBGRES_AUTO_CREATE: "1", BLOBGRES_TENANT_IDLE_MS: "0", BLOBGRES_REPLICATION_DELAY_MS: "600000", ...env }, store ? { store } : { store: null });
 
 test("idle tenants are closed and reopen from the data dir", async () => {
   const h = host({ BLOBGRES_DATA_DIR: mkdtempSync(join(tmpdir(), "idle-")) });
