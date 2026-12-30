@@ -49,7 +49,8 @@
     "prepack": "env -u BLOBGRES_EXTENSIONS npm run build:wasm",
     "manage": "bun src/manage/main.ts",
     "blobgres": "bun src/manage/cli.ts",
-    "verify": "bash scripts/verify.sh"
+    "verify": "bash scripts/verify.sh",
+    "release": "bash scripts/release.sh"
   },
   "dependencies": {
     "@bokuweb/zstd-wasm": "^0.0.28",
@@ -67,6 +68,8 @@
     "@types/bun": "^1.4.5",
     "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",
+    "bumpp": "^12.3.0",
+    "changelogithub": "^15.0.5",
     "drizzle-orm": "^0.45.4",
     "kysely": "^0.29.9",
     "pg": "^8.23.1",
