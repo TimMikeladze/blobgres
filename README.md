@@ -197,14 +197,13 @@ each flush, the changes are appended to `<prefix>/<tenant>/j/` in S3 before the 
 Setup, IAM and the MicroVM image: `deploy/aws/README.md`.
 
 For a single host without MicroVMs, `bun run deploy:aws` builds the root `Dockerfile` for ARM and runs it on
-one EC2 instance (t4g.small) with Caddy in front for HTTPS, about $18/month, or $6.50–8 on a spot t4g.micro. `bun run deploy:aws:fargate` runs
-it as one Fargate task behind a load balancer instead, about $65–70/month. Both keep the journal in S3
-(`BLOBGRES_JOURNAL=objects`), create what they need on first run and roll out a new image when re-run. Details
-and prices: `deploy/aws/README.md`.
+one EC2 instance (t4g.small) with Caddy in front for HTTPS. `bun run deploy:aws:fargate` runs
+it as one Fargate task behind a load balancer instead. Both keep the journal in S3
+(`BLOBGRES_JOURNAL=objects`), create what they need on first run and roll out a new image when re-run. Details:
+`deploy/aws/README.md`.
 
 On Fly.io, `bun run deploy:fly` runs the same host on one Machine that suspends when idle, with a volume and a
-Tigris bucket for the journal. You pay for the Machine only while it runs ($6.70/month if it never sleeps):
-`deploy/fly/README.md`.
+Tigris bucket for the journal. Details: `deploy/fly/README.md`.
 
 | Var (host) | Default | |
 |---|---|---|
@@ -378,7 +377,7 @@ in 1MB WebSocket frames.
 | Cloudflare (`bun run deploy`) | `pgwire-proxy https://<worker>.workers.dev` | Cloudflare's |
 | Docker Compose | `127.0.0.1:55432` | none (local port) |
 | EC2 (`deploy:aws`) | `<ip or domain>:5432`, opened in the security group | Caddy's certificate (Let's Encrypt, IP or domain), copied for the host when renewed: `sslmode=verify-full&sslrootcert=system` |
-| Fly.io (`deploy:fly`) | `<app>.fly.dev:5432` over IPv6; `BLOBGRES_FLY_IPV4=1` adds a dedicated IPv4 ($2/month). No IPv6: `pgwire-proxy` | Self-signed, made by the script; it saves the certificate to `deploy/fly/pgwire-cert.pem` for `sslrootcert` |
+| Fly.io (`deploy:fly`) | `<app>.fly.dev:5432` over IPv6; `BLOBGRES_FLY_IPV4=1` adds a dedicated IPv4. No IPv6: `pgwire-proxy` | Self-signed, made by the script; it saves the certificate to `deploy/fly/pgwire-cert.pem` for `sslrootcert` |
 | Fargate (`deploy:aws:fargate`) | `pgwire-proxy <url>`: Express Mode's load balancer is HTTP only | The load balancer's |
 | MicroVMs (router) | `pgwire-proxy <router url>`: the router checks the password, starts the database's MicroVM and relays the WebSocket to it | The router endpoint's |
 
@@ -573,7 +572,7 @@ are flushed in single transactions, which keeps on-disk state crash-consistent. 
 persists the WAL; data pages Postgres writes back wait in the cache (coalescing) until a checkpoint, 8MB of
 dirty data, a metadata operation or a replication cut, which is safe because Postgres writes WAL before the
 pages it covers and redoes them after a crash. A commit therefore costs one SQLite row, the unit Cloudflare
-bills writes in (see [COSTS.md](COSTS.md)). Pages can't tear (a page never spans a chunk and chunks are
+bills writes in. Pages can't tear (a page never spans a chunk and chunks are
 written whole), so full-page images are off. There is no index on `ver` (it would double every write);
 an incremental cut reads the chunks written since the last one, tracked in memory, and only the first
 cut after a restart or restore scans the table.
@@ -773,12 +772,6 @@ Run `bun site/build.ts` to refresh the checked-in previews after changing the si
 Cloudflare, curl, Drizzle or fork examples in this README. The pages are written for the
 released project: the quickstart builds the Docker image from the public GitHub repo (no image
 is published), runs it on port 8080 and installs the client with `bun add blobgres`.
-
-## Costs
-
-`bun bench/cost-model.ts` estimates the monthly bill on Cloudflare and AWS for a scenario (built-ins or
-your own JSON). `bun bench/billed-rows.ts` measures the SQLite rows Cloudflare bills per operation against
-a running worker. [COSTS.md](COSTS.md) has where the money goes and the redesign that cuts it.
 
 ## License
 

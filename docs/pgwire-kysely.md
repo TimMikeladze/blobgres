@@ -37,7 +37,7 @@ Pre-auth limits: 10KB startup and password messages, 15s to finish startup, byte
 |---|---|---|
 | Docker Compose | TCP 55432 on 127.0.0.1 | off |
 | EC2 (`deploy:aws`) | TCP 5432 opened in the security group | Caddy's certificate for the domain or IP, copied by a `blobgres-certs` container (Caddy's keys are root-only) |
-| Fly.io (`deploy:fly`) | TCP 5432 service with no proxy handler (`pg_tls` is reported on Fly's forum to fail with libpq 17+; not reproduced). Shared IPv4 can't carry raw TCP: IPv6 by default, `BLOBGRES_FLY_IPV4=1` allocates a dedicated IPv4 ($2/month) | self-signed certificate made by the script, stored as base64 Fly secrets, saved to `deploy/fly/pgwire-cert.pem` for `sslrootcert` |
+| Fly.io (`deploy:fly`) | TCP 5432 service with no proxy handler (`pg_tls` is reported on Fly's forum to fail with libpq 17+; not reproduced). Shared IPv4 can't carry raw TCP: IPv6 by default, `BLOBGRES_FLY_IPV4=1` allocates a dedicated IPv4 | self-signed certificate made by the script, stored as base64 Fly secrets, saved to `deploy/fly/pgwire-cert.pem` for `sslrootcert` |
 | Fargate (`deploy:aws:fargate`) | WebSocket through the Express Mode ALB (ALB only, no raw TCP) | the ALB's |
 | MicroVMs (router) | WebSocket: the router proxies `/v1/tenants/:db/pgwire` to the database's host (MicroVM ingress is HTTPS and WebSockets only) | the router's endpoint |
 

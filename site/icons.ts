@@ -20,7 +20,6 @@ const paths = {
   server: "M3 3h18v7H3ZM3 14h18v7H3ZM7 6v1m0 10v1",
   reset: "M3 5v5h5m-5 0a9 9 0 1 1 1 7",
   vector: "M4 4v16h16M8 16l9-9m0 0h-5m5 0v5",
-  coin: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-6-3.5c-.6-.9-1.7-1.5-3-1.5-1.7 0-3 .9-3 2.2 0 3 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2-1.3 0-2.4-.6-3-1.5M12 5.5v13",
 };
 export type SymbolName = keyof typeof paths;
 

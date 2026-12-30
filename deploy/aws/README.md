@@ -99,17 +99,14 @@ repository, the security group `<name>` (80, 443 and 5432, added on every run if
 and, if the region has none, a default VPC. A re-run pushes the new image and runs `deploy/aws/ec2/up.sh` on the instance over SSM,
 which removes the old container before starting the new one.
 
-Fixed monthly cost, us-east-1, Elastic IP ($3.65) and disk ($0.08/GB-month) included. Spot prices were
-$0.0066–0.0096/h for t4g.small and $0.0029–0.0047/h for t4g.micro in Dec 2026; they move.
+| | Memory | Active tenants at once |
+|---|---|---|
+| t4g.small (default) | 2GB | about 15 |
+| t4g.micro | 1GB | about 5 |
 
-| | Memory | On-demand | Spot (`BLOBGRES_SPOT=1`) | Active tenants at once |
-|---|---|---|---|---|
-| t4g.small, 20GB (default) | 2GB | $17.50 | $10–12 | about 15 |
-| t4g.micro, 20GB | 1GB | $11.40 | $7.50–9 | about 5 |
-| t4g.micro, 8GB (`BLOBGRES_DISK_GB=8`) | 1GB | $10.40 | $6.50–8 | about 5 |
+The disk is 20GB; `BLOBGRES_DISK_GB=8` makes it smaller and `BLOBGRES_SPOT=1` uses a spot instance.
 
-Usage on top: two S3 PUTs per group commit for the journal and S3 storage
-($0.023/GB, data is about 4× compressed). With the journal on, snapshots ship every 5 minutes instead
+S3 usage: two PUTs per group commit for the journal, and storage (data is about 4× compressed). With the journal on, snapshots ship every 5 minutes instead
 of every 2 seconds (`BLOBGRES_REPLICATION_DELAY_MS`, 3–4 PUTs each): the journal already holds every
 commit, so snapshots only bound how much a new instance replays. A tenant with unshipped changes stays
 open until its snapshot ships. Caddy compresses responses (`encode zstd gzip`), which cuts egress for
@@ -154,8 +151,7 @@ bun run deploy:aws:fargate --dry-run                 # build the image, print th
 override with `BLOBGRES_CPU` / `BLOBGRES_MEMORY`) through ECS Express Mode, which provisions the load
 balancer and HTTPS endpoint, and replaces the task if it dies. It creates, if missing: the bucket, the
 SSM parameter `/<name>/token`, the roles `<name>-infra`, `<name>-execution` and `<name>-task`, the ECR
-repository, the `default` cluster and, if the region has none, a default VPC. About $65–70/month fixed
-(task $36, load balancer $16–22, public IPv4 about $11), plus the same S3 costs. The service runs one
+repository, the `default` cluster and, if the region has none, a default VPC. S3 usage is the same as on EC2. The service runs one
 task. Express Mode deploys canary by default, which would run the old and new task side by side and
 have them fence each other's tenants, so the script sets the service to a rolling deployment that
 stops the old task first (`minimumHealthyPercent=0, maximumPercent=100`): each deploy has a short

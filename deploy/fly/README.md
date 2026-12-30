@@ -29,31 +29,14 @@ secrets, and saves the certificate to `deploy/fly/pgwire-cert.pem` (gitignored):
 psql "postgres://app:$BLOBGRES_TOKEN@<app>.fly.dev:5432/acme?sslmode=verify-full&sslrootcert=deploy/fly/pgwire-cert.pem"
 ```
 
-Fly's shared IPv4 only carries HTTP, so raw TCP needs the app's IPv6 address (free) or a dedicated IPv4
-(`BLOBGRES_FLY_IPV4=1`, $2/month). Without either, tunnel over the HTTPS endpoint:
+Fly's shared IPv4 only carries HTTP, so raw TCP needs the app's IPv6 address or a dedicated IPv4
+(`BLOBGRES_FLY_IPV4=1`). Without either, tunnel over the HTTPS endpoint:
 `bun src/node/main.ts pgwire-proxy https://<app>.fly.dev`, then connect to `127.0.0.1:55432`. Fly's
 `pg_tls` handler isn't used: a report on Fly's forum says it fails the handshake with libpq 17+ (I
 haven't reproduced it). Verified on Fly in Dec 2026 with psql 18 over a dedicated IPv4: `verify-full`
 against the saved certificate, a transaction, plaintext and wrong-password logins refused, and the same
 database through `pgwire-proxy` with a 20MB result. A pool holding connections open keeps the
 Machine from suspending.
-
-## Cost
-
-From Fly's pricing page (Dec 2026), `iad`:
-
-| | Monthly |
-|---|---|
-| shared-cpu-1x, 1GB (default), if it ran all month | $6.70 |
-| Same, suspended (rootfs only, $0.15/GB) | about $0.10 |
-| 1GB volume | $0.15 |
-| Shared IPv4, IPv6, `fly.dev` certificate | $0 |
-| Dedicated IPv4 for pgwire (`BLOBGRES_FLY_IPV4=1`) | $2 |
-| Egress to the internet | $0.02/GB |
-
-You pay for the Machine only while it runs, so an app used a few hours a day costs well under $1 plus
-Tigris (storage and requests at Tigris's list price, on the Fly invoice). Fly's Free plan includes $5 of
-usage a month once a card is on the account.
 
 ## Limits
 

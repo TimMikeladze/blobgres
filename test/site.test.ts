@@ -135,6 +135,8 @@ for (const layout of layouts) {
   test(`${layout} uses the local Docker port and has valid navigation targets`, () => {
     expect(html).toContain("docker build -t blobgres");
     expect(html).not.toContain("ghcr.io");
+    // No prices. The workbench is an unpublished preview whose example orders have totals.
+    if (layout !== "workbench") expect(html).not.toMatch(/\$\d+\.\d|\/month|per month/);
     expect(html).toContain("curl -X POST localhost:8080/v1/tenants/acme/create");
     expect(html).toContain("curl -X POST localhost:8080/v1/tenants/acme/query");
     const ids = [...html.matchAll(/ id="([^"]+)"/g)].map(m => m[1]);

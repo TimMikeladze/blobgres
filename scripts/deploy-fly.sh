@@ -4,7 +4,7 @@
 #   bun run deploy:fly
 #   BLOBGRES_FLY_REGION=fra BLOBGRES_FLY_MEMORY=2048 bun run deploy:fly
 #   BLOBGRES_TOKEN=... bun run deploy:fly     # set or rotate the token
-#   BLOBGRES_FLY_IPV4=1 bun run deploy:fly    # dedicated IPv4 for pgwire on 5432 ($2/month); IPv6 is free
+#   BLOBGRES_FLY_IPV4=1 bun run deploy:fly    # dedicated IPv4 for pgwire on 5432; IPv6 needs nothing
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

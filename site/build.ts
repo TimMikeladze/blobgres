@@ -228,7 +228,7 @@ const spec = [
   ["storage", "Storage", "S3 / R2 / Tigris"],
   ["vector", "Vectors", "pgvector 0.8.7"],
   ["code", "Connect", "HTTP / Drizzle / Kysely / pgwire"],
-  ["coin", "Smallest host", "Fly.io, $6.70/month"],
+  ["server", "Runs on", "Cloudflare / AWS / Fly.io"],
 ] as const;
 
 function topology() {
