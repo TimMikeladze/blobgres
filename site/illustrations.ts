@@ -4,28 +4,28 @@
 const ask = ["Your app asks for acme", "It sends a query over HTTP and names the database it wants."] as const;
 const deployments = [
   {
-    id: "cloudflare", name: "Cloudflare", gateway: "blobgres Worker", store: "R2 or S3", stored: "Backups", host: "",
+    id: "cloudflare", name: "Cloudflare", gateway: "blobgres Worker", unit: "Durable Object", store: "R2 or S3", stored: "Backups", host: "",
     steps: [ask,
       ["blobgres finds it", "A Worker checks your token and passes the query to acme."],
-      ["acme saves, then replies", "Each database is its own Postgres in a Durable Object, which stores the change."],
+      ["acme saves, then replies", "Each database is a Durable Object running its own Postgres. It stores the change itself."],
       ["The bucket gets a copy", "Seconds later, in the background, the change is backed up to R2 or S3."]],
   },
   {
-    id: "aws", name: "AWS host", gateway: "blobgres server", store: "S3", stored: "Changes + snapshots", host: "One EC2 instance or Fargate task",
+    id: "aws", name: "AWS host", gateway: "blobgres server", unit: "", store: "S3", stored: "Changes + snapshots", host: "One EC2 instance or Fargate task",
     steps: [ask,
       ["blobgres opens it", "The server checks your token and starts acme if it is asleep."],
       ["acme saves, then replies", "Each database is its own Postgres on that server. The change goes to S3 first."],
       ["The bucket gets a snapshot", "Snapshots go to S3 in the background, so a restart is quick."]],
   },
   {
-    id: "microvm", name: "AWS MicroVMs", gateway: "blobgres router", store: "S3 Express", stored: "Changes", host: "",
+    id: "microvm", name: "AWS MicroVMs", gateway: "blobgres router", unit: "MicroVM", store: "S3 Express", stored: "Changes", host: "",
     steps: [ask,
       ["blobgres finds its VM", "The router looks up where acme runs in S3, and starts its VM if needed."],
-      ["acme saves, then replies", "Each database is its own Postgres in its own VM. The change goes to S3 Express first."],
+      ["acme saves, then replies", "Each database is a MicroVM running its own Postgres. The change goes to S3 Express first."],
       ["The bucket gets a snapshot", "Snapshots go to S3 in the background."]],
   },
   {
-    id: "fly", name: "Fly.io", gateway: "blobgres server", store: "Tigris", stored: "Changes + snapshots", host: "One Fly Machine + volume",
+    id: "fly", name: "Fly.io", gateway: "blobgres server", unit: "", store: "Tigris", stored: "Changes + snapshots", host: "One Fly Machine + volume",
     steps: [ask,
       ["blobgres opens it", "The server checks your token and starts acme if it is asleep."],
       ["acme saves, then replies", "Each database is its own Postgres on that Machine. The change goes to Tigris first."],
@@ -51,7 +51,7 @@ type Layout = keyof typeof layouts;
 
 const round = (n: number) => +n.toFixed(1);
 
-function scene(size: Layout, { id, gateway, store: bucket, stored, host }: Deployment) {
+function scene(size: Layout, { id, gateway, unit, store: bucket, stored, host }: Deployment) {
   const o = layouts[size];
   const b = o.tilt;
   const at = (x: number, y: number, z = 0) => `${round(o.origin[0] + x + y)} ${round(o.origin[1] + (y - x) * b - z)}`;
@@ -125,6 +125,9 @@ function scene(size: Layout, { id, gateway, store: bucket, stored, host }: Deplo
   // On Cloudflare the change is saved inside the database's own object, so step 3 sits on it.
   const badgeBeside = (n: number) => badge(n, o.db - o.badge * 1.4, -o.badge * 1.4 - 58 / 2);
 
+  // The compact scene has no room under each database, so it says this once, above them.
+  const kind = size === "wide" ? unit : "";
+
   const bus = o.router + (o.db - o.router) * .52;
   const [near, far] = o.idle;
   const express = id === "microvm";
@@ -150,11 +153,12 @@ function scene(size: Layout, { id, gateway, store: bucket, stored, host }: Deplo
     ${badge(1, o.router / 2, 0)}${badge(2, (bus + o.db - 44) / 2, 0)}
     ${logged ? badge(3, (o.db + o.store) / 2 - 4, -9) : ""}${badge(4, ...(express ? [turn, o.snapshots * .62] : logged ? [(o.db + o.store) / 2 + 22, 11] : [(o.db + o.store) / 2, 0]) as [number, number])}
     ${label(0, 0, "Your app")}
-    ${label(o.router, 0, size === "wide" ? gateway : "blobgres")}
-    ${label(o.db, 0, "acme", "", "customer lit", -3)}
+    ${label(o.router, 0, size === "wide" ? gateway : gateway.replace("blobgres ", "").replace(/^./, c => c.toUpperCase()))}
+    ${label(o.db, 0, "acme", kind, "customer lit", -3)}
     ${logged ? "" : badgeBeside(3)}
-    ${label(o.db, near, "orbit", "", "customer", -7)}
-    ${label(o.db, far, "northwind", "", "customer", -7)}
+    ${label(o.db, near, "orbit", kind, "customer", -7)}
+    ${label(o.db, far, "northwind", kind, "customer", -7)}
+    ${unit && size === "compact" ? `<text class="unit" x="${o.origin[0] + o.db + 44}" y="${round(o.origin[1] - o.db * b - 86)}">One ${unit} per database</text>` : ""}
     ${label(o.store, 0, bucket, stored, "", 11)}
     ${express ? label(o.store, o.snapshots, "S3", "Snapshots", "", 11) + label(o.router, o.registry, "S3", "Where acme runs") : ""}
   </svg>`;

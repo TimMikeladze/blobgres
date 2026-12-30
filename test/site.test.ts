@@ -12,9 +12,9 @@ test("the hero shows and explains where each deployment sends a request and stor
   expect(diagrams).toHaveLength(4);
   expect(html).toContain('aria-controls="view-cloudflare" checked');
   for (const [id, saved, ...labels] of [
-    ["cloudflare", "Durable Object", "blobgres Worker", "R2 or S3", "Backups"],
+    ["cloudflare", "Durable Object", "blobgres Worker", "Durable Object", "R2 or S3", "Backups"],
     ["aws", "goes to S3 first", "One EC2 instance or Fargate task", "blobgres server", "S3", "Changes + snapshots"],
-    ["microvm", "goes to S3 Express first", "blobgres router", "Where acme runs", "S3 Express", "Changes", "S3", "Snapshots"],
+    ["microvm", "goes to S3 Express first", "blobgres router", "MicroVM", "Where acme runs", "S3 Express", "Changes", "S3", "Snapshots"],
     ["fly", "goes to Tigris first", "One Fly Machine + volume", "blobgres server", "Tigris", "Changes + snapshots"],
   ]) {
     const diagram = diagrams.find(s => s.startsWith(id + '"'))!.split("</ol>")[0];
@@ -26,6 +26,11 @@ test("the hero shows and explains where each deployment sends a request and stor
       expect(svg.includes('class="slab"')).toBe(id === "aws" || id === "fly");
       expect([...svg.matchAll(/class="badge[^>]*>.*?<text[^>]*>(\d)</g)].map(m => m[1]).sort()).toEqual(["1", "2", "3", "4"]);
       for (const label of ["Your app", "acme", "orbit", "northwind"]) expect(svg).toContain(`>${label}</text>`);
+    }
+    for (const [name, unit] of [["cloudflare", "Durable Object"], ["microvm", "MicroVM"]]) {
+      if (id !== name) continue;
+      expect(wide.split(`>${unit}</text>`)).toHaveLength(4);
+      expect(compact).toContain(`>One ${unit} per database</text>`);
     }
     for (const label of labels) expect(wide).toContain(`>${label}</text>`);
     // The steps carry the meaning in text: the drawings are hidden from screen readers.
