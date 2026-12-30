@@ -7,6 +7,8 @@ import net from "node:net";
  * declined locally because the WebSocket is already encrypted by https:// URLs.
  */
 export async function proxyPgWire(o: { url: string; port: number; hostname?: string }) {
+  // Node's own WebSocket can't ping.
+  const Socket = process.versions.bun ? WebSocket : ((await import("ws")).WebSocket as unknown as typeof WebSocket);
   const base = o.url.replace(/\/+$/, "").replace(/^http/, "ws");
   /** Which database a connection's cancel key belongs to: a cancel request names no database. */
   const keys = new Map<string, string>();
@@ -28,7 +30,7 @@ export async function proxyPgWire(o: { url: string; port: number; hostname?: str
       }
     };
     const onData = (d: Buffer) => {
-      if (ws) return ws.readyState === WebSocket.OPEN ? ws.send(d) : void queue.push(d);
+      if (ws) return ws.readyState === Socket.OPEN ? ws.send(d) : void queue.push(d);
       buf = Buffer.concat([buf, d]);
       while (buf.length >= 8) {
         const len = buf.readUInt32BE(0);
@@ -45,7 +47,7 @@ export async function proxyPgWire(o: { url: string; port: number; hostname?: str
           const target = keys.get(packet.subarray(8, 16).toString("hex"));
           sock.end();
           if (!target) return;
-          const c = new WebSocket(`${base}/v1/tenants/${encodeURIComponent(target)}/pgwire`);
+          const c = new Socket(`${base}/v1/tenants/${encodeURIComponent(target)}/pgwire`);
           c.onopen = () => c.send(new Uint8Array(packet));
           return;
         }
@@ -54,7 +56,7 @@ export async function proxyPgWire(o: { url: string; port: number; hostname?: str
         const params: Record<string, string> = {};
         for (let i = 0; i + 1 < parts.length && parts[i]; i += 2) params[parts[i]] = parts[i + 1];
         const db = params.database || params.user || "";
-        ws = new WebSocket(`${base}/v1/tenants/${encodeURIComponent(db)}/pgwire`);
+        ws = new Socket(`${base}/v1/tenants/${encodeURIComponent(db)}/pgwire`);
         ws.binaryType = "arraybuffer";
         queue = [new Uint8Array(packet), ...(buf.length ? [new Uint8Array(buf)] : [])];
         // A Cloudflare Worker can't ping; pinging from here keeps idle connections open behind

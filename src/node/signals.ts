@@ -3,6 +3,8 @@
  * kernel ignores both signals unless there is a handler. A second signal exits at once.
  */
 export function onStop(stop: () => Promise<unknown>) {
+  // Whoever read the log has gone. Node would end the process at the next line, without `stop`.
+  for (const out of [process.stdout, process.stderr]) out.on("error", () => {});
   let stopping = false;
   const handler = (signal: string) => {
     if (stopping) process.exit(1);

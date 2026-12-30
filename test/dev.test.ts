@@ -11,8 +11,8 @@ const running: Bun.Subprocess[] = [];
 afterAll(() => running.forEach((p) => p.kill(9)));
 
 function dev(...args: string[]) {
-  const proc = Bun.spawn(["node", BIN, "dev", ...args], {
-    cwd, env: { PATH: process.env.PATH!, HOME: process.env.HOME! }, stdout: "pipe", stderr: "pipe",
+  const proc = Bun.spawn([Bun.which("node")!, BIN, "dev", ...args], {
+    cwd, env: { PATH: "/usr/bin:/bin", HOME: process.env.HOME! }, stdout: "pipe", stderr: "pipe",
   });
   running.push(proc);
   return proc;
@@ -27,7 +27,7 @@ async function started(proc: ReturnType<typeof dev>) {
   return { url: /http:\/\/localhost:\d+/.exec(out)![0], wire: Number(/127\.0\.0\.1:(\d+)/.exec(out)![1]), out };
 }
 
-test("npx blobgres dev: Node starts it, HTTP and Postgres answer, data survives a restart", async () => {
+test("npx blobgres dev: runs on Node alone, HTTP and Postgres answer, data survives a restart", async () => {
   const first = dev("--port", "0", "--pgwire-port", "0");
   const { url, wire, out } = await started(first);
   expect(out).toContain("dev-token");
@@ -56,10 +56,3 @@ test("npx blobgres dev: Node starts it, HTTP and Postgres answer, data survives 
   expect((await reopened.create()).created).toBe(false);
   expect((await reopened.query("select n from t")).rows).toEqual([{ n: 1 }]);
 }, 40000);
-
-test("without Bun the launcher says how to add it", async () => {
-  const node = Bun.which("node")!;
-  const proc = Bun.spawn([node, BIN, "dev"], { cwd, env: { PATH: "/nonexistent" }, stdout: "pipe", stderr: "pipe" });
-  expect(await proc.exited).toBe(1);
-  expect(await new Response(proc.stderr).text()).toContain("npm install bun");
-});

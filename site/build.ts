@@ -42,7 +42,7 @@ export const layouts = [...pages, "workbench"] as const;
 type Layout = typeof layouts[number];
 
 const description = "Serverless Postgres on object storage. Postgres 19 compiled to WASM, with its data in S3, R2 or Tigris.";
-const start = snippet("npx blobgres dev");
+const start = "npm install blobgres\nnpx blobgres dev";
 const alternatePort = "npx blobgres dev --port 8793";
 const withBucket = `S3_ENDPOINT=https://<account>.r2.cloudflarestorage.com \\
 S3_BUCKET=blobgres S3_REGION=auto \\
@@ -141,7 +141,7 @@ if (versions.length) {
 ] as const;
 
 const recipes = [
-  { id: "local", label: "Run locally", symbol: "terminal", note: "Install blobgres from npm and start a local server. It serves HTTP on port 8080 and Postgres on 55432, and keeps databases in the .blobgres folder. The server runs on Bun, which npm installs too. Skip bun if you already have it.", code: start, file: "Shell" },
+  { id: "local", label: "Run locally", symbol: "terminal", note: "Install blobgres from npm and start a local server. It serves HTTP on port 8080 and Postgres on 55432, and keeps databases in the .blobgres folder.", code: start, file: "Shell" },
   { id: "request", label: "Send a query", symbol: "code", note: "Create the acme database and query it. The response includes {\"one\":1}.", code: request, file: "curl" },
   { id: "install", label: "Add the client", symbol: "file", note: "The same package has the TypeScript client. Install it in your app and point it at the server. The client runs on Vercel, Workers, Node, Bun and in browsers.", code: `// ${install}\n\n${connect}`, file: "app.ts" },
   { id: "history", label: "Choose a saved version", symbol: "branch", note: "Fork the current database, or a version from its history. This example needs at least four saved versions.", code: fork, file: "preview.ts" },
@@ -179,7 +179,7 @@ await db.transaction([
   },
   {
     id: "pgwire", symbol: "terminal", label: "pgwire",
-    body: "The Bun host speaks the Postgres wire protocol: on a TLS port on EC2 and Fly.io, on a local port in Docker, and over a WebSocket on Cloudflare, Fargate and MicroVMs, through pgwire-proxy. psql and pg connect with interactive transactions.",
+    body: "The server speaks the Postgres wire protocol: on a TLS port on EC2 and Fly.io, on a local port in Docker, and over a WebSocket on Cloudflare, Fargate and MicroVMs, through pgwire-proxy. psql and pg connect with interactive transactions.",
     file: "pgwire.ts",
     code: `// ${psql}
 
@@ -323,7 +323,6 @@ function localStart() {
       <h2 id="start-title">Run your first query</h2>
       <p>Install blobgres from npm and start a local server. Your databases stay in a <code>.blobgres</code> folder until you add a bucket.</p>
       <p>Then create the <code>acme</code> database and send it a query, from your code or a terminal.</p>
-      <p class="note">The server runs on Bun, which npm installs too. Skip <code>bun</code> if you already have it.</p>
       <a class="setup" href="./guide.html#local">Setup guide${glyph("arrow")}</a>
     </div>
     <div class="shell">

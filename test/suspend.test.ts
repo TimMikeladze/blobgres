@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { DOStorageFS } from "../src/fs/do-storage-fs";
-import { bunSqliteStorage } from "../src/node/sqlite-storage";
+import { sqliteStorage } from "../src/node/sqlite-storage";
 import { Interrupts, localFlags, requestCancel } from "../src/wasm/interrupts";
 import { Suspension } from "../src/wasm/suspend";
 
@@ -19,7 +19,7 @@ test("suspended queries: timeouts, sleeping and cancel requests with a clock tha
   const flags = localFlags();
   const suspension = new Suspension(await load("trampolines.wasm"));
   const interrupts = new Interrupts(flags, suspension);
-  const fs = new DOStorageFS(bunSqliteStorage(":memory:") as any);
+  const fs = new DOStorageFS(sqliteStorage(":memory:") as any);
   interrupts.attach(fs, await load("pglite.wasm"));
   const pg = await PGlite.create({ fs });
   suspension.attach(pg);

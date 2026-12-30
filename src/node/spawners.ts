@@ -1,3 +1,4 @@
+import { spawn, type ChildProcess } from "node:child_process";
 import type { HostRef, Spawner } from "./router";
 
 /**
@@ -5,7 +6,7 @@ import type { HostRef, Spawner } from "./router";
  * single-machine deployments; on AWS, MicrovmSpawner does the same with one MicroVM per tenant.
  */
 export class LocalProcessSpawner implements Spawner {
-  private procs = new Map<string, ReturnType<typeof Bun.spawn>>();
+  private procs = new Map<string, ChildProcess>();
   constructor(
     private readonly o: { entry: string; env: Record<string, string | undefined>; maxAgeMs?: number },
   ) {}
@@ -15,31 +16,27 @@ export class LocalProcessSpawner implements Spawner {
   }
 
   async spawn(tenant: string): Promise<HostRef> {
-    const proc = Bun.spawn([process.execPath, this.o.entry, "host"], {
-      env: { ...process.env, ...this.o.env, PORT: "0", BLOBGRES_HOST_TENANT: tenant } as Record<string, string>,
-      stdout: "pipe",
-      stderr: "inherit",
+    const proc = spawn(process.execPath, [this.o.entry, "host"], {
+      env: { ...process.env, ...this.o.env, PORT: "0", BLOBGRES_HOST_TENANT: tenant },
+      stdio: ["ignore", "pipe", "inherit"],
     });
-    const reader = proc.stdout.getReader();
-    let buf = "";
-    const deadline = Date.now() + 60_000;
-    while (Date.now() < deadline) {
-      const { value, done } = await reader.read();
-      if (done) throw new Error(`host for ${tenant} exited before listening`);
-      buf += new TextDecoder().decode(value);
-      const m = /LISTENING (\d+)/.exec(buf);
-      if (m) {
-        // Keep draining stdout so the child never blocks on a full pipe.
-        void (async () => {
-          while (!(await reader.read()).done);
-        })().catch(() => {});
-        const id = `pid-${proc.pid}`;
-        this.procs.set(id, proc);
-        return { id, endpoint: `http://127.0.0.1:${m[1]}`, startedAt: Date.now() };
-      }
-    }
-    proc.kill();
-    throw new Error(`host for ${tenant} did not start`);
+    const port = await new Promise<string>((resolve, reject) => {
+      const late = setTimeout(() => (proc.kill(), reject(new Error(`host for ${tenant} did not start`))), 60_000);
+      let buf: string | null = "";
+      // Read on after the line too, so the child never blocks on a full pipe.
+      proc.stdout.on("data", (d) => {
+        const m = buf !== null && /LISTENING (\d+)/.exec((buf += d));
+        if (!m) return;
+        buf = null;
+        clearTimeout(late);
+        resolve(m[1]);
+      });
+      proc.once("error", reject);
+      proc.once("exit", () => (clearTimeout(late), reject(new Error(`host for ${tenant} exited before listening`))));
+    });
+    const id = `pid-${proc.pid}`;
+    this.procs.set(id, proc);
+    return { id, endpoint: `http://127.0.0.1:${port}`, startedAt: Date.now() };
   }
 
   async stop(ref: HostRef) {
@@ -56,8 +53,14 @@ export class LocalProcessSpawner implements Spawner {
   async stopAll() {
     const procs = [...this.procs.values()];
     this.procs.clear();
-    for (const p of procs) p.kill();
-    await Promise.all(procs.map((p) => p.exited));
+    await Promise.all(
+      procs.map((p) => {
+        if (p.exitCode !== null || p.signalCode !== null) return;
+        const exited = new Promise((resolve) => p.once("exit", resolve));
+        p.kill();
+        return exited;
+      }),
+    );
   }
 }
 

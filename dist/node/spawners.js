@@ -1,0 +1,128 @@
+import { spawn } from "node:child_process";
+/**
+ * Starts each tenant's host as a local process (`bun src/node/main.ts host`). For tests and
+ * single-machine deployments; on AWS, MicrovmSpawner does the same with one MicroVM per tenant.
+ */
+export class LocalProcessSpawner {
+    o;
+    procs = new Map();
+    constructor(o) {
+        this.o = o;
+    }
+    get maxAgeMs() {
+        return this.o.maxAgeMs;
+    }
+    async spawn(tenant) {
+        const proc = spawn(process.execPath, [this.o.entry, "host"], {
+            env: { ...process.env, ...this.o.env, PORT: "0", BLOBGRES_HOST_TENANT: tenant },
+            stdio: ["ignore", "pipe", "inherit"],
+        });
+        const port = await new Promise((resolve, reject) => {
+            const late = setTimeout(() => (proc.kill(), reject(new Error(`host for ${tenant} did not start`))), 60_000);
+            let buf = "";
+            // Read on after the line too, so the child never blocks on a full pipe.
+            proc.stdout.on("data", (d) => {
+                const m = buf !== null && /LISTENING (\d+)/.exec((buf += d));
+                if (!m)
+                    return;
+                buf = null;
+                clearTimeout(late);
+                resolve(m[1]);
+            });
+            proc.once("error", reject);
+            proc.once("exit", () => (clearTimeout(late), reject(new Error(`host for ${tenant} exited before listening`))));
+        });
+        const id = `pid-${proc.pid}`;
+        this.procs.set(id, proc);
+        return { id, endpoint: `http://127.0.0.1:${port}`, startedAt: Date.now() };
+    }
+    async stop(ref) {
+        this.procs.get(ref.id)?.kill();
+        this.procs.delete(ref.id);
+    }
+    /** For tests: kill -9 a host, as if its machine died. */
+    crash(ref) {
+        this.procs.get(ref.id)?.kill(9);
+    }
+    /** Stop every host; resolves once they have shut down. */
+    async stopAll() {
+        const procs = [...this.procs.values()];
+        this.procs.clear();
+        await Promise.all(procs.map((p) => {
+            if (p.exitCode !== null || p.signalCode !== null)
+                return;
+            const exited = new Promise((resolve) => p.once("exit", resolve));
+            p.kill();
+            return exited;
+        }));
+    }
+}
+/**
+ * One Lambda MicroVM per tenant. The image runs `main.ts host` on port 8080; the tenant id goes in
+ * the run-hook payload, and the host recovers that tenant in its /run hook before taking traffic.
+ * Idle VMs suspend (no compute charges) and resume on the next request. VMs live at most 8 hours,
+ * so the router replaces them before that.
+ */
+export class MicrovmSpawner {
+    o;
+    tokens = new Map();
+    clientP = null;
+    constructor(o) {
+        this.o = o;
+    }
+    /** Replace hosts well before the 8-hour limit. */
+    maxAgeMs = 7 * 3600 * 1000;
+    client() {
+        this.clientP ??= import("@aws-sdk/client-lambda-microvms").then((m) => ({ m, c: new m.LambdaMicrovmsClient({ region: this.o.region }) }));
+        return this.clientP;
+    }
+    async spawn(tenant) {
+        const { m, c } = await this.client();
+        const r = await c.send(new m.RunMicrovmCommand({
+            imageIdentifier: this.o.imageIdentifier,
+            imageVersion: this.o.imageVersion,
+            executionRoleArn: this.o.executionRoleArn,
+            idlePolicy: {
+                autoResumeEnabled: true,
+                maxIdleDurationSeconds: this.o.idleSeconds ?? 300,
+                suspendedDurationSeconds: this.o.suspendedSeconds ?? 7200,
+            },
+            maximumDurationInSeconds: 28_800,
+            runHookPayload: JSON.stringify({ tenant }),
+            ingressNetworkConnectors: this.o.ingressNetworkConnectors,
+            egressNetworkConnectors: this.o.egressNetworkConnectors,
+        }));
+        const id = r.microvmId;
+        let endpoint = r.endpoint;
+        // Wait for RUNNING: the VM takes traffic once its /run hook (tenant recovery) returned.
+        for (let i = 0;; i++) {
+            if (i >= 600) {
+                await c.send(new m.TerminateMicrovmCommand({ microvmIdentifier: id })).catch(() => { });
+                throw new Error(`MicroVM ${id} for ${tenant} did not start within 5 minutes`);
+            }
+            const g = await c.send(new m.GetMicrovmCommand({ microvmIdentifier: id }));
+            endpoint = g.endpoint ?? endpoint;
+            if (g.state === "RUNNING")
+                break;
+            if (g.state === "TERMINATED" || g.state === "TERMINATING")
+                throw new Error(`MicroVM ${id} for ${tenant} failed: ${g.stateReason ?? g.state}`);
+            await new Promise((res) => setTimeout(res, 500));
+        }
+        return { id, endpoint: /^https?:\/\//.test(endpoint) ? endpoint : `https://${endpoint}`, startedAt: Date.now() };
+    }
+    async headers(ref) {
+        const cached = this.tokens.get(ref.id);
+        if (cached && cached.until > Date.now() + 60_000)
+            return { "X-aws-proxy-auth": cached.value };
+        const { m, c } = await this.client();
+        const r = await c.send(new m.CreateMicrovmAuthTokenCommand({ microvmIdentifier: ref.id, expirationInMinutes: 60, allowedPorts: [{ port: 8080 }] }));
+        const value = r.authToken["X-aws-proxy-auth"];
+        this.tokens.set(ref.id, { value, until: Date.now() + 60 * 60_000 });
+        return { "X-aws-proxy-auth": value };
+    }
+    async stop(ref) {
+        const { m, c } = await this.client();
+        this.tokens.delete(ref.id);
+        await c.send(new m.TerminateMicrovmCommand({ microvmIdentifier: ref.id })).catch(() => { });
+    }
+}

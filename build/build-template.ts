@@ -7,12 +7,12 @@ import path from "node:path";
 import { DOStorageFS } from "../src/fs/do-storage-fs";
 import { createZstdCodec } from "../src/fs/codec";
 import { buildTemplate } from "../src/fs/template";
-import { bunSqliteStorage } from "../src/node/sqlite-storage";
+import { sqliteStorage } from "../src/node/sqlite-storage";
 import { DEFAULT_POSTGRESQL_CONF } from "../src/config";
 
 const out = path.resolve(import.meta.dir, "../src/wasm/generated");
 // Level 19: built once, read on every new database. Decoding speed doesn't depend on the level.
-const fs = new DOStorageFS(bunSqliteStorage(), { codec: await createZstdCodec(19) });
+const fs = new DOStorageFS(sqliteStorage(), { codec: await createZstdCodec(19) });
 const pg = await PGlite.create({ fs, postgresqlconf: DEFAULT_POSTGRESQL_CONF });
 await pg.query("CHECKPOINT");
 await pg.close();

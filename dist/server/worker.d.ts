@@ -14,7 +14,7 @@ export declare function tenantStub(env: PgliteEnv, tenant: string): TenantApi & 
     fetch(req: Request): Promise<Response>;
 };
 export declare function handleRequest(req: Request, env: PgliteEnv): Promise<Response>;
-/** The HTTP API over any tenant implementation (shared by the Worker and the Bun host). */
+/** The HTTP API over any tenant implementation (shared by the Worker and the Node and Bun host). */
 export declare function routeRequest(req: Request, env: CorsEnv & {
     BLOBGRES_TOKEN?: string;
 }, api: (tenant: string) => TenantApi): Promise<Response>;

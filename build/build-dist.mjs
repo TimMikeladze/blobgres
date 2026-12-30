@@ -1,5 +1,5 @@
 /**
- * Compiles the package's entry points to dist/ (or the folder given as an argument) as plain ES
+ * Compiles the package's entry points, local server and CLI to dist/ (or the folder given as an argument) as plain ES
  * modules that Node, browsers and bundlers can import. The sources leave extensions out of relative
  * imports, which only bundlers accept, so they are added here, in the declarations too.
  */
@@ -12,7 +12,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(process.argv[2] ?? join(root, "dist"));
 // dist/site is the landing page's.
 if (existsSync(out)) for (const f of readdirSync(out)) if (f !== "site") rmSync(join(out, f), { recursive: true });
-execFileSync(process.execPath, [join(root, "node_modules/typescript/bin/tsc"), "-p", join(root, "tsconfig.dist.json"), "--outDir", out], { stdio: "inherit" });
+// The server and CLI, then the library, checked without the Node and Bun types its users may not have.
+for (const config of ["tsconfig.node.json", "tsconfig.dist.json"])
+  execFileSync(process.execPath, [join(root, "node_modules/typescript/bin/tsc"), "-p", join(root, config), "--outDir", out], { stdio: "inherit" });
 
 for (const f of readdirSync(out, { recursive: true })) {
   if (f.startsWith("site") || !/\.(js|d\.ts)$/.test(f)) continue;

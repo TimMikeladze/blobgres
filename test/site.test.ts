@@ -57,12 +57,12 @@ test("Get started leads straight to an npm install and a first query", () => {
   expect(html).not.toContain("private repository");
   const start = html.slice(html.indexOf('<section id="examples"'), html.indexOf('id="how-it-works"'));
   expect(start).not.toContain("<details");
-  expect(start).not.toMatch(/docker/i);
+  expect(start).not.toMatch(/docker|\bbun\b/i);
   expect(start).toContain('aria-controls="try-node" checked');
   for (const other of ["curl", "psql"]) expect(start).toContain(`<div id="try-${other}" hidden>`);
   const commands = [...start.matchAll(/<pre[^>]*><code>([\s\S]+?)<\/code><\/pre>/g)].map(m => m[1].replace(/<[^>]+>/g, "").replaceAll("&gt;", ">").replaceAll("&lt;", "<"));
   expect(commands).toHaveLength(4);
-  expect(commands[0]).toBe("npm install blobgres bun\nnpx blobgres dev");
+  expect(commands[0]).toBe("npm install blobgres\nnpx blobgres dev");
   expect(commands[1]).toContain('import { createClient } from "blobgres/client";');
   expect(commands[1]).toContain('url: "http://localhost:8080"');
   expect(commands[1]).toContain('await db.query("select 1 as one")');

@@ -4,8 +4,7 @@ import type { RpcResult } from "../types";
 import { storesFromEnv } from "./host";
 import { LocalTenant, type UnitWire } from "./tenant";
 import type { FromThread, ThreadState, ToThread } from "./thread";
-
-declare const self: { postMessage(m: FromThread): void; onmessage: ((e: MessageEvent<ToThread>) => void) | null };
+import { threadPort } from "./threads";
 
 let unit: LocalTenant;
 let last = "";
@@ -14,7 +13,6 @@ const wires = new Map<number, { session: WireSession; wire: UnitWire }>();
 const streams = new Map<number, ReadableStreamDefaultReader<Uint8Array>>();
 const asked = new Map<number, (v: boolean) => void>();
 
-const post = (m: FromThread) => self.postMessage(m);
 
 /** Tell the host when anything it looks at changed. Posted before replies, so it is never behind. */
 function report() {
@@ -24,7 +22,7 @@ function report() {
   if (text === last) return;
   // Booting leaves a lot of garbage (the unpacked data directory, initdb), and a thread's heap
   // is not under enough pressure to be collected soon.
-  if (state.booted && !last.includes('"booted":true')) setTimeout(() => Bun.gc(true), 100);
+  if (state.booted && !last.includes('"booted":true')) setTimeout(() => process.versions.bun && Bun.gc(true), 100);
   last = text;
   post({ t: "state", state });
 }
@@ -47,7 +45,7 @@ async function answer(id: number, fn: () => Promise<unknown>, session?: WireSess
   }
 }
 
-self.onmessage = ({ data: m }) => {
+function receive(m: ToThread) {
   switch (m.t) {
     case "init": {
       const { flags, ...o } = m.init;
@@ -107,4 +105,6 @@ self.onmessage = ({ data: m }) => {
       asked.get(m.id)?.(m.value);
       asked.delete(m.id);
   }
-};
+}
+
+const post = await threadPort<ToThread, FromThread>(receive);

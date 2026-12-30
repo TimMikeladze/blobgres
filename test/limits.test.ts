@@ -7,7 +7,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { DEFAULT_POSTGRESQL_CONF } from "../src/config";
 import { DOStorageFS } from "../src/fs/do-storage-fs";
 import { interruptibleWasm } from "../src/node/interrupts";
-import { bunSqliteStorage } from "../src/node/sqlite-storage";
+import { sqliteStorage } from "../src/node/sqlite-storage";
 import { cancelBuffer, Interrupts } from "../src/wasm/interrupts";
 import { createClient } from "../src/client/index";
 import { TenantHost, type HostEnv } from "../src/node/host";
@@ -131,7 +131,7 @@ test("a database's thread dying is an unknown outcome for its requests, and noth
   await client.tenant("b").query("select 1");
   const running = timed(db.query("select pg_sleep(20)"));
   await Bun.sleep(100);
-  (host["slots"].get("a")!.unit as any).worker.terminate();
+  (host["slots"].get("a")!.unit as any).thread.terminate();
   expect((await running).e).toMatchObject({ code: "OUTCOME_UNKNOWN" });
   expect((await db.query("select n from t")).rows).toEqual([{ n: 1 }]);
   expect((await client.tenant("b").query("select 1 a")).rows).toEqual([{ a: 1 }]);
@@ -193,7 +193,7 @@ test("transaction and idle timeouts end the connection, not the database", async
 });
 
 test("after a crash, a query may run past the 10 seconds at which recovery would report progress", async () => {
-  const storage = bunSqliteStorage(":memory:") as any;
+  const storage = sqliteStorage(":memory:") as any;
   const boot = async () => {
     const interrupts = new Interrupts(new Int32Array(cancelBuffer()));
     const fs = new DOStorageFS(storage);

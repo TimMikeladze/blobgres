@@ -5,7 +5,7 @@ import type { RpcResult } from "../types";
 import { DEFAULT_POSTGRESQL_CONF } from "../config";
 import { Interrupts, cancelBuffer, clearCancel, interruptAll, requestCancel } from "../wasm/interrupts";
 import { interruptibleWasm } from "./interrupts";
-import { bunSqliteStorage } from "./sqlite-storage";
+import { sqliteStorage } from "./sqlite-storage";
 import { pickExtensions } from "./extensions";
 import type { HostEnv } from "./host";
 
@@ -63,10 +63,10 @@ export interface LocalTenantOptions {
   onState?: () => void;
 }
 
-/** A TenantEngine on bun:sqlite, with the timers and the gate it needs from its host. */
+/** A TenantEngine on a local SQLite file, with the timers and the gate it needs from its host. */
 export class LocalTenant implements OpenTenant {
   readonly engine: TenantEngine;
-  private readonly storage: ReturnType<typeof bunSqliteStorage>;
+  private readonly storage: ReturnType<typeof sqliteStorage>;
   /** Set while an exclusive section runs: new calls wait for it (blockConcurrencyWhile). */
   private gate: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -81,7 +81,7 @@ export class LocalTenant implements OpenTenant {
     this.budget = o.memoryBudgetMB;
     this.flags = o.flags ?? new Int32Array(cancelBuffer());
     const interrupts = new Interrupts(this.flags);
-    const storage = (this.storage = bunSqliteStorage(o.path));
+    const storage = (this.storage = sqliteStorage(o.path));
     this.engine = new TenantEngine(
       {
         storage,

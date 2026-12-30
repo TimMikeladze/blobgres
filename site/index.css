@@ -148,7 +148,6 @@ h1 span { color: var(--accent); }
 .start a:hover { text-decoration: underline; text-underline-offset: 4px; }
 .start .setup { margin-top: 16px; font-size: 14px; }
 .start p code { color: var(--ink); font-size: .92em; }
-.start .note { font-size: 13px; color: var(--muted); }
 .shell {
   min-width: 0; container-type: inline-size;
   /* The terminal stays dark in both themes. */

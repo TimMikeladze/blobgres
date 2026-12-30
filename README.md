@@ -17,13 +17,13 @@ Vercel / any app ──HTTP──▶ Worker (auth, routing) ──RPC──▶ D
 ## Quickstart
 
 ```sh
-npm install blobgres bun
+npm install blobgres
 npx blobgres dev
 ```
 
-This starts a local server: HTTP on port 8080, Postgres on port 55432, databases in `.blobgres`. The server
-runs on [Bun](https://bun.sh); leave `bun` out if you already have it. Only this computer can reach it, and
-the token is `dev-token` unless you set `BLOBGRES_TOKEN`. Then, in `query.mjs`:
+This starts a local server on Node 22.13 or later: HTTP on port 8080, Postgres on port 55432, databases in
+`.blobgres`. Only this computer can reach it, and the token is `dev-token` unless you set `BLOBGRES_TOKEN`.
+Then, in `query.mjs`:
 
 ```js
 import { createClient } from "blobgres/client";
@@ -41,7 +41,7 @@ node query.mjs
 ```
 
 `--port`, `--pgwire-port` and `--data` change the defaults. Set the `S3_*` variables to back up to a bucket. The
-client runs in Node, Bun, Workers and browsers and doesn't need Bun.
+client runs in Node, Bun, Workers and browsers.
 
 ## Start the local console
 
@@ -119,7 +119,8 @@ bun run dev                                      # build:wasm, then wrangler dev
 
 Pass a port if 8787 is taken: `bun run build:wasm && cd example && bunx wrangler dev --port 8790`.
 
-Or as a plain Bun process (the AWS host), no Cloudflare tooling:
+Or as a plain process (the AWS host), no Cloudflare tooling. It runs on Bun, or on Node with
+`node dist/node/main.js host` in place of `bun src/node/main.ts host`:
 
 ```bash
 bun run build:wasm
@@ -508,7 +509,7 @@ happen when a tenant outgrows them:
   `BLOBGRES_POSTGRESQL_CONF=shared_buffers=64MB` (both are per tenant, so multiply by open tenants).
 
 Measured with random 384-d vectors, cosine HNSW (m=16, ef_construction=64), in-process on an M-series Mac
-(`DOStorageFS` + `bun:sqlite`). Build time:
+(`DOStorageFS` + SQLite). Build time:
 
 | Rows | `maintenance_work_mem` | Build |
 |---|---|---|
@@ -765,6 +766,7 @@ bun test test/tiering.test.ts                                              # evi
 bun run verify                                                            # full suite, including RustFS and workerd
 bun test test/data-safety.test.ts test/upkeep.test.ts                      # unknown names, fork conflicts, new buckets, bad settings, vacuum
 bun test test/sessions.test.ts test/limits.test.ts test/serving.test.ts    # per-connection settings, timeouts, cancel, threads, shutdown, CORS, grants
+bun test test/node.test.ts test/dev.test.ts                                # the server on Node from dist/ (npm run build:dist first), npx blobgres dev
 bun test test/values.test.ts test/package.test.ts                          # NaN, bytea and bigint over HTTP; importing the package in Node
 bun test test/journal.test.ts                                              # commit journal: crash, fencing, trim, rebuild
 bun test test/deferred-writes.test.ts                                      # crashes while data pages lag the WAL

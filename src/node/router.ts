@@ -1,3 +1,4 @@
+import type { ServerSocket, Upgrader } from "./serve";
 import type { BlobStore } from "../replication/blobstore";
 import { TENANT_RE, UnknownDatabase } from "../engine/tenant-engine";
 import { preflight, withCors } from "../server/cors";
@@ -84,7 +85,7 @@ async function retryable(res: Response): Promise<string | null> {
 export class Router {
   private cache = new Map<string, Owner>();
   private starting = new Map<string, Promise<Owner>>();
-  private readonly relays = new Set<Bun.ServerWebSocket<Relay>>();
+  private readonly relays = new Set<ServerSocket<Relay>>();
   private readonly streams = new Set<AbortController>();
   private inflight = 0;
   private stopping = false;
@@ -183,13 +184,13 @@ export class Router {
   }
 
   /**
-   * Bun.serve options: the HTTP API, plus pgwire over a WebSocket at /v1/tenants/:db/pgwire. The
+   * Options of serve(): the HTTP API, plus pgwire over a WebSocket at /v1/tenants/:db/pgwire. The
    * router reads the startup and password itself, so no host is started for a bad password,
    * then opens the same WebSocket to the database's host and relays bytes both ways.
    */
   serve() {
     return {
-      fetch: (req: Request, server: Bun.Server<Relay>): Response | Promise<Response> | undefined => {
+      fetch: (req: Request, server: Upgrader<Relay>): Response | Promise<Response> | undefined => {
         const tenant = pgwireTenant(req);
         if (tenant) {
           const data: Relay = { tenant, phase: "auth", queue: [], strip: AUTH_CLEARTEXT.length };
@@ -198,12 +199,12 @@ export class Router {
         return this.fetch(req);
       },
       websocket: {
-        open: (ws: Bun.ServerWebSocket<Relay>) => {
+        open: (ws: ServerSocket<Relay>) => {
           this.relays.add(ws);
           ws.data.reader = new StartupReader((b) => void ws.sendBinary(b));
           ws.data.ping = setInterval(() => ws.ping(), WS_PING_MS);
         },
-        message: (ws: Bun.ServerWebSocket<Relay>, m: string | Buffer) => {
+        message: (ws: ServerSocket<Relay>, m: string | Buffer) => {
           const r = ws.data;
           const chunk = typeof m === "string" ? new TextEncoder().encode(m) : new Uint8Array(m);
           if (r.phase === "open") return void r.upstream!.send(chunk);
@@ -229,7 +230,7 @@ export class Router {
             await this.relay(ws, [got.startup, got.passwordMsg]);
           })().catch((e) => fail(String(e?.message ?? e), e instanceof UnknownDatabase ? e.code : "57P03"));
         },
-        close: (ws: Bun.ServerWebSocket<Relay>) => {
+        close: (ws: ServerSocket<Relay>) => {
           this.relays.delete(ws);
           clearInterval(ws.data.ping);
           ws.data.phase = "closed";
@@ -239,7 +240,7 @@ export class Router {
     };
   }
 
-  private async relay(ws: Bun.ServerWebSocket<Relay>, first: Uint8Array[]) {
+  private async relay(ws: ServerSocket<Relay>, first: Uint8Array[]) {
     const r = ws.data;
     // With no host running there is nothing to cancel.
     const running = r.cancel ? (this.cache.get(r.tenant) ?? (await this.readOwner(r.tenant))) : undefined;

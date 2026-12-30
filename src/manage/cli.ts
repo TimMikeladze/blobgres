@@ -1,4 +1,5 @@
-#!/usr/bin/env bun
+import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { proxyPgWire } from "../node/pgwire-proxy";
 
@@ -79,10 +80,12 @@ async function run() {
     if (cmd === "connect" && (!token || !name(a))) throw new Error("Set BLOBGRES_GRANT or BLOBGRES_MANAGEMENT_TOKEN");
     const p = await proxyPgWire({ url, port: Number(opt.port ?? (cmd === "proxy" ? 55432 : 0)) });
     if (cmd === "proxy") return console.log("PGWIRE " + p.port);
-    const child = Bun.spawn(["psql", "-X", "-h", "127.0.0.1", "-p", String(p.port), "-U", "app", "-d", a], {
-      stdin: "inherit", stdout: "inherit", stderr: "inherit", env: { ...process.env, PGPASSWORD: token, PGSSLMODE: "disable" },
+    const child = spawn("psql", ["-X", "-h", "127.0.0.1", "-p", String(p.port), "-U", "app", "-d", a], {
+      stdio: "inherit", env: { ...process.env, PGPASSWORD: token, PGSSLMODE: "disable" },
     });
-    process.exitCode = await child.exited;
+    process.exitCode = await new Promise<number>((resolve, reject) => {
+      child.once("error", reject).once("exit", (code) => resolve(code ?? 1));
+    });
     p.stop();
     return;
   }
@@ -91,7 +94,7 @@ async function run() {
   const output = (v: unknown) => console.log(JSON.stringify(v, null, 2));
   const file = () => {
     if (!opt.file) throw new Error("Provide --file");
-    return Bun.file(opt.file).text();
+    return readFile(opt.file, "utf8");
   };
   const at = opt.at && /^\d+$/.test(opt.at) ? Number(opt.at) : opt.at;
   switch (cmd) {
@@ -127,7 +130,8 @@ async function run() {
     default: throw new Error(help);
   }
 }
-if (import.meta.main) run().catch(e => {
+export const main = () => run().catch(e => {
   console.error(e.message);
   process.exit(1);
 });
+if (import.meta.main) main();

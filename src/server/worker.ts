@@ -92,7 +92,7 @@ export function handleRequest(req: Request, env: PgliteEnv): Promise<Response> {
   return routeRequest(req, env, (tenant) => tenantStub(env, tenant));
 }
 
-/** The HTTP API over any tenant implementation (shared by the Worker and the Bun host). */
+/** The HTTP API over any tenant implementation (shared by the Worker and the Node and Bun host). */
 export async function routeRequest(req: Request, env: CorsEnv & { BLOBGRES_TOKEN?: string }, api: (tenant: string) => TenantApi): Promise<Response> {
   const pre = preflight(req, env);
   if (pre) return pre;

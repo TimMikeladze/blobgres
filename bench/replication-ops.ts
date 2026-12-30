@@ -4,11 +4,11 @@ import { DOStorageFS } from "../src/fs/do-storage-fs";
 import { createZstdCodec } from "../src/fs/codec";
 import { Replicator } from "../src/replication/replicator";
 import { MemoryStore } from "../src/replication/blobstore";
-import { bunSqliteStorage } from "../src/node/sqlite-storage";
+import { sqliteStorage } from "../src/node/sqlite-storage";
 import type { SyncStorage } from "../src/fs/storage";
 let rowsWritten = 0;
 function counting(): SyncStorage {
-  const inner = bunSqliteStorage();
+  const inner = sqliteStorage();
   return {
     sql: { exec(q: string, ...b: unknown[]) {
       if (!/^\s*(SELECT|WITH|PRAGMA)/i.test(q)) { const st = (inner as any).db.query(q); const r = st.run(...(b as any[])); rowsWritten += r.changes; return { toArray: () => [] }; }

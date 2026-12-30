@@ -1,5 +1,6 @@
-#!/usr/bin/env bun
 /**
+ * Runs in Bun as it is, and in Node once compiled (node dist/node/main.js ...).
+ *
  *   bun src/node/main.ts host     serve tenants (PORT, default 8080; BLOBGRES_PGWIRE_PORT adds pgwire)
  *   bun src/node/main.ts router   route tenants to one host each (PORT, default 8787)
  *   bun src/node/main.ts pgwire-proxy <url>   tunnel local Postgres connections over <url>'s
@@ -7,10 +8,13 @@
  *
  * Configuration is read from environment variables; see README ("Running on AWS").
  */
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { TenantHost, storesFromEnv, type HostEnv } from "./host";
 import { Router } from "./router";
 import { LocalProcessSpawner, MicrovmSpawner } from "./spawners";
 import { hostServe, listenPgWire, type PgWireListener, type SslMode } from "./pgwire";
+import { serve } from "./serve";
 import { onStop } from "./signals";
 
 const env = process.env as HostEnv & Record<string, string | undefined>;
@@ -19,14 +23,14 @@ const mode = process.argv[2];
 if (mode === "host") {
   const host = new TenantHost(env, undefined, () => process.exit(0));
   const idleInTransactionMs = env.BLOBGRES_PGWIRE_IDLE_TX_MS ? Number(env.BLOBGRES_PGWIRE_IDLE_TX_MS) : undefined;
-  const server = Bun.serve({ port: Number(env.PORT ?? 8080), idleTimeout: 255, ...hostServe(host, { idleInTransactionMs }) });
+  const server = await serve({ port: Number(env.PORT ?? 8080), ...hostServe(host, { idleInTransactionMs }) });
   console.log(`LISTENING ${server.port}`);
   let wire: PgWireListener | undefined;
   onStop(async () => {
     wire?.drain();
     const flushed = server.stop(); // no new connections; replies under way are still sent
     await host.stop();
-    await Promise.race([flushed, Bun.sleep(500)]);
+    await Promise.race([flushed, sleep(500)]);
   });
   if (env.BLOBGRES_PGWIRE_PORT) {
     // A pgwire misconfiguration leaves the HTTP API (and pgwire over WebSocket) up.
@@ -56,15 +60,15 @@ if (mode === "host") {
           ingressNetworkConnectors: env.MICROVM_INGRESS?.split(","),
           egressNetworkConnectors: env.MICROVM_EGRESS?.split(","),
         })
-      : new LocalProcessSpawner({ entry: import.meta.path, env: {} });
+      : new LocalProcessSpawner({ entry: fileURLToPath(import.meta.url), env: {} });
   const router = new Router({ store, spawner, prefix: env.BLOBGRES_PREFIX, secret: env.BLOBGRES_TOKEN,
     autoCreate: env.BLOBGRES_AUTO_CREATE === "1", corsOrigin: env.BLOBGRES_CORS_ORIGIN, log: (m, x) => console.log(`[router] ${m}`, x ?? "") });
-  const server = Bun.serve({ port: Number(env.PORT ?? 8787), idleTimeout: 255, ...router.serve() });
+  const server = await serve({ port: Number(env.PORT ?? 8787), ...router.serve() });
   console.log(`LISTENING ${server.port}`);
   onStop(async () => {
     const flushed = server.stop();
     await router.stop();
-    await Promise.race([flushed, Bun.sleep(500)]);
+    await Promise.race([flushed, sleep(500)]);
     if (spawner instanceof LocalProcessSpawner) await spawner.stopAll();
   });
 } else if (mode === "pgwire-proxy" && process.argv[3]) {

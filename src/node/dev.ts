@@ -1,9 +1,11 @@
-import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { TenantHost, type HostEnv } from "./host";
 import { hostServe, listenPgWire } from "./pgwire";
+import { serve, type Serving } from "./serve";
 import { onStop } from "./signals";
+import { openSqlite, type Sqlite } from "./sqlite";
 
 export interface DevOptions {
   port?: number;
@@ -11,6 +13,9 @@ export interface DevOptions {
   /** Folder for the databases. */
   data?: string;
 }
+
+/** Held for as long as the process runs: collecting it would drop the lock. */
+let lock: Sqlite;
 
 /**
  * `blobgres dev`: a host for local work. Only this computer can reach it, so it has a default token
@@ -25,7 +30,7 @@ export async function dev(o: DevOptions = {}) {
     writeFileSync(join(dir, ".gitignore"), "*\n"); // databases don't belong in the app's repo
   }
   // Two servers writing the same files would damage them. SQLite drops the lock if this one crashes.
-  const lock = new Database(join(dir, ".dev-lock"), { create: true });
+  lock = openSqlite(join(dir, ".dev-lock"));
   try {
     lock.exec("BEGIN EXCLUSIVE");
   } catch {
@@ -34,9 +39,9 @@ export async function dev(o: DevOptions = {}) {
 
   const token = process.env.BLOBGRES_TOKEN || "dev-token";
   const host = new TenantHost({ ...process.env, BLOBGRES_TOKEN: token, BLOBGRES_DATA_DIR: dir } as HostEnv);
-  let server: ReturnType<typeof Bun.serve>;
+  let server: Serving;
   try {
-    server = Bun.serve({ hostname: "127.0.0.1", port, idleTimeout: 255, ...hostServe(host) });
+    server = await serve({ hostname: "127.0.0.1", port, ...hostServe(host) });
   } catch (e) {
     if ((e as { code?: string }).code !== "EADDRINUSE") throw e;
     throw new Error(`Port ${port} is in use. Pick another one: npx blobgres dev --port 8793`);
@@ -49,7 +54,7 @@ export async function dev(o: DevOptions = {}) {
     wire?.drain();
     const flushed = server.stop();
     await host.stop();
-    await Promise.race([flushed, Bun.sleep(500)]);
+    await Promise.race([flushed, sleep(500)]);
   });
 
   const shown = token === "dev-token" ? token : "$BLOBGRES_TOKEN";

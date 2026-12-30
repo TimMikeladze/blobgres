@@ -1,7 +1,7 @@
 /**
  * The minimal synchronous SQL surface we need. Matches Cloudflare Durable Object
- * `ctx.storage.sql` + `ctx.storage.transactionSync`, and is easy to back with bun:sqlite
- * or better-sqlite3 for tests and non-Cloudflare hosts.
+ * `ctx.storage.sql` + `ctx.storage.transactionSync`, and is easy to back with a SQLite
+ * file for tests and non-Cloudflare hosts (src/node/sqlite.ts).
  */
 export interface SqlCursor<T = Record<string, unknown>> {
     toArray(): T[];

@@ -2,6 +2,7 @@ import type { WireSession } from "../engine/tenant-engine";
 import { SessionLostError } from "../engine/tenant-engine";
 import { cancelBuffer, clearCancel, interruptAll, requestCancel } from "../wasm/interrupts";
 import { interruptibleWasm } from "./interrupts";
+import { startThread, type Thread } from "./threads";
 import type { HostEnv } from "./host";
 import type { EngineMethod, OpenTenant, UnitWire } from "./tenant";
 
@@ -59,7 +60,7 @@ const LOST = "the database's thread stopped while running this. Request outcome 
 type Waiting = { resolve(v: unknown): void; reject(e: Error): void; session?: WireSession };
 
 export class ThreadTenant implements OpenTenant {
-  private readonly worker: Worker;
+  private thread?: Thread<ToThread, FromThread>;
   private readonly flags: Int32Array;
   private state: ThreadState = { booted: false, subscriptions: 0, working: false };
   private readonly waiting = new Map<number, Waiting>();
@@ -83,16 +84,25 @@ export class ThreadTenant implements OpenTenant {
   ) {
     const flags = cancelBuffer();
     this.flags = new Int32Array(flags);
-    this.worker = new Worker(new URL("./tenant-worker.ts", import.meta.url).href);
-    this.worker.onmessage = (e: MessageEvent<FromThread>) => this.receive(e.data);
-    this.worker.onerror = (e) => {
-      console.error(`[blobgres ${o.tenant}] thread failed`, e.message);
-      this.lost();
-    };
-    this.worker.addEventListener("close", () => this.lost());
-    const { onLost: _, exists: __, ...init } = o;
-    this.started = interruptibleWasm().then((wasm) => this.worker.postMessage({ t: "init", init: { ...init, wasm, flags } } satisfies ToThread));
+    this.started = this.start(flags);
     this.started.catch((e) => (console.error(`[blobgres ${o.tenant}] could not start`, e), this.lost()));
+  }
+
+  private async start(flags: SharedArrayBuffer) {
+    const { onLost: _, exists: __, ...init } = this.o;
+    const wasm = await interruptibleWasm();
+    if (this.gone) return;
+    const thread = await startThread<ToThread, FromThread>("tenant-worker", {
+      message: (m) => this.receive(m),
+      error: (message) => {
+        console.error(`[blobgres ${init.tenant}] thread failed`, message);
+        this.lost();
+      },
+      exit: () => this.lost(),
+    });
+    if (this.gone) return thread.terminate();
+    this.thread = thread;
+    thread.post({ t: "init", init: { ...init, wasm, flags } });
   }
 
   get booted() {
@@ -113,7 +123,7 @@ export class ThreadTenant implements OpenTenant {
 
   private async post(m: ToThread) {
     await this.started;
-    if (!this.gone) this.worker.postMessage(m);
+    if (!this.gone) this.thread!.post(m);
   }
 
   private ask(m: (id: number) => ToThread, session?: WireSession): Promise<unknown> {
@@ -236,7 +246,7 @@ export class ThreadTenant implements OpenTenant {
     if (this.gone) return;
     this.gone = true;
     this.state = { booted: false, subscriptions: 0, working: false };
-    this.worker.terminate();
+    this.thread?.terminate();
     for (const w of this.waiting.values()) w.reject(new SessionLostError(LOST));
     this.waiting.clear();
     for (const s of this.sessions.values()) s.terminate?.("terminating connection: the database's thread stopped", "57P02");

@@ -76,7 +76,7 @@ export function handleRequest(req, env) {
         return tenantStub(env, wire).fetch(req);
     return routeRequest(req, env, (tenant) => tenantStub(env, tenant));
 }
-/** The HTTP API over any tenant implementation (shared by the Worker and the Bun host). */
+/** The HTTP API over any tenant implementation (shared by the Worker and the Node and Bun host). */
 export async function routeRequest(req, env, api) {
     const pre = preflight(req, env);
     if (pre)

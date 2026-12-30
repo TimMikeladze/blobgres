@@ -2,6 +2,7 @@ import net from "node:net";
 import tls from "node:tls";
 import { readFileSync, statSync } from "node:fs";
 import type { TenantHost } from "./host";
+import type { ServerSocket, Upgrader } from "./serve";
 import { PgWireConnection, WS_PING_MS, pgwireTenant, type PgWireConfig, type WireBackend, type WireTransport } from "../server/pgwire";
 
 export * from "../server/pgwire";
@@ -120,33 +121,33 @@ export async function listenPgWire(host: TenantHost, o: PgWireOptions): Promise<
 type HostWs = { tenant: string; conn?: PgWireConnection; ping?: ReturnType<typeof setInterval> };
 
 /**
- * Bun.serve options for a host: the HTTP API, plus pgwire tunnelled through a WebSocket at
+ * Options of serve() for a host: the HTTP API, plus pgwire tunnelled through a WebSocket at
  * /v1/tenants/:db/pgwire (binary frames carry the Postgres byte stream). The WebSocket is as
  * private as the HTTP endpoint it rides on, so TLS is not negotiated inside it.
  */
 export function hostServe(host: TenantHost, cfg: PgWireConfig = {}) {
   const backend = hostBackend(host);
   return {
-    fetch(req: Request, server: Bun.Server<HostWs>): Response | Promise<Response> | undefined {
+    fetch(req: Request, server: Upgrader<HostWs>): Response | Promise<Response> | undefined {
       const tenant = pgwireTenant(req);
       if (tenant) return server.upgrade(req, { data: { tenant } }) ? undefined : new Response("websocket upgrade failed", { status: 400 });
       return host.fetch(req);
     },
     websocket: {
-      open(ws: Bun.ServerWebSocket<HostWs>) {
+      open(ws: ServerSocket<HostWs>) {
         const t: WireTransport = {
           secure: true,
-          // 0: Bun dropped the frame (backpressure limit). A gap in the byte stream can't be recovered.
+          // 0: the server dropped the frame (backpressure limit). A gap in the byte stream can't be recovered.
           write: (b) => void (ws.sendBinary(b) === 0 && ws.close(1011, "backpressure")),
           end: () => ws.close(),
         };
         ws.data.conn = new PgWireConnection(backend, t, { ...cfg, database: ws.data.tenant });
         ws.data.ping = setInterval(() => ws.ping(), WS_PING_MS);
       },
-      message(ws: Bun.ServerWebSocket<HostWs>, m: string | Buffer) {
+      message(ws: ServerSocket<HostWs>, m: string | Buffer) {
         ws.data.conn!.feed(typeof m === "string" ? new TextEncoder().encode(m) : new Uint8Array(m));
       },
-      close(ws: Bun.ServerWebSocket<HostWs>) {
+      close(ws: ServerSocket<HostWs>) {
         clearInterval(ws.data.ping);
         ws.data.conn?.closed();
       },

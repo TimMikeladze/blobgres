@@ -383,7 +383,6 @@ h1 span { color: var(--accent); }
 .start a:hover { text-decoration: underline; text-underline-offset: 4px; }
 .start .setup { margin-top: 16px; font-size: 14px; }
 .start p code { color: var(--ink); font-size: .92em; }
-.start .note { font-size: 13px; color: var(--muted); }
 .shell {
   min-width: 0; container-type: inline-size;
   /* The terminal stays dark in both themes. */
@@ -942,13 +941,12 @@ h1 span { color: var(--accent); }
       <h2 id="start-title">Run your first query</h2>
       <p>Install blobgres from npm and start a local server. Your databases stay in a <code>.blobgres</code> folder until you add a bucket.</p>
       <p>Then create the <code>acme</code> database and send it a query, from your code or a terminal.</p>
-      <p class="note">The server runs on Bun, which npm installs too. Skip <code>bun</code> if you already have it.</p>
       <a class="setup" href="./guide.html#local">Setup guide<svg viewBox="0 0 24 24" class="icon arrow" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
     </div>
     <div class="shell">
       <div class="editor">
     <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Install and start<button type="button" class="copy-code" aria-label="Copy install command" title="Copy install command"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
-    <pre tabindex="0" aria-label="Install and start example"><code>npm install blobgres bun
+    <pre tabindex="0" aria-label="Install and start example"><code>npm install blobgres
 npx blobgres dev</code></pre>
   </div>
       <div class="editor">
@@ -1092,7 +1090,7 @@ psql "postgres://app:dev-token@127.0.0.1:55432/acme" \
           </label>
 <label>
             <input type="radio" name="connection" value="pgwire" aria-controls="pgwire">
-            <span><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg><strong>pgwire</strong><svg viewBox="0 0 24 24" class="icon next" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><small>The Bun host speaks the Postgres wire protocol: on a TLS port on EC2 and Fly.io, on a local port in Docker, and over a WebSocket on Cloudflare, Fargate and MicroVMs, through pgwire-proxy. psql and pg connect with interactive transactions.</small></span>
+            <span><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg><strong>pgwire</strong><svg viewBox="0 0 24 24" class="icon next" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><small>The server speaks the Postgres wire protocol: on a TLS port on EC2 and Fly.io, on a local port in Docker, and over a WebSocket on Cloudflare, Fargate and MicroVMs, through pgwire-proxy. psql and pg connect with interactive transactions.</small></span>
           </label>
         </div>
       </div>

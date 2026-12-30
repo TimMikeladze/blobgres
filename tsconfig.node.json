@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "rootDir": "src"
+  },
+  "include": [],
+  "files": ["src/manage/cli.ts", "src/node/main.ts", "src/node/tenant-worker.ts"]
+}
