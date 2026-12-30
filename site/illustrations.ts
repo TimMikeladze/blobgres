@@ -43,8 +43,8 @@ const layouts = {
     snapshots: 178, registry: 140, slab: [130, 545, -62, 303, 24], line: 18, label: 47, hostText: [26, 17], badge: 11,
   },
   compact: {
-    width: 790, height: 500, origin: [84, 352], tilt: .5, router: 152, db: 304, store: 460, idle: [122, 230],
-    snapshots: 176, registry: 134, slab: [90, 374, -56, 312, 34], line: 26, label: 59, hostText: [14, 23], badge: 18,
+    width: 680, height: 384, origin: [82, 306], tilt: .5, router: 146, db: 292, store: 440, idle: [122, 222],
+    snapshots: -150, registry: 134, slab: [86, 336, -56, 262, 30], line: 26, label: 59, hostText: [14, 424], badge: 18,
   },
 } as const;
 type Layout = keyof typeof layouts;
@@ -54,6 +54,7 @@ const round = (n: number) => +n.toFixed(1);
 function scene(size: Layout, { id, gateway, unit, store: bucket, stored, host }: Deployment) {
   const o = layouts[size];
   const b = o.tilt;
+  const compact = size === "compact";
   const at = (x: number, y: number, z = 0) => `${round(o.origin[0] + x + y)} ${round(o.origin[1] + (y - x) * b - z)}`;
   const poly = (cls: string, ...points: string[]) => `<path class="${cls}" d="M${points.join("L")}Z"/>`;
 
@@ -123,10 +124,11 @@ function scene(size: Layout, { id, gateway, unit, store: bucket, stored, host }:
   }
 
   // On Cloudflare the change is saved inside the database's own object, so step 3 sits on it.
-  const badgeBeside = (n: number) => badge(n, o.db - o.badge * 1.4, -o.badge * 1.4 - 58 / 2);
+  const badgeOn = (n: number) => compact ? badge(n, o.db + 27, -27) : badge(n, o.db - o.badge * 1.4, -o.badge * 1.4 - 58 / 2);
 
-  // The compact scene has no room under each database, so it says this once, above them.
-  const kind = size === "wide" ? unit : "";
+  // The compact scene has no room under each database, so it says this once, beside acme. It also leaves
+  // out the other databases' backups, which would take a fifth of its width.
+  const kind = compact ? "" : unit;
 
   const bus = o.router + (o.db - o.router) * .52;
   const [near, far] = o.idle;
@@ -135,32 +137,36 @@ function scene(size: Layout, { id, gateway, unit, store: bucket, stored, host }:
   const edge = o.store - 54;
   const turn = (o.db + o.store) / 2;
   const [l, r, t, f, depth] = o.slab;
-  return `<svg class="${size}${host ? " hosted" : ""}" viewBox="0 0 ${o.width} ${o.height}" aria-hidden="true">
+  // On the slab's edge, or under it where the edge is too short to read.
+  const hostText = `<text class="host" x="${o.hostText[0]}" y="${o.hostText[1]}">${host}</text>`;
+  // Two routes to the same bucket: the compact scene has to put their numbers on either side.
+  const [third, fourth]: Point[] = compact ? [[366, -26], [354, 26]] : [[(o.db + o.store) / 2 - 4, -9], [(o.db + o.store) / 2 + 22, 11]];
+  return `<svg class="${size}${host ? " hosted" : ""}" viewBox="0 0 ${o.width} ${o.height + (compact ? (host ? 52 : express ? 26 : 0) : 0)}" aria-hidden="true">
     ${host ? `<g class="slab">${box((l + r) / 2, (t + f) / 2, r - l, f - t, depth, -depth)}
-      ${upright(l, f, 0, `<text class="host" x="${o.hostText[0]}" y="${o.hostText[1]}">${host}</text>`)}</g>` : ""}
+      ${compact ? hostText : upright(l, f, 0, hostText)}</g>` : ""}
     ${route("quiet", [[bus, 0], [bus, far], [o.db - 38, far]])}
     ${route("quiet", [[bus, 0], [bus, near], [o.db - 38, near]])}
-    ${express ? "" : route("quiet backup", [[o.db + 32, far], [o.store, far], [o.store, 54]]) +
+    ${express || compact ? "" : route("quiet backup", [[o.db + 32, far], [o.store, far], [o.store, 54]]) +
       `<g class="route quiet backup"><path d="M${at(o.db + 32, near)}L${at(o.store, near)}"/></g>`}
     ${route("request", [[46, 0], [o.router - 46, 0]])}
     ${route("request", [[o.router + 44, 0], [o.db - 44, 0]])}
     ${express ? route("lookup", [[o.router, 46], [o.router, o.registry - 34]], true) : ""}
     ${logged ? route("log", [[o.db + 40, -9], [edge, -9]]) : ""}
-    ${express ? route("backup", [[o.db + 40, 11], [turn, 11], [turn, o.snapshots], [edge, o.snapshots]]) :
+    ${express ? route("backup", compact ? [[o.db, -30], [o.db, o.snapshots + 36]] : [[o.db + 40, 11], [turn, 11], [turn, o.snapshots], [edge, o.snapshots]]) :
       route("backup", [[o.db + 40, logged ? 11 : 0], [edge, logged ? 11 : 0]])}
     ${store(o.store, 0)}${db(o.db, 0, true)}${db(o.db, near, false)}${router(o.router, 0)}${db(o.db, far, false)}
-    ${app(0, 0)}${express ? store(o.store, o.snapshots) + store(o.router, o.registry, .6) : ""}
+    ${app(0, 0)}${express ? (compact ? store(o.db, o.snapshots, .6) : store(o.store, o.snapshots)) + store(o.router, o.registry, .6) : ""}
     ${badge(1, o.router / 2, 0)}${badge(2, (bus + o.db - 44) / 2, 0)}
-    ${logged ? badge(3, (o.db + o.store) / 2 - 4, -9) : ""}${badge(4, ...(express ? [turn, o.snapshots * .62] : logged ? [(o.db + o.store) / 2 + 22, 11] : [(o.db + o.store) / 2, 0]) as [number, number])}
+    ${logged ? badge(3, ...(express && compact ? [366, -9] as const : third)) : ""}${badge(4, ...(express ? (compact ? [o.db, -74] : [turn, o.snapshots * .62]) : logged ? fourth : [(o.db + o.store) / 2, 0]) as [number, number])}
     ${label(0, 0, "Your app")}
-    ${label(o.router, 0, size === "wide" ? gateway : gateway.replace("blobgres ", "").replace(/^./, c => c.toUpperCase()))}
+    ${label(o.router, 0, compact ? gateway.replace("blobgres ", "").replace(/^./, c => c.toUpperCase()) : gateway)}
     ${label(o.db, 0, "acme", kind, "customer lit", -3)}
-    ${logged ? "" : badgeBeside(3)}
+    ${logged ? "" : badgeOn(3)}
     ${label(o.db, near, "orbit", kind, "customer", -7)}
     ${label(o.db, far, "northwind", kind, "customer", -7)}
-    ${unit && size === "compact" ? `<text class="unit" x="${o.origin[0] + o.db + 44}" y="${round(o.origin[1] - o.db * b - 86)}">One ${unit} per database</text>` : ""}
+    ${unit && compact ? [`One ${unit}`, "per database"].map((t, i) => `<text class="unit" x="${express ? o.width - 10 : o.origin[0] + o.db - 52}" y="${round(express ? o.height - 14 + i * 28 : o.origin[1] - o.db * b - 62 + i * 28)}">${t}</text>`).join("") : ""}
     ${label(o.store, 0, bucket, stored, "", 11)}
-    ${express ? label(o.store, o.snapshots, "S3", "Snapshots", "", 11) + label(o.router, o.registry, "S3", "Where acme runs") : ""}
+    ${express ? (compact ? label(o.db, o.snapshots, "S3", "", "", -6) : label(o.store, o.snapshots, "S3", "Snapshots", "", 11)) + label(o.router, o.registry, "S3", "Where acme runs") : ""}
   </svg>`;
 }
 

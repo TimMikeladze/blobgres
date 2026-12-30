@@ -30,7 +30,7 @@ test("the hero shows and explains where each deployment sends a request and stor
     for (const [name, unit] of [["cloudflare", "Durable Object"], ["microvm", "MicroVM"]]) {
       if (id !== name) continue;
       expect(wide.split(`>${unit}</text>`)).toHaveLength(4);
-      expect(compact).toContain(`>One ${unit} per database</text>`);
+      expect(compact).toMatch(new RegExp(`>One ${unit}</text><text[^>]*>per database</text>`));
     }
     for (const label of labels) expect(wide).toContain(`>${label}</text>`);
     // The steps carry the meaning in text: the drawings are hidden from screen readers.

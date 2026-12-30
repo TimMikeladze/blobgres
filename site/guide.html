@@ -147,7 +147,7 @@ nav, nav a, .brand, .actions, .primary, .secondary, .quick a, summary, .bar, foo
 }
 nav { font-size: 14px; font-weight: 500; }
 header nav { gap: 28px; min-height: 65px; }
-nav a { gap: 6px; }
+nav a { gap: 6px; white-space: nowrap; }
 .brand { gap: 8px; color: var(--ink); font-weight: 740; font-size: 23px; letter-spacing: -.04em; }
 .brand svg { width: 26px; height: 26px; }
 .version { font: 12px var(--mono); color: var(--muted); }
@@ -211,11 +211,14 @@ footer .icon { width: 16px; }
   .wrap { width: calc(100% - 40px); }
   .quick { grid-template-columns: minmax(0, 1fr); gap: 18px; }
 }
+/* Below this the section links don't fit on one line. */
+@media (max-width: 760px) {
+  header .local, .github .external { display: none; }
+}
 @media (max-width: 660px) {
   header nav { min-height: 58px; gap: 16px; }
   .brand { font-size: 21px; }
   .brand svg { width: 23px; height: 23px; }
-  header .local, .github .external { display: none; }
   h2 { font-size: 25px; }
   .actions { margin-top: 21px; gap: 10px; }
   .primary, .secondary { padding-inline: 13px; gap: 8px; }
