@@ -109,6 +109,15 @@ def check_package(tmp, env, wrangler):
     (consumer / "worker.ts").write_text('export { TenantDatabase, default } from "blobgres/server";\n')
     subprocess.run([wrangler, "deploy", "--dry-run", "--outdir", tmp / "packed-worker"],
                    cwd=consumer, env=env, check=True)
+    # The quickstart's server, started from the packed package by Node.
+    http_port = str(port())
+    with (tmp / "dev.log").open("w") as log:
+        server = start(["node", package / "bin/blobgres.mjs", "dev", "--port", http_port, "--pgwire-port", str(port())],
+                       env, log, consumer)
+    ready(server, "http://127.0.0.1:" + http_port + "/healthz")
+    server.terminate()
+    if server.wait():
+        raise SystemExit("blobgres dev did not stop cleanly")
 
 def verify(tmp):
     subprocess.run(["node", "build/build-dist.mjs", tmp / "dist"], check=True)

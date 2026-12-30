@@ -51,30 +51,32 @@ test("the hero shows the call that creates a database", () => {
   expect(call).toContain('db.<span class="fn">query</span>(');
 });
 
-test("Get started leads straight to a Docker build and a first query", () => {
+test("Get started leads straight to an npm install and a first query", () => {
   const html = render();
   expect(html).toMatch(/class="primary" href="#examples">.*Get started<\/a>/);
   expect(html).not.toContain("private repository");
   const start = html.slice(html.indexOf('<section id="examples"'), html.indexOf('id="how-it-works"'));
   expect(start).not.toContain("<details");
-  expect(start).toContain('aria-controls="try-curl" checked');
-  expect(start).toContain('aria-controls="try-psql"');
-  expect(start).toContain('<div id="try-psql" hidden>');
-  const commands = [...start.matchAll(/<pre[^>]*><code>([^<]+)<\/code><\/pre>/g)].map(m => m[1]);
-  expect(commands).toHaveLength(3);
-  expect(commands[0]).toStartWith("docker build -t blobgres \\\n  https://github.com/TimMikeladze/blobgres.git\ndocker run -d --name blobgres");
-  expect(commands[0]).toContain("-p 127.0.0.1:8080:8080 -p 127.0.0.1:55432:5432");
-  expect(commands[0]).toEndWith("-v blobgres-data:/data \\\n  blobgres");
-  expect(commands[1]).toContain("localhost:8080/v1/tenants/acme/query");
-  for (const c of commands.slice(1)) expect(c).toStartWith("curl -X POST localhost:8080/v1/tenants/acme/create");
-  expect(commands[1]).toContain('{"sql":"select 1 as one"}');
-  expect(commands[2]).toContain('psql "postgres://app:dev-token@127.0.0.1:55432/acme"');
-  expect(commands[2]).toContain("-c 'select 1 as one'");
-  expect(html).toContain("bun add blobgres");
+  expect(start).not.toMatch(/docker/i);
+  expect(start).toContain('aria-controls="try-node" checked');
+  for (const other of ["curl", "psql"]) expect(start).toContain(`<div id="try-${other}" hidden>`);
+  const commands = [...start.matchAll(/<pre[^>]*><code>([\s\S]+?)<\/code><\/pre>/g)].map(m => m[1].replace(/<[^>]+>/g, "").replaceAll("&gt;", ">").replaceAll("&lt;", "<"));
+  expect(commands).toHaveLength(4);
+  expect(commands[0]).toBe("npm install blobgres bun\nnpx blobgres dev");
+  expect(commands[1]).toContain('import { createClient } from "blobgres/client";');
+  expect(commands[1]).toContain('url: "http://localhost:8080"');
+  expect(commands[1]).toContain('await db.query("select 1 as one")');
+  expect(commands[2]).toContain("localhost:8080/v1/tenants/acme/query");
+  for (const c of commands.slice(2)) expect(c).toStartWith("curl -X POST localhost:8080/v1/tenants/acme/create");
+  expect(commands[2]).toContain('{"sql":"select 1 as one"}');
+  expect(commands[3]).toContain('psql "postgres://app:dev-token@127.0.0.1:55432/acme"');
+  expect(commands[3]).toContain("-c 'select 1 as one'");
+  expect(html).toContain("npm install blobgres");
   const guide = render("guide");
-  expect(guide).toContain("-p 127.0.0.1:8793:8080");
-  expect(guide).toContain("-e S3_ENDPOINT=");
-  expect(guide).toContain("bun add blobgres");
+  expect(guide).toContain("npx blobgres dev --port 8793");
+  expect(guide).toContain("docker build -t blobgres");
+  expect(guide).toContain("S3_ENDPOINT=");
+  expect(guide).toContain("// npm install blobgres");
   // Only the Cloudflare deploy needs the source.
   expect(guide).toContain("git clone https://github.com/TimMikeladze/blobgres.git &amp;&amp; cd blobgres\nbun install\nbun run deploy");
 });
@@ -132,8 +134,8 @@ for (const layout of layouts) {
     expect(html.match(/<script/g)).toHaveLength(1);
   });
 
-  test(`${layout} uses the local Docker port and has valid navigation targets`, () => {
-    expect(html).toContain("docker build -t blobgres");
+  test(`${layout} uses the local port and has valid navigation targets`, () => {
+    expect(html).toContain("npx blobgres dev");
     expect(html).not.toContain("ghcr.io");
     // No prices. The workbench is an unpublished preview whose example orders have totals.
     if (layout !== "workbench") expect(html).not.toMatch(/\$\d+\.\d|\/month|per month/);

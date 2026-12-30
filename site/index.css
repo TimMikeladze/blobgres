@@ -148,6 +148,7 @@ h1 span { color: var(--accent); }
 .start a:hover { text-decoration: underline; text-underline-offset: 4px; }
 .start .setup { margin-top: 16px; font-size: 14px; }
 .start p code { color: var(--ink); font-size: .92em; }
+.start .note { font-size: 13px; color: var(--muted); }
 .shell {
   min-width: 0; container-type: inline-size;
   /* The terminal stays dark in both themes. */
@@ -156,6 +157,7 @@ h1 span { color: var(--accent); }
 .shell .editor + .editor { margin-top: 14px; }
 .shell .bar { font: 550 14px "DM Sans", sans-serif; height: 46px; }
 .shell .terminal { color: var(--accent); }
+.shell .which { margin-left: -9px; }
 .shell pre { padding-block: 13px; }
 .shell .platforms { margin: 0 0 0 auto; padding: 0; border: 0; background: none; }
 .shell .platforms span { font: 13px/1.5 var(--mono); padding: 5px 10px; }
@@ -169,7 +171,7 @@ h1 span { color: var(--accent); }
 @container (max-width: 370px) {
   .shell .bar { padding-inline: 12px 6px; gap: 6px; }
   .shell .platforms span { padding-inline: 7px; }
-  .shell .bar .terminal { display: none; }
+  .shell .bar .terminal, .shell .which { display: none; }
 }
 @container (max-width: 295px) {
   .shell .copy-code { width: 34px; }

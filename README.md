@@ -14,6 +14,35 @@ Vercel / any app ──HTTP──▶ Worker (auth, routing) ──RPC──▶ D
                                                               R2 / S3: base + delta packs, fenced HEAD
 ```
 
+## Quickstart
+
+```sh
+npm install blobgres bun
+npx blobgres dev
+```
+
+This starts a local server: HTTP on port 8080, Postgres on port 55432, databases in `.blobgres`. The server
+runs on [Bun](https://bun.sh); leave `bun` out if you already have it. Only this computer can reach it, and
+the token is `dev-token` unless you set `BLOBGRES_TOKEN`. Then, in `query.mjs`:
+
+```js
+import { createClient } from "blobgres/client";
+
+const client = createClient({ url: "http://localhost:8080", token: "dev-token" });
+const db = client.tenant("acme");
+await db.create();
+
+const { rows } = await db.query("select 1 as one");
+console.log(rows); // [ { one: 1 } ]
+```
+
+```sh
+node query.mjs
+```
+
+`--port`, `--pgwire-port` and `--data` change the defaults. Set the `S3_*` variables to back up to a bucket. The
+client runs in Node, Bun, Workers and browsers and doesn't need Bun.
+
 ## Start the local console
 
 ```sh
@@ -770,8 +799,8 @@ your checkout without a push. `vercel.json` holds the build command and output d
 
 Run `bun site/build.ts` to refresh the checked-in previews after changing the site or the
 Cloudflare, curl, Drizzle or fork examples in this README. The pages are written for the
-released project: the quickstart builds the Docker image from the public GitHub repo (no image
-is published), runs it on port 8080 and installs the client with `bun add blobgres`.
+released project: the quickstart installs `blobgres` from npm and runs `npx blobgres dev`. The guide
+also shows Docker, which builds the image from the public GitHub repo. No image is published.
 
 ## License
 

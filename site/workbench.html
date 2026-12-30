@@ -582,24 +582,18 @@ addEventListener("DOMContentLoaded", () => {
     <section id="examples" class="quick frame">
     <div>
       <h2>Quickstart</h2>
-      <p>Run blobgres in Docker, then send it a query.</p>
+      <p>Install blobgres from npm, start it, then send it a query.</p>
       <a href="./guide.html#local">Setup guide<svg viewBox="0 0 24 24" class="icon arrow" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
       <a href="./guide.html#limits">Current limits<svg viewBox="0 0 24 24" class="icon arrow" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
     </div>
     <div class="recipes">
       <details open>
         <summary>Run locally<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <p>Build the Docker image from the GitHub repo and start it in the background. It serves HTTP on port 8080 and pgwire on 55432, and keeps databases in the blobgres-data volume. docker rm -f blobgres stops it.</p>
+        <p>Install blobgres from npm and start a local server. It serves HTTP on port 8080 and Postgres on 55432, and keeps databases in the .blobgres folder. The server runs on Bun, which npm installs too. Skip bun if you already have it.</p>
         <div class="editor">
     <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Shell<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
-    <pre tabindex="0" aria-label="Shell example"><code>docker build -t blobgres \
-  https://github.com/TimMikeladze/blobgres.git
-docker run -d --name blobgres \
-  -p 127.0.0.1:8080:8080 -p 127.0.0.1:55432:5432 \
-  -e BLOBGRES_TOKEN=dev-token \
-  -e BLOBGRES_PGWIRE_PORT=5432 -e BLOBGRES_PGWIRE_SSL=off \
-  -v blobgres-data:/data \
-  blobgres</code></pre>
+    <pre tabindex="0" aria-label="Shell example"><code>npm install blobgres bun
+npx blobgres dev</code></pre>
   </div>
       </details>
 <details>
@@ -617,10 +611,10 @@ curl -X POST localhost:8080/v1/tenants/acme/query \
       </details>
 <details>
         <summary>Add the client<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <p>Install the TypeScript client in your app and point it at the server. It runs on Vercel, Workers, Node, Bun and in browsers.</p>
+        <p>The same package has the TypeScript client. Install it in your app and point it at the server. The client runs on Vercel, Workers, Node, Bun and in browsers.</p>
         <div class="editor">
     <div class="bar"><span class="ts">TS</span>app.ts<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
-    <pre tabindex="0" aria-label="app.ts example"><code class="numbered"><span class="line"><span class="comment">// bun add blobgres</span></span>
+    <pre tabindex="0" aria-label="app.ts example"><code class="numbered"><span class="line"><span class="comment">// npm install blobgres</span></span>
 <span class="line"></span>
 <span class="line"><span class="keyword">import</span> { createClient } <span class="keyword">from</span> <span class="string">"blobgres/client"</span>;</span>
 <span class="line"></span>

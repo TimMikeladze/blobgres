@@ -4,6 +4,10 @@ import { proxyPgWire } from "../node/pgwire-proxy";
 
 const help = `blobgres <command> [arguments]
 
+Run a local server:
+  dev [--port 8080] [--pgwire-port 55432] [--data .blobgres]
+
+Manage databases through a management service:
   list | inspect NAME | points NAME | events
   create NAME | fork SOURCE NAME [--at VERSION]
   template SOURCE NAME | snapshot SOURCE NAME
@@ -37,11 +41,19 @@ async function run() {
       "source-id": { type: "string" }, "database-id": { type: "string" }, "snapshot-id": { type: "string" },
       "request-id": { type: "string" }, "expires-in": { type: "string" }, "dry-run": { type: "boolean" },
       confirm: { type: "string" }, every: { type: "string" }, retain: { type: "string" }, off: { type: "boolean" },
-      port: { type: "string" }, help: { type: "boolean", short: "h" },
+      port: { type: "string" }, "pgwire-port": { type: "string" }, data: { type: "string" }, help: { type: "boolean", short: "h" },
     },
   });
   const [cmd, a, b] = args;
   if (!cmd || opt.help || cmd === "help") return console.log(help);
+  if (cmd === "dev") {
+    const number = (s?: string) => {
+      if (s !== undefined && !(/^\d+$/.test(s) && Number(s) < 65536)) throw new Error("Expected a port number");
+      return s === undefined ? undefined : Number(s);
+    };
+    const { dev } = await import("../node/dev");
+    return dev({ port: number(opt.port), pgwirePort: number(opt["pgwire-port"]), data: opt.data });
+  }
   const url = (process.env.BLOBGRES_URL || "http://127.0.0.1:8799").replace(/\/+$/, "");
   const token = process.env.BLOBGRES_GRANT || process.env.BLOBGRES_MANAGEMENT_TOKEN;
   const base = "/api/databases";

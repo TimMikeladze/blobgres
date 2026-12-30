@@ -383,6 +383,7 @@ h1 span { color: var(--accent); }
 .start a:hover { text-decoration: underline; text-underline-offset: 4px; }
 .start .setup { margin-top: 16px; font-size: 14px; }
 .start p code { color: var(--ink); font-size: .92em; }
+.start .note { font-size: 13px; color: var(--muted); }
 .shell {
   min-width: 0; container-type: inline-size;
   /* The terminal stays dark in both themes. */
@@ -391,6 +392,7 @@ h1 span { color: var(--accent); }
 .shell .editor + .editor { margin-top: 14px; }
 .shell .bar { font: 550 14px "DM Sans", sans-serif; height: 46px; }
 .shell .terminal { color: var(--accent); }
+.shell .which { margin-left: -9px; }
 .shell pre { padding-block: 13px; }
 .shell .platforms { margin: 0 0 0 auto; padding: 0; border: 0; background: none; }
 .shell .platforms span { font: 13px/1.5 var(--mono); padding: 5px 10px; }
@@ -404,7 +406,7 @@ h1 span { color: var(--accent); }
 @container (max-width: 370px) {
   .shell .bar { padding-inline: 12px 6px; gap: 6px; }
   .shell .platforms span { padding-inline: 7px; }
-  .shell .bar .terminal { display: none; }
+  .shell .bar .terminal, .shell .which { display: none; }
 }
 @container (max-width: 295px) {
   .shell .copy-code { width: 34px; }
@@ -938,31 +940,40 @@ h1 span { color: var(--accent); }
     <section id="examples" class="start frame" aria-labelledby="start-title">
     <div>
       <h2 id="start-title">Run your first query</h2>
-      <p>Docker builds the server from the GitHub repo, then runs it. Databases are kept in a local volume until you add a bucket.</p>
-      <p>Then create the <code>acme</code> database and send it a query.</p>
+      <p>Install blobgres from npm and start a local server. Your databases stay in a <code>.blobgres</code> folder until you add a bucket.</p>
+      <p>Then create the <code>acme</code> database and send it a query, from your code or a terminal.</p>
+      <p class="note">The server runs on Bun, which npm installs too. Skip <code>bun</code> if you already have it.</p>
       <a class="setup" href="./guide.html#local">Setup guide<svg viewBox="0 0 24 24" class="icon arrow" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
     </div>
     <div class="shell">
       <div class="editor">
-    <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Start the server<button type="button" class="copy-code" aria-label="Copy Docker command" title="Copy Docker command"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
-    <pre tabindex="0" aria-label="Start the server example"><code>docker build -t blobgres \
-  https://github.com/TimMikeladze/blobgres.git
-docker run -d --name blobgres \
-  -p 127.0.0.1:8080:8080 -p 127.0.0.1:55432:5432 \
-  -e BLOBGRES_TOKEN=dev-token \
-  -e BLOBGRES_PGWIRE_PORT=5432 -e BLOBGRES_PGWIRE_SSL=off \
-  -v blobgres-data:/data \
-  blobgres</code></pre>
+    <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Install and start<button type="button" class="copy-code" aria-label="Copy install command" title="Copy install command"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
+    <pre tabindex="0" aria-label="Install and start example"><code>npm install blobgres bun
+npx blobgres dev</code></pre>
   </div>
       <div class="editor">
-        <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Query acme
+        <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Query<span class="which">&nbsp;acme</span>
           <div class="platforms" role="radiogroup" aria-label="Query client">
-            <label><input type="radio" name="client" aria-controls="try-curl" checked><span>curl</span></label><label><input type="radio" name="client" aria-controls="try-psql"><span>psql</span></label>
+            <label><input type="radio" name="client" aria-controls="try-node" checked><span>node</span></label><label><input type="radio" name="client" aria-controls="try-curl"><span>curl</span></label><label><input type="radio" name="client" aria-controls="try-psql"><span>psql</span></label>
           </div>
           <button type="button" class="copy-code" aria-label="Copy query command" title="Copy query command"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button>
         </div>
-        <div id="try-curl">
-          <pre tabindex="0" aria-label="curl command"><code>curl -X POST localhost:8080/v1/tenants/acme/create \
+        <div id="try-node">
+          <pre tabindex="0" aria-label="node example"><code><span class="comment">// query.mjs</span>
+<span class="keyword">import</span> { createClient } <span class="keyword">from</span> <span class="string">"blobgres/client"</span>;
+
+<span class="keyword">const</span> client = <span class="fn">createClient</span>({
+  url: <span class="string">"http://localhost:8080"</span>,
+  token: <span class="string">"dev-token"</span>,
+});
+<span class="keyword">const</span> db = client.<span class="fn">tenant</span>(<span class="string">"acme"</span>);
+<span class="keyword">await</span> db.<span class="fn">create</span>();
+
+<span class="keyword">const</span> { rows } = <span class="keyword">await</span> db.<span class="fn">query</span>(<span class="string">"select 1 as one"</span>);
+console.<span class="fn">log</span>(rows);</code></pre>
+          <div class="expected">node query.mjs prints <samp>[ { one: 1 } ]</samp></div>
+        </div><div id="try-curl" hidden>
+          <pre tabindex="0" aria-label="curl example"><code>curl -X POST localhost:8080/v1/tenants/acme/create \
   -H 'authorization: Bearer dev-token'
 curl -X POST localhost:8080/v1/tenants/acme/query \
   -H 'authorization: Bearer dev-token' \
@@ -970,7 +981,7 @@ curl -X POST localhost:8080/v1/tenants/acme/query \
   -d '{"sql":"select 1 as one"}'</code></pre>
           <div class="expected">Expected row <samp>{"one":1}</samp></div>
         </div><div id="try-psql" hidden>
-          <pre tabindex="0" aria-label="psql command"><code>curl -X POST localhost:8080/v1/tenants/acme/create \
+          <pre tabindex="0" aria-label="psql example"><code>curl -X POST localhost:8080/v1/tenants/acme/create \
   -H 'authorization: Bearer dev-token'
 psql "postgres://app:dev-token@127.0.0.1:55432/acme" \
   -c 'select 1 as one'</code></pre>
@@ -1147,10 +1158,10 @@ psql "postgres://app:dev-token@127.0.0.1:55432/acme" \
     <div class="recipes">
       <details>
         <summary>Add the client<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <p>Install the TypeScript client in your app and point it at the server. It runs on Vercel, Workers, Node, Bun and in browsers.</p>
+        <p>The same package has the TypeScript client. Install it in your app and point it at the server. The client runs on Vercel, Workers, Node, Bun and in browsers.</p>
         <div class="editor">
     <div class="bar"><span class="ts">TS</span>app.ts<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
-    <pre tabindex="0" aria-label="app.ts example"><code class="numbered"><span class="line"><span class="comment">// bun add blobgres</span></span>
+    <pre tabindex="0" aria-label="app.ts example"><code class="numbered"><span class="line"><span class="comment">// npm install blobgres</span></span>
 <span class="line"></span>
 <span class="line"><span class="keyword">import</span> { createClient } <span class="keyword">from</span> <span class="string">"blobgres/client"</span>;</span>
 <span class="line"></span>

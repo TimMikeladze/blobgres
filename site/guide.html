@@ -436,43 +436,42 @@ article section { scroll-margin-top: 20px; }
         <a href="#deploy">Deploy to Cloudflare<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></a>
       </div>
       <section id="local">
-        <div><h2>Run locally</h2><p>Build the Docker image from the GitHub repo and start it in the background. It serves HTTP on port 8080 and pgwire on 55432, and keeps databases in the blobgres-data volume. docker rm -f blobgres stops it.</p></div><div class="commands">
+        <div><h2>Run locally</h2><p>Install blobgres from npm and start a local server. It serves HTTP on port 8080 and Postgres on 55432, and keeps databases in the .blobgres folder. The server runs on Bun, which npm installs too. Skip bun if you already have it.</p></div><div class="commands">
           <div class="editor">
-    <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Start the server<button type="button" class="copy-code" aria-label="Copy Docker command" title="Copy Docker command"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
-    <pre tabindex="0" aria-label="Start the server example"><code>docker build -t blobgres \
+    <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Install and start<button type="button" class="copy-code" aria-label="Copy install command" title="Copy install command"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
+    <pre tabindex="0" aria-label="Install and start example"><code>npm install blobgres bun
+npx blobgres dev</code></pre>
+  </div>
+          <details>
+            <summary>Port 8080 in use?<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+            <p>Use port 8793 instead. Change localhost:8080 to localhost:8793 in the commands below.</p>
+            <div class="editor">
+    <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Alternate port<button type="button" class="copy-code" aria-label="Copy alternate command" title="Copy alternate command"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
+    <pre tabindex="0" aria-label="Alternate port example"><code>npx blobgres dev --port 8793</code></pre>
+  </div>
+          </details>
+          <details>
+            <summary>Back up to a bucket<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+            <p>Set the S3_* variables to ship every database to R2, S3 or Tigris. Delete the .blobgres folder and the next request restores the database from the bucket.</p>
+            <div class="editor">
+    <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>With a bucket<button type="button" class="copy-code" aria-label="Copy command with a bucket" title="Copy command with a bucket"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
+    <pre tabindex="0" aria-label="With a bucket example"><code>S3_ENDPOINT=https://&lt;account&gt;.r2.cloudflarestorage.com \
+S3_BUCKET=blobgres S3_REGION=auto \
+S3_ACCESS_KEY_ID=... S3_SECRET_ACCESS_KEY=... \
+npx blobgres dev</code></pre>
+  </div>
+          </details>
+          <details>
+            <summary>Use Docker instead<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+            <p>Docker builds the server from the GitHub repo and runs it in the background on the same ports. docker rm -f blobgres stops it.</p>
+            <div class="editor">
+    <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Docker<button type="button" class="copy-code" aria-label="Copy Docker command" title="Copy Docker command"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
+    <pre tabindex="0" aria-label="Docker example"><code>docker build -t blobgres \
   https://github.com/TimMikeladze/blobgres.git
 docker run -d --name blobgres \
   -p 127.0.0.1:8080:8080 -p 127.0.0.1:55432:5432 \
   -e BLOBGRES_TOKEN=dev-token \
   -e BLOBGRES_PGWIRE_PORT=5432 -e BLOBGRES_PGWIRE_SSL=off \
-  -v blobgres-data:/data \
-  blobgres</code></pre>
-  </div>
-          <details>
-            <summary>Port 8080 in use?<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-            <p>Build the image as above, then publish the API on port 8793 instead. Change localhost:8080 to localhost:8793 in the commands below.</p>
-            <div class="editor">
-    <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Alternate port<button type="button" class="copy-code" aria-label="Copy alternate Docker command" title="Copy alternate Docker command"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
-    <pre tabindex="0" aria-label="Alternate port example"><code>docker run -d --name blobgres \
-  -p 127.0.0.1:8793:8080 -p 127.0.0.1:55432:5432 \
-  -e BLOBGRES_TOKEN=dev-token \
-  -e BLOBGRES_PGWIRE_PORT=5432 -e BLOBGRES_PGWIRE_SSL=off \
-  -v blobgres-data:/data \
-  blobgres</code></pre>
-  </div>
-          </details>
-          <details>
-            <summary>Back up to a bucket<svg viewBox="0 0 24 24" class="icon down" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-            <p>Build the image as above, then pass the S3_* variables to ship every database to R2, S3 or Tigris. Delete the volume and the next request restores the database from the bucket.</p>
-            <div class="editor">
-    <div class="bar"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>With a bucket<button type="button" class="copy-code" aria-label="Copy Docker command with a bucket" title="Copy Docker command with a bucket"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
-    <pre tabindex="0" aria-label="With a bucket example"><code>docker run -d --name blobgres \
-  -p 127.0.0.1:8080:8080 -p 127.0.0.1:55432:5432 \
-  -e BLOBGRES_TOKEN=dev-token \
-  -e BLOBGRES_PGWIRE_PORT=5432 -e BLOBGRES_PGWIRE_SSL=off \
-  -e S3_ENDPOINT=https://&lt;account&gt;.r2.cloudflarestorage.com \
-  -e S3_BUCKET=blobgres -e S3_REGION=auto \
-  -e S3_ACCESS_KEY_ID=... -e S3_SECRET_ACCESS_KEY=... \
   -v blobgres-data:/data \
   blobgres</code></pre>
   </div>
@@ -491,9 +490,9 @@ curl -X POST localhost:8080/v1/tenants/acme/query \
   </div>
       </section>
 <section id="install">
-        <div><h2>Add the client</h2><p>Install the TypeScript client in your app and point it at the server. It runs on Vercel, Workers, Node, Bun and in browsers.</p></div><div class="editor">
+        <div><h2>Add the client</h2><p>The same package has the TypeScript client. Install it in your app and point it at the server. The client runs on Vercel, Workers, Node, Bun and in browsers.</p></div><div class="editor">
     <div class="bar"><span class="ts">TS</span>app.ts<button type="button" class="copy-code" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" class="icon copy" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2ZM15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg><svg viewBox="0 0 24 24" class="icon check" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg></button></div>
-    <pre tabindex="0" aria-label="app.ts example"><code class="numbered"><span class="line"><span class="comment">// bun add blobgres</span></span>
+    <pre tabindex="0" aria-label="app.ts example"><code class="numbered"><span class="line"><span class="comment">// npm install blobgres</span></span>
 <span class="line"></span>
 <span class="line"><span class="keyword">import</span> { createClient } <span class="keyword">from</span> <span class="string">"blobgres/client"</span>;</span>
 <span class="line"></span>
