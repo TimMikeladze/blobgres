@@ -17,5 +17,6 @@ bun run verify
 
 # The site pages are checked in and show the version. Naming the files keeps stray ones out of the commit.
 bunx bumpp package.json site/index.html site/guide.html site/workbench.html --commit --push --tag "$@"
-bunx changelogithub
+tag="v$(node -p 'require("./package.json").version')"
+bash scripts/release-notes.sh "$tag" | gh release create "$tag" --verify-tag --title "$tag" --notes-file -
 bun publish --access public

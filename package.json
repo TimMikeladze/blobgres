@@ -69,7 +69,6 @@
     "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",
     "bumpp": "^12.3.0",
-    "changelogithub": "^15.0.5",
     "drizzle-orm": "^0.45.4",
     "kysely": "^0.29.9",
     "pg": "^8.23.1",
