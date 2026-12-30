@@ -37,7 +37,7 @@ test("the hero shows the call that creates a database", () => {
   expect(call).toContain('db.<span class="fn">query</span>(');
 });
 
-test("Get started leads straight to the published image and a first query", () => {
+test("Get started leads straight to a Docker build and a first query", () => {
   const html = render();
   expect(html).toMatch(/class="primary" href="#examples">.*Get started<\/a>/);
   expect(html).not.toContain("private repository");
@@ -48,9 +48,9 @@ test("Get started leads straight to the published image and a first query", () =
   expect(start).toContain('<div id="try-psql" hidden>');
   const commands = [...start.matchAll(/<pre[^>]*><code>([^<]+)<\/code><\/pre>/g)].map(m => m[1]);
   expect(commands).toHaveLength(3);
-  expect(commands[0]).toStartWith("docker run -d --name blobgres");
+  expect(commands[0]).toStartWith("docker build -t blobgres \\\n  https://github.com/TimMikeladze/blobgres.git\ndocker run -d --name blobgres");
   expect(commands[0]).toContain("-p 127.0.0.1:8080:8080 -p 127.0.0.1:55432:5432");
-  expect(commands[0]).toEndWith("ghcr.io/timmikeladze/blobgres");
+  expect(commands[0]).toEndWith("-v blobgres-data:/data \\\n  blobgres");
   expect(commands[1]).toContain("localhost:8080/v1/tenants/acme/query");
   for (const c of commands.slice(1)) expect(c).toStartWith("curl -X POST localhost:8080/v1/tenants/acme/create");
   expect(commands[1]).toContain('{"sql":"select 1 as one"}');
@@ -119,7 +119,8 @@ for (const layout of layouts) {
   });
 
   test(`${layout} uses the local Docker port and has valid navigation targets`, () => {
-    expect(html).toContain("ghcr.io/timmikeladze/blobgres");
+    expect(html).toContain("docker build -t blobgres");
+    expect(html).not.toContain("ghcr.io");
     expect(html).toContain("curl -X POST localhost:8080/v1/tenants/acme/create");
     expect(html).toContain("curl -X POST localhost:8080/v1/tenants/acme/query");
     const ids = [...html.matchAll(/ id="([^"]+)"/g)].map(m => m[1]);

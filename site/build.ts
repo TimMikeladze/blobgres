@@ -42,7 +42,10 @@ export const layouts = [...pages, "workbench"] as const;
 type Layout = typeof layouts[number];
 
 const description = "Serverless Postgres on object storage. Postgres 19 compiled to WASM, with its data in S3, R2 or Tigris.";
-const image = "ghcr.io/timmikeladze/blobgres";
+// No image is published: Docker builds it from the repo.
+const image = "blobgres";
+const dockerBuild = `docker build -t ${image} \\
+  https://github.com/TimMikeladze/blobgres.git`;
 const dockerRun = (port = 8080, extra: string[] = []) => [
   "docker run -d --name blobgres",
   `-p 127.0.0.1:${port}:8080 -p 127.0.0.1:55432:5432`,
@@ -52,7 +55,7 @@ const dockerRun = (port = 8080, extra: string[] = []) => [
   "-v blobgres-data:/data",
   image,
 ].join(" \\\n  ");
-const docker = dockerRun();
+const docker = `${dockerBuild}\n${dockerRun()}`;
 const alternatePort = dockerRun(8793);
 const withBucket = dockerRun(8080, [
   "-e S3_ENDPOINT=https://<account>.r2.cloudflarestorage.com",
@@ -137,7 +140,7 @@ if (versions.length) {
 ] as const;
 
 const recipes = [
-  { id: "local", label: "Run locally", symbol: "terminal", note: "Start the blobgres image in the background. It serves HTTP on port 8080 and pgwire on 55432, and keeps databases in the blobgres-data volume. docker rm -f blobgres stops it.", code: docker, file: "Shell" },
+  { id: "local", label: "Run locally", symbol: "terminal", note: "Build the Docker image from the GitHub repo and start it in the background. It serves HTTP on port 8080 and pgwire on 55432, and keeps databases in the blobgres-data volume. docker rm -f blobgres stops it.", code: docker, file: "Shell" },
   { id: "request", label: "Send a query", symbol: "code", note: "Create the acme database and query it. The response includes {\"one\":1}.", code: request, file: "curl" },
   { id: "install", label: "Add the client", symbol: "file", note: "Install the TypeScript client in your app and point it at the server. It runs on Vercel, Workers, Node, Bun and in browsers.", code: `// ${install}\n\n${connect}`, file: "app.ts" },
   { id: "history", label: "Choose a saved version", symbol: "branch", note: "Fork the current database, or a version from its history. This example needs at least four saved versions.", code: fork, file: "preview.ts" },
@@ -316,7 +319,7 @@ function localStart() {
   return `<section id="examples" class="start frame" aria-labelledby="start-title">
     <div>
       <h2 id="start-title">Run your first query</h2>
-      <p>Start the server from the published Docker image. Databases are kept in a local volume until you add a bucket.</p>
+      <p>Docker builds the server from the GitHub repo, then runs it. Databases are kept in a local volume until you add a bucket.</p>
       <p>Then create the <code>acme</code> database and send it a query.</p>
       <a class="setup" href="./guide.html#local">Setup guide${glyph("arrow")}</a>
     </div>
@@ -386,12 +389,12 @@ function guide() {
           ${editor("Start the server", code, "Copy Docker command")}
           <details>
             <summary>Port 8080 in use?${glyph("down")}</summary>
-            <p>Publish the API on port 8793 instead. Change localhost:8080 to localhost:8793 in the commands below.</p>
+            <p>Build the image as above, then publish the API on port 8793 instead. Change localhost:8080 to localhost:8793 in the commands below.</p>
             ${editor("Alternate port", alternatePort, "Copy alternate Docker command")}
           </details>
           <details>
             <summary>Back up to a bucket${glyph("down")}</summary>
-            <p>Pass the S3_* variables to ship every database to R2, S3 or Tigris. Delete the volume and the next request restores the database from the bucket.</p>
+            <p>Build the image as above, then pass the S3_* variables to ship every database to R2, S3 or Tigris. Delete the volume and the next request restores the database from the bucket.</p>
             ${editor("With a bucket", withBucket, "Copy Docker command with a bucket")}
           </details>
         </div>` : editor(file, code)}

@@ -15,13 +15,13 @@ How it works covers opening a database, vector search, backups, forks and recove
 
 ## Quickstart
 
-The page is written for users of the released project: the repo is public, the client is `blobgres` on npm and the Bun host image is `ghcr.io/timmikeladze/blobgres`. No command needs a checkout except the Cloudflare deploy, which clones the repo first. Keep the dark overview and make the first query the primary action. The two HTML pages must work offline.
+The page is written for users of the released project: the repo is public, the client is `blobgres` on npm and `docker build` makes the Bun host image from the GitHub URL. No image is published. No command needs a checkout except the Cloudflare deploy, which clones the repo first. Keep the dark overview and make the first query the primary action. The two HTML pages must work offline.
 
 - [x] Put the commands directly after the hero and specs. Link to them from the hero ("Get started") and navigation.
-- [x] Start with `docker run -d` on the published image, publishing 8080 and 55432 on 127.0.0.1. Show the expected result and offer curl and psql.
+- [x] Start with `docker build` from the GitHub URL and `docker run -d`, publishing 8080 and 55432 on 127.0.0.1. Show the expected result and offer curl and psql.
 - [x] Next steps: `bun add blobgres` with `createClient`, forking a saved version, deploying to Cloudflare.
 - [x] The guide adds the 8793 port variant and the `S3_*` variables for backing up to a bucket.
-- [x] Check the curl and psql commands against the image built locally under the published tag.
+- [x] Check the curl and psql commands against an image built from the GitHub URL.
 
 ## Hero diagram
 
