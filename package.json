@@ -2,6 +2,12 @@
   "name": "blobgres",
   "version": "0.1.0",
   "license": "MIT",
+  "homepage": "https://blobgres.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TimMikeladze/blobgres.git"
+  },
+  "bugs": "https://github.com/TimMikeladze/blobgres/issues",
   "type": "module",
   "description": "Multi-tenant Postgres (PGlite) on Cloudflare Durable Objects, replicated to S3/R2.",
   "exports": {
@@ -97,6 +103,6 @@
     "@aws-sdk/client-s3": "^3.1188.0"
   },
   "bin": {
-    "blobgres": "./bin/blobgres.mjs"
+    "blobgres": "bin/blobgres.mjs"
   }
 }
