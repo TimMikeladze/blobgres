@@ -235,9 +235,14 @@ footer .icon { width: 16px; }
 
 :root {
   --inset: clamp(24px, 4vw, 54px);
-  --wire: #078b67; --trace: #a6c9bd; --slab: #f1fbf7;
+  /* Faces of the hero's solids, then the same for acme's. */
+  --edge: #a3adb3; --top: #fff; --left: #e9edef; --right: #d9dfe2;
+  --lit-edge: #007a58; --lit-top: #a5f3d3; --lit-left: #5fdcac; --lit-right: #35c390;
 }
-:root[data-theme=dark] { --wire: #44d5a3; --trace: #284039; --slab: #0d241e; }
+:root[data-theme=dark] {
+  --edge: #56636a; --top: #252d32; --left: #1a2125; --right: #12171a;
+  --lit-edge: #a4ffdd; --lit-top: #56dba8; --lit-left: #249a73; --lit-right: #17694f;
+}
 header .wrap, footer .wrap { padding-inline: var(--inset); }
 header .github { padding-left: 25px; border-left: 1px solid var(--outline); }
 main { border-inline: 1px solid var(--rule); }
@@ -249,8 +254,7 @@ main { border-inline: 1px solid var(--rule); }
   opacity: .7;
 }
 .frame::after { left: auto; right: -6px; }
-.hero { display: grid; grid-template-columns: 47% 53%; align-items: center; padding-block: clamp(28px, 4vw, 56px); }
-.pitch { padding-block: 28px; padding-right: 24px; }
+.hero { container-type: inline-size; padding-block: clamp(24px, 3.4vw, 42px) 30px; }
 h1 { font-size: clamp(42px, 4.6vw, 62px); font-weight: 570; letter-spacing: -.035em; max-width: 11em; text-wrap: balance; }
 h1 span { color: var(--accent); }
 .pitch p { font-size: clamp(16px, 1.35vw, 18px); margin-top: 22px; max-width: 29em; line-height: 1.55; text-wrap: pretty; }
@@ -261,33 +265,90 @@ h1 span { color: var(--accent); }
   font-size: 13px; line-height: 1.7; white-space: pre; overflow-x: auto;
 }
 .primary, .secondary { min-height: 44px; }
-.topology { width: 106%; margin: 0 0 0 -2%; container-type: inline-size; }
-.topology svg { display: block; width: 100%; stroke-linejoin: round; text-anchor: middle; }
+.topology { margin: 30px 0 0; }
+.topology svg { display: block; width: 100%; stroke-linejoin: round; stroke-linecap: round; text-anchor: middle; overflow: visible; }
+.topology .compact { display: none; }
 .topology text {
-  font: 590 16px "DM Sans", sans-serif; fill: var(--ink);
-  stroke: var(--paper); stroke-width: 6px; paint-order: stroke;
+  font: 600 16px "DM Sans", sans-serif; fill: var(--ink);
+  stroke: var(--paper); stroke-width: 5px; paint-order: stroke;
 }
+.topology .hosted text { stroke: var(--surface); }
 .topology .detail { font-size: 14px; font-weight: 450; fill: var(--body); }
-.topology .heading { fill: var(--accent); }
-.topology .customer { font: 14px var(--mono); }
-.topology .active text { fill: var(--accent); }
-.topology .active use, .topology use[href="#chip"] { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--wire) 23%, transparent)); }
-.topology .idle use { opacity: .67; }
-.topology .idle text { fill: var(--body); }
-.topology .host { fill: var(--slab); fill-opacity: .16; stroke: var(--mark-detail); stroke-dasharray: 3 5; }
-.route, .idle-route, .lookup { fill: none; stroke: var(--accent); stroke-width: 1.5; marker-end: url(#arrow); }
-.idle-route, .lookup { opacity: .5; }
-.idle-route.backup { opacity: .34; }
-.lookup { marker-start: url(#arrow); }
-.backup { stroke-dasharray: 5 4; }
-.deployment[aria-hidden=true] { display: none; }
-.topology figcaption { display: grid; justify-items: center; margin-top: 6px; }
+.topology .customer { font: 14px var(--mono); fill: var(--body); }
+.topology .customer.lit { font-weight: 600; fill: var(--accent); }
+.topology .hosted .host { text-anchor: start; font-size: 13px; stroke: none; }
+.solid { stroke: var(--edge); stroke-width: 1; }
+.solid .top { fill: var(--top); }
+.solid .left { fill: var(--left); }
+.solid .right, .solid .side { fill: var(--right); }
+.lit, .lit .top { stroke: var(--lit-edge); }
+.lit .top { fill: var(--lit-top); }
+.lit .left { fill: var(--lit-left); }
+.lit .right, .lit .side { fill: var(--lit-right); }
+.lit .side, .lit .left, .lit .right { stroke: var(--lit-edge); }
+.solid .shadow { fill: var(--paper); stroke: none; opacity: .5; }
+.solid.lit .shadow { fill: var(--accent); opacity: .1; }
+.solid .ink { fill: none; stroke: var(--edge); stroke-width: 2; }
+.solid .glow { fill: none; stroke: var(--accent); stroke-width: 3; }
+.solid .dot { fill: var(--accent); stroke: none; }
+.solid .screen { fill: var(--paper); }
+.slab { stroke: var(--outline); }
+.slab .top { fill: var(--surface); }
+.slab .left { fill: var(--rule); }
+.slab .right { fill: var(--raised); }
+.route { fill: none; stroke: var(--accent); stroke-width: 2; }
+.route .head { fill: var(--accent); stroke-width: 1; }
+.route.quiet { stroke: var(--edge); stroke-width: 1.5; }
+.route.quiet .head { fill: var(--edge); }
+.route.backup path:not(.head) { stroke-dasharray: 6 6; }
+.route .pulse { stroke: var(--ink); stroke-width: 3; stroke-dasharray: 0 101; }
+.badge circle { fill: var(--accent); stroke: var(--paper); stroke-width: 3; }
+.topology .badge text { font-size: 13px; font-weight: 700; fill: var(--on-accent); stroke: none; }
+.badge.later circle { fill: var(--paper); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.topology .badge.later text { fill: var(--accent); }
+.steps { list-style: none; counter-reset: step; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px 26px; }
+.steps li { counter-increment: step; position: relative; padding-left: 34px; }
+.steps li::before {
+  content: counter(step); position: absolute; left: 0; top: -1px; width: 23px; height: 23px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--accent); color: var(--on-accent);
+}
+.steps li:last-child::before { background: none; color: var(--accent); border: 1.5px dashed var(--accent); }
+.steps strong { display: block; font-size: 15px; line-height: 1.4; }
+.steps p { font-size: 14px; line-height: 1.5; margin-top: 3px; text-wrap: pretty; }
 .deploy { display: flex; align-items: center; gap: 12px; }
 .deploy > span { font-size: 13px; color: var(--muted); white-space: nowrap; }
-.topology:not(:has(input[value=cloudflare]:checked)) [data-deployment=cloudflare],
-.topology:not(:has(input[value=aws]:checked)) [data-deployment=aws],
-.topology:not(:has(input[value=microvm]:checked)) [data-deployment=microvm],
-.topology:not(:has(input[value=fly]:checked)) [data-deployment=fly] { display: none; }
+/* With room for it, the scene fills the hero and the text sits in its empty corner. The call stands over the app. */
+@container (min-width: 1030px) {
+  .pitch { position: absolute; z-index: 1; }
+  .call { position: absolute; z-index: 1; top: calc(20cqw + 102px); overflow: visible; }
+  .call::after { content: ""; position: absolute; left: 66px; top: 100%; height: 48px; border-left: 1px dashed var(--accent); }
+  .topology { margin: 0; }
+  .deploy { justify-content: end; }
+  .topology svg { width: calc(100% + 2 * var(--inset)); margin: 124px calc(-1 * var(--inset)) 0; }
+}
+@container (min-width: 640px) and (max-width: 1029px) {
+  .pitch { float: left; width: 54%; }
+  .call { margin: 0 0 0 auto; }
+  .topology { clear: both; padding-top: 30px; margin: 0; }
+  .steps { grid-template-columns: 1fr 1fr; }
+}
+@container (max-width: 820px) {
+  .topology text { font-size: 20px; stroke-width: 6px; }
+  .topology .detail, .topology .customer { font-size: 18px; }
+  .topology .hosted .host { font-size: 15px; }
+}
+@container (max-width: 639px) {
+  .topology .wide { display: none; }
+  .topology .compact { display: block; max-width: 520px; }
+  .topology text { font-size: 28px; stroke-width: 8px; }
+  .topology .customer { font-size: 25px; }
+  .topology .detail { display: none; }
+  .topology .hosted .host { font-size: 18px; }
+  .topology .badge text { font-size: 23px; }
+  .steps { grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 12px; }
+  .deploy { flex-direction: column; align-items: start; gap: 8px; margin-bottom: 14px; }
+  .topology .platforms span { font-size: 12px; padding: 6px 2cqw; }
+}
 .platforms {
   display: flex; width: fit-content; margin: 0; padding: 3px; gap: 2px;
   background: var(--surface); border: 1px solid var(--rule); border-radius: 8px;
@@ -302,22 +363,8 @@ h1 span { color: var(--accent); }
 .platforms input:checked + span {
   color: var(--accent); background: var(--selected); border-color: color-mix(in srgb, var(--accent) 24%, transparent);
 }
-@container (max-width: 500px) {
-  .topology text { font-size: 20px; }
-  .topology .detail { font-size: 18px; transform: translateY(3px); }
-  .topology .extra { transform: translateY(6px); }
-  .topology .customer { font-size: 18px; }
-  .platforms span { font-size: 12px; padding: 6px 1.8cqw; }
-  .deploy { flex-direction: column; gap: 8px; }
-}
-@container (max-width: 390px) {
-  .topology text { font-size: 22px; }
-  .topology .detail { font-size: 19px; transform: translateY(4px); }
-  .topology .extra { transform: translateY(8px); }
-  .topology .customer { font-size: 20px; }
-}
 @container (max-width: 330px) {
-  .platforms span { font-size: 11px; padding-inline: 4px; }
+  .topology .platforms span { font-size: 11px; padding-inline: 3px; white-space: nowrap; }
 }
 .spec {
   border-block: 1px solid var(--rule); display: flex; align-items: center;
@@ -363,8 +410,9 @@ h1 span { color: var(--accent); }
   .shell .copy-code[data-feedback="Select Copy"]::after { display: block; font-size: 11px; line-height: 1.2; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .deployment[aria-hidden=false] .route.backup { animation: backup 650ms ease-out; }
-  @keyframes backup { from { stroke-dashoffset: 36; } }
+  .route .pulse { animation: pulse 3.6s linear infinite; }
+  .route.log .pulse { animation-delay: 1.2s; }
+  @keyframes pulse { from { stroke-dasharray: 9 101; stroke-dashoffset: 9; } 45%, to { stroke-dasharray: 9 101; stroke-dashoffset: -101; } }
 }
 .choices { margin: 20px 0 0 -12px; }
 .choices label { display: block; position: relative; cursor: pointer; }
@@ -399,7 +447,6 @@ h1 span { color: var(--accent); }
   .actions { gap: 9px; }
   .primary, .secondary { padding-inline: 13px; }
   h1 { font-size: 37px; }
-  .pitch { padding: 14px 18px 14px 0; }
   .pitch p { font-size: 15px; }
   .spec { display: grid; grid-template-columns: repeat(2,1fr); gap: 15px; }
   .spec div:last-child:nth-child(odd) { grid-column: 1 / -1; }
@@ -413,10 +460,7 @@ h1 span { color: var(--accent); }
 @media (max-width: 700px) {
   header .wrap, footer .wrap { padding-inline: 0; }
   header .github { border-left: 0; padding: 0; }
-  .hero { grid-template-columns: minmax(0,1fr); padding-block: 18px 10px; }
-  .pitch { padding: 14px 0 10px; }
   h1 { font-size: clamp(32px, 9vw, 48px); }
-  .topology { width: min(106%, 540px); margin: 10px auto; justify-self: center; }
   .spec svg { display: none; }
   .spec div { display: block; }
   .spec dd { font-size: 13px; }
@@ -424,7 +468,6 @@ h1 span { color: var(--accent); }
 }
 @media (max-width: 460px) {
   :root { --inset: 15px; }
-  .topology { width: 110%; margin-left: -5%; }
   .actions { gap: 7px; }
   .primary, .secondary { font-size: 13px; }
   .spec { grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -494,8 +537,7 @@ h1 span { color: var(--accent); }
       const show = () => {
         for (const option of choices.querySelectorAll("input[aria-controls]")) {
           const panel = document.getElementById(option.getAttribute("aria-controls"));
-          if (panel instanceof SVGElement) panel.setAttribute("aria-hidden", String(!option.checked));
-          else panel.hidden = !option.checked;
+          panel.hidden = !option.checked;
         }
       };
       choices.onchange = show;
@@ -577,241 +619,310 @@ h1 span { color: var(--accent); }
       <div class="pitch">
         <h1>Serverless Postgres on object storage<span>.</span></h1>
         <p>One call creates a database. blobgres saves it to S3, R2 or Tigris, so you can fork or restore any version.</p>
-        <code class="call"><span class="keyword">const</span> db = client.<span class="fn">tenant</span>(<span class="string">"acme"</span>);
-<span class="keyword">await</span> db.<span class="fn">create</span>();
-<span class="keyword">await</span> db.<span class="fn">query</span>(<span class="string">"select 1"</span>);</code>
         <div class="actions"><a class="primary" href="#examples"><svg viewBox="0 0 24 24" class="icon terminal" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>Get started</a><a class="secondary" href="./guide.html"><svg viewBox="0 0 24 24" class="icon book" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14"/></svg>Read docs</a></div>
       </div>
-      <figure class="topology">
-  <svg viewBox="0 0 600 360" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-  <pattern id="layout" width="44" height="22" patternUnits="userSpaceOnUse">
-    <path fill="none" stroke="var(--trace)" stroke-width=".75" d="M0 0 44 22M0 22 44 0"/>
-  </pattern>
-  <pattern id="cells" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="matrix(1 .5 -1 .5 0 0)">
-    <path d="M0 .4h9M.4 0v9" fill="none" stroke="var(--wire)" stroke-width=".65"/>
-    <circle cx="1" cy="1" r=".86" fill="var(--wire)"/>
-  </pattern>
-  <radialGradient id="vignette"><stop offset=".33" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
-  <mask id="fade"><rect width="600" height="360" fill="url(#vignette)"/></mask>
-  <linearGradient id="edge">
-    <stop stop-color="var(--wire)" stop-opacity=".52"/><stop offset=".26" stop-color="var(--wire)" stop-opacity=".12"/>
-    <stop offset=".65" stop-color="var(--wire)" stop-opacity=".04"/><stop offset=".86" stop-color="var(--wire)" stop-opacity=".35"/>
-    <stop offset="1" stop-color="var(--wire)" stop-opacity=".14"/>
-  </linearGradient>
-  <linearGradient id="surface" x1="0" y1="0" x2=".75" y2="1">
-    <stop stop-color="var(--wire)" stop-opacity=".44"/><stop offset=".55" stop-color="var(--wire)" stop-opacity=".04"/><stop offset="1" stop-color="var(--wire)" stop-opacity=".3"/>
-  </linearGradient>
-  <marker id="arrow" orient="auto-start-reverse" markerWidth="9" markerHeight="10" refX="7" refY="5" markerUnits="userSpaceOnUse">
-    <path d="M0 0 8 5 0 10 2 5Z" fill="var(--accent)"/>
-  </marker>
-  <g id="plate" stroke="var(--wire)" fill="var(--slab)">
-    <path d="M-50 0 0-25 50 0v10L0 35 -50 10Z"/>
-    <path d="M-50 0 0 25 50 0v10L0 35 -50 10Z" fill="url(#edge)"/>
-    <path d="M0 25v10M-46 9l12 6m4 2 3 1.5m4 2 2 1M30 15l15-7.5" stroke-width="2"/>
-    <path d="M-50 0 0-25 50 0 0 25Z" fill="url(#surface)"/>
-    <path d="M-50 0 0-25 50 0 0 25Z" fill="url(#cells)" opacity=".6"/>
-  </g>
-  <g id="app" stroke="var(--wire)" fill="var(--slab)">
-    <use href="#plate"/>
-    <g transform="matrix(1 .5 0 1 -28 -59)">
-      <path d="M0 0 6-6H62V39L56 45H0Z"/>
-      <path d="M0 0 6-6H62V39L56 45V0Z" fill="url(#edge)"/>
-      <rect width="56" height="45" fill="url(#surface)"/>
-      <path d="M0 10H56M5 5h2m3 0h2m3 0h2" stroke-width="1.6"/>
-      <path d="M15 19l9 8-9 8m13 0h12" stroke="var(--accent)" stroke-width="2.7" fill="none"/>
-    </g>
-  </g>
-  <g id="chip">
-    <use href="#plate" y="1" transform="scale(1.1)"/>
-    <use href="#plate" y="-11" transform="scale(1.1)"/>
-    <g transform="translate(0 -12) matrix(1 .5 -1 .5 0 0)" fill="var(--accent)">
-      <path d="M-14-14h12v12h-12ZM2-14h12v12H2ZM-14 2h12v12h-12Z"/>
-      <path d="M2 2h12v12H2Z" opacity=".45"/>
-    </g>
-  </g>
-  <g id="disk">
-    <path d="M-23 0v11a23 9 0 0 0 46 0V0Z"/>
-    <path d="M-23 0v11a23 9 0 0 0 46 0V0Z" fill="url(#edge)"/>
-    <ellipse rx="23" ry="9"/>
-    <ellipse rx="23" ry="9" fill="url(#surface)"/>
-    <circle cx="15" cy="12.5" r="1.25" fill="var(--accent)" stroke="none"/>
-  </g>
-  <g id="db" stroke="var(--wire)" fill="var(--slab)">
-    <use href="#plate" transform="scale(.83)"/>
-    <use href="#disk" y="-12"/>
-    <use href="#disk" y="-24"/>
-    <use href="#disk" y="-36"/>
-    <ellipse cy="-36" rx="17" ry="6" fill="url(#cells)" stroke-width=".7"/>
-  </g>
-  <g id="bucket" stroke="var(--wire)" fill="var(--slab)">
-    <use href="#plate"/>
-    <path d="M-29-45l6 44a23 10 0 0 0 46 0l6-44Z"/>
-    <path d="M-29-45l6 44a23 10 0 0 0 46 0l6-44Z" fill="url(#edge)"/>
-    <ellipse cy="-45" rx="29" ry="11" fill="url(#surface)"/>
-    <ellipse cy="-45" rx="23" ry="8"/>
-    <path d="M-28-36a28 11 0 0 0 56 0M-24-8a24 10 0 0 0 48 0" fill="none"/>
-    <path d="M-8-15v6m5-8v9m5-9v9m5-7v6" stroke-width="2"/>
-  </g>
-</defs>
-    <rect mask="url(#fade)" width="600" height="360" fill="url(#layout)"/>
-    <g id="view-cloudflare" class="deployment" role="img" aria-label="Your app sends an HTTP request for the acme database. A Cloudflare Worker checks access and routes it to that database’s Durable Object. Each object runs Postgres and saves writes locally before replying. Backups go to R2 or S3 in the background." aria-hidden="false">
-    <text x="370" y="22" class="heading">Durable Objects</text>
-    <text x="370" y="41" class="detail">Postgres + local storage</text>
-    <path class="route" d="M108 190H142"/>
-    <path class="idle-route" d="M264 190q12 0 12-12v-75q0-11 11-11h44"/>
-    <path class="idle-route" d="M264 190q12 0 12 12v79q0 11 11 11h44"/>
-    <path class="route" d="M259 190H322"/>
-    <g transform="translate(58 190)">
-    <use href="#app"/>
-    <text y="58">Your app</text>
-    <text y="78" class="detail">HTTP</text>
-  </g>
-    <g transform="translate(203 190)">
-    <use href="#chip"/>
-    <text y="58">Worker</text>
-    <text y="78" class="detail">Routes by ID</text>
-  </g>
-    <g class="idle" transform="translate(370 92)">
-      <use href="#db" transform="scale(.78)"/><text y="40" class="customer">orbit</text>
-    </g>
-    <g class="active" transform="translate(370 190)">
-      <use href="#db"/><text y="48" class="customer">acme</text>
-    </g>
-    <g class="idle" transform="translate(370 292)">
-      <use href="#db" transform="scale(.78)"/><text y="40" class="customer">northwind</text>
-    </g>
-    <path class="idle-route backup" d="M406 92H454q9 0 9 9v59q0 8 8 8h39"/>
-    <path class="idle-route backup" d="M406 292H454q9 0 9-9v-60q0-8 8-8h42"/>
-      <path class="route backup" d="M414 190H483"/>
-      <g transform="translate(540 190)">
-    <use href="#bucket"/>
-    <text y="58">R2 or S3</text>
-    <text y="78" class="detail">Backups</text>
-  </g>
-  </g><g id="view-aws" class="deployment" role="img" aria-label="Your app connects over HTTP to one Bun host on EC2 or Fargate. The host runs each Postgres database separately. It logs writes to S3 before replying and saves snapshots in the background." aria-hidden="true"><rect class="host" x="123" width="320" y="17" height="335" rx="12"/>
-    <text x="285" y="22" class="heading">One EC2 instance or Fargate task</text>
-    <text x="285" y="41" class="detail">Separate Postgres databases</text>
-    <path class="route" d="M108 190H142"/>
-    <path class="idle-route" d="M264 190q12 0 12-12v-75q0-11 11-11h44"/>
-    <path class="idle-route" d="M264 190q12 0 12 12v79q0 11 11 11h44"/>
-    <path class="route" d="M259 190H322"/>
-    <g transform="translate(58 190)">
-    <use href="#app"/>
-    <text y="58">Your app</text>
-    <text y="78" class="detail">HTTP</text>
-  </g>
-    <g transform="translate(203 190)">
-    <use href="#chip"/>
-    <text y="58">Bun host</text>
-    <text y="78" class="detail">Routes by ID</text>
-  </g>
-    <g class="idle" transform="translate(370 92)">
-      <use href="#db" transform="scale(.78)"/><text y="40" class="customer">orbit</text>
-    </g>
-    <g class="active" transform="translate(370 190)">
-      <use href="#db"/><text y="48" class="customer">acme</text>
-    </g>
-    <g class="idle" transform="translate(370 292)">
-      <use href="#db" transform="scale(.78)"/><text y="40" class="customer">northwind</text>
-    </g>
-    <path class="idle-route backup" d="M406 92H454q9 0 9 9v59q0 8 8 8h39"/>
-    <path class="idle-route backup" d="M406 292H454q9 0 9-9v-60q0-8 8-8h42"/>
-    <path class="route" d="M410 184H489"/>
-    <path class="route backup" d="M413 196H484"/>
-    <g transform="translate(540 190)">
-    <use href="#bucket"/>
-    <text y="58">S3</text>
-    <text y="78" class="detail">Write log</text>
-  </g>
-    <text x="540" y="286" class="detail extra">+ snapshots</text>
-  </g><g id="view-microvm" class="deployment" role="img" aria-label="A router looks up the acme database’s host in the S3 registry and starts a Lambda MicroVM if needed. Each database runs in its own VM. It logs writes to S3 Express before replying and saves snapshots to S3 in the background." aria-hidden="true">
-    <text x="370" y="22" class="heading">Lambda MicroVMs</text>
-    <text x="370" y="41" class="detail">Postgres per VM</text>
-    <path class="route" d="M108 190H142"/>
-    <path class="idle-route" d="M264 190q12 0 12-12v-75q0-11 11-11h44"/>
-    <path class="idle-route" d="M264 190q12 0 12 12v79q0 11 11 11h44"/>
-    <path class="route" d="M259 190H322"/>
-    <g transform="translate(58 190)">
-    <use href="#app"/>
-    <text y="58">Your app</text>
-    <text y="78" class="detail">HTTP</text>
-  </g>
-    <g transform="translate(203 190)">
-    <use href="#chip"/>
-    <text y="58">Router</text>
-    <text y="78" class="detail">Routes by ID</text>
-  </g>
-    <g class="idle" transform="translate(370 92)">
-      <use href="#db" transform="scale(.78)"/><text y="40" class="customer">orbit</text>
-    </g>
-    <g class="active" transform="translate(370 190)">
-      <use href="#db"/><text y="48" class="customer">acme</text>
-    </g>
-    <g class="idle" transform="translate(370 292)">
-      <use href="#db" transform="scale(.78)"/><text y="40" class="customer">northwind</text>
-    </g>
-    <path class="route" d="M414 190h26q8 0 8-8V99q0-8 8-8h27"/>
-      <path class="route backup" d="M440 190q8 0 8 8v57q0 8 8 8h27"/>
-      <g transform="translate(540 91)">
-    <use href="#bucket"/>
-    <text y="58">S3 Express</text>
-    <text y="78" class="detail">Write log</text>
-  </g>
-      <g transform="translate(540 263)">
-    <use href="#bucket"/>
-    <text y="58">S3</text>
-    <text y="78" class="detail">Snapshots</text>
-  </g>
-      <path d="M203 144V99" class="lookup"/>
-      <use href="#bucket" transform="translate(203 73) scale(.57)"/>
-      <text x="203" y="24">S3 registry</text>
-  </g><g id="view-fly" class="deployment" role="img" aria-label="Your app connects over HTTP to one Fly Machine. Its Bun host keeps each Postgres database separately on the volume. It logs writes to Tigris before replying and saves snapshots there in the background." aria-hidden="true"><rect class="host" x="123" width="320" y="17" height="335" rx="12"/>
-    <text x="285" y="22" class="heading">One Fly Machine + volume</text>
-    <text x="285" y="41" class="detail">Separate Postgres databases</text>
-    <path class="route" d="M108 190H142"/>
-    <path class="idle-route" d="M264 190q12 0 12-12v-75q0-11 11-11h44"/>
-    <path class="idle-route" d="M264 190q12 0 12 12v79q0 11 11 11h44"/>
-    <path class="route" d="M259 190H322"/>
-    <g transform="translate(58 190)">
-    <use href="#app"/>
-    <text y="58">Your app</text>
-    <text y="78" class="detail">HTTP</text>
-  </g>
-    <g transform="translate(203 190)">
-    <use href="#chip"/>
-    <text y="58">Bun host</text>
-    <text y="78" class="detail">Routes by ID</text>
-  </g>
-    <g class="idle" transform="translate(370 92)">
-      <use href="#db" transform="scale(.78)"/><text y="40" class="customer">orbit</text>
-    </g>
-    <g class="active" transform="translate(370 190)">
-      <use href="#db"/><text y="48" class="customer">acme</text>
-    </g>
-    <g class="idle" transform="translate(370 292)">
-      <use href="#db" transform="scale(.78)"/><text y="40" class="customer">northwind</text>
-    </g>
-    <path class="idle-route backup" d="M406 92H454q9 0 9 9v59q0 8 8 8h39"/>
-    <path class="idle-route backup" d="M406 292H454q9 0 9-9v-60q0-8 8-8h42"/>
-    <path class="route" d="M410 184H489"/>
-    <path class="route backup" d="M413 196H484"/>
-    <g transform="translate(540 190)">
-    <use href="#bucket"/>
-    <text y="58">Tigris</text>
-    <text y="78" class="detail">Write log</text>
-  </g>
-    <text x="540" y="286" class="detail extra">+ snapshots</text>
-  </g>
-  </svg>
-  <figcaption>
-    <div class="deploy"><span id="deploy-label">Deploy on</span>
-      <div class="platforms" role="radiogroup" aria-labelledby="deploy-label">
-        <label><input type="radio" name="deployment" value="cloudflare" aria-controls="view-cloudflare" checked><span>Cloudflare</span></label><label><input type="radio" name="deployment" value="aws" aria-controls="view-aws"><span>AWS host</span></label><label><input type="radio" name="deployment" value="microvm" aria-controls="view-microvm"><span>AWS MicroVMs</span></label><label><input type="radio" name="deployment" value="fly" aria-controls="view-fly"><span>Fly.io</span></label>
-      </div>
+      <code class="call"><span class="keyword">const</span> db = client.<span class="fn">tenant</span>(<span class="string">"acme"</span>);
+<span class="keyword">await</span> db.<span class="fn">create</span>();
+<span class="keyword">await</span> db.<span class="fn">query</span>(<span class="string">"select 1"</span>);</code>
+      <div class="topology">
+  <div class="deploy"><span id="deploy-label">Deploy on</span>
+    <div class="platforms" role="radiogroup" aria-labelledby="deploy-label">
+      <label><input type="radio" name="deployment" value="cloudflare" aria-controls="view-cloudflare" checked><span>Cloudflare</span></label><label><input type="radio" name="deployment" value="aws" aria-controls="view-aws"><span>AWS host</span></label><label><input type="radio" name="deployment" value="microvm" aria-controls="view-microvm"><span>AWS MicroVMs</span></label><label><input type="radio" name="deployment" value="fly" aria-controls="view-fly"><span>Fly.io</span></label>
     </div>
-  </figcaption>
-</figure>
+  </div>
+  <div id="view-cloudflare" class="deployment">
+    <svg class="wide" viewBox="0 0 1180 450" aria-hidden="true">
+    
+    <g class="route quiet"><path d="M467.6 225.9L703.6 315.6Q717.6 320.9 731.6 315.6L797 290.7"/><path class="head" d="M802 288.8L795.5 295.5L784.5 291.3Z"/></g>
+    <g class="route quiet"><path d="M467.6 225.9L578.6 268.1Q592.6 273.4 606.6 268.1L672 243.2"/><path class="head" d="M677 241.3L670.5 248L659.5 243.8Z"/></g>
+    <g class="route quiet backup"><path d="M872 262.2L1106 173.3Q1120 168 1106 162.7L929 95.4"/><path class="head" d="M924 93.5L930.5 100.2L941.5 96Z"/></g><g class="route quiet backup"><path d="M747 214.7L995 120.5"/></g>
+    <g class="route request"><path d="M166 340.5L284 295.7"/><path class="pulse" pathLength="100" d="M166 340.5L284 295.7"/><path class="head" d="M289 293.8L282.5 300.4L271.5 296.3Z"/></g>
+    <g class="route request"><path d="M379 259.6L541 198"/><path class="pulse" pathLength="100" d="M379 259.6L541 198"/><path class="head" d="M546 196.1L539.5 202.8L528.5 198.6Z"/></g>
+    
+    
+    <g class="route backup"><path d="M630 164.2L811 95.4"/><path class="head" d="M816 93.5L809.5 100.2L798.5 96Z"/></g>
+    <g class="solid"><path class="left" d="M772 73L870 110.2L870 103.2L772 66Z"/><path class="right" d="M870 110.2L968 73L968 66L870 103.2Z"/><path class="top" d="M772 66L870 28.8L968 66L870 103.2Z"/><g class="lit"><path class="left" d="M849 44L870 51.9L870 17.9L849 10Z"/><path class="right" d="M870 51.9L891 44L891 10L870 17.9Z"/><path class="top" d="M849 10L870 2L891 10L870 17.9Z"/><path class="left" d="M820 55L841 63L841 39L820 31Z"/><path class="right" d="M841 63L862 55L862 31L841 39Z"/><path class="top" d="M820 31L841 23L862 31L841 39Z"/><path class="left" d="M791 66L812 74L812 59L791 51Z"/><path class="right" d="M812 74L833 66L833 51L812 59Z"/><path class="top" d="M791 51L812 43L833 51L812 59Z"/></g><g class="quiet"><path class="left" d="M878 55L899 63L899 46L878 38Z"/><path class="right" d="M899 63L920 55L920 38L899 46Z"/><path class="top" d="M878 38L899 30L920 38L899 46Z"/><path class="left" d="M849 66L870 74L870 63L849 55Z"/><path class="right" d="M870 74L891 66L891 55L870 63Z"/><path class="top" d="M849 55L870 47L891 55L870 63Z"/><path class="left" d="M820 77L841 85L841 74L820 66Z"/><path class="right" d="M841 85L862 77L862 66L841 74Z"/><path class="top" d="M820 66L841 58L862 66L841 74Z"/></g><g class="quiet"><path class="left" d="M907 66L928 74L928 63L907 55Z"/><path class="right" d="M928 74L949 66L949 55L928 63Z"/><path class="top" d="M907 55L928 47L949 55L928 63Z"/><path class="left" d="M878 77L899 85L899 77L878 69Z"/><path class="right" d="M899 85L920 77L920 69L899 77Z"/><path class="top" d="M878 69L899 61L920 69L899 77Z"/><path class="left" d="M849 88L870 96L870 90L849 82Z"/><path class="right" d="M870 96L891 88L891 82L870 90Z"/><path class="top" d="M849 82L870 74.1L891 82L870 90Z"/></g></g><g class="solid lit"><ellipse class="shadow" cx="590" cy="179.4" rx="51.3" ry="19.5"/><path class="side" d="M552 162.4V179.4A38 14.4 0 0 0 628 179.4V162.4Z"/>
+        <ellipse class="top" cx="590" cy="162.4" rx="38" ry="14.4"/><path class="side" d="M552 141.9V158.9A38 14.4 0 0 0 628 158.9V141.9Z"/>
+        <ellipse class="top" cx="590" cy="141.9" rx="38" ry="14.4"/><path class="side" d="M552 121.4V138.4A38 14.4 0 0 0 628 138.4V121.4Z"/>
+        <ellipse class="top" cx="590" cy="121.4" rx="38" ry="14.4"/></g><g class="solid quiet"><ellipse class="shadow" cx="715" cy="226.9" rx="41" ry="15.6"/><path class="side" d="M684.6 213.3V226.9A30.4 11.6 0 0 0 745.4 226.9V213.3Z"/>
+        <ellipse class="top" cx="715" cy="213.3" rx="30.4" ry="11.6"/><path class="side" d="M684.6 196.9V210.5A30.4 11.6 0 0 0 745.4 210.5V196.9Z"/>
+        <ellipse class="top" cx="715" cy="196.9" rx="30.4" ry="11.6"/><path class="side" d="M684.6 180.5V194.1A30.4 11.6 0 0 0 745.4 194.1V180.5Z"/>
+        <ellipse class="top" cx="715" cy="180.5" rx="30.4" ry="11.6"/></g><g class="solid"><path class="left" d="M253 276.3L335 307.5L335 298.5L253 267.3Z"/><path class="right" d="M335 307.5L417 276.3L417 267.3L335 298.5Z"/><path class="top" d="M253 267.3L335 236.1L417 267.3L335 298.5Z"/><path class="left" d="M261 264.3L335 292.4L335 283.4L261 255.3Z"/><path class="right" d="M335 292.4L409 264.3L409 255.3L335 283.4Z"/><path class="top" d="M261 255.3L335 227.2L409 255.3L335 283.4Z"/>
+      <g transform="matrix(1 -0.38 1 0.38 335 255.3)"><path class="ink" d="M-8 0Q0 0 0 8V22H26M0 8V-14Q0-22 8-22H26"/><path class="glow" d="M-27 0H26"/><circle class="dot" cx="-27" r="4.5"/></g></g><g class="solid quiet"><ellipse class="shadow" cx="840" cy="274.4" rx="41" ry="15.6"/><path class="side" d="M809.6 260.8V274.4A30.4 11.6 0 0 0 870.4 274.4V260.8Z"/>
+        <ellipse class="top" cx="840" cy="260.8" rx="30.4" ry="11.6"/><path class="side" d="M809.6 244.4V258A30.4 11.6 0 0 0 870.4 258V244.4Z"/>
+        <ellipse class="top" cx="840" cy="244.4" rx="30.4" ry="11.6"/><path class="side" d="M809.6 228V241.6A30.4 11.6 0 0 0 870.4 241.6V228Z"/>
+        <ellipse class="top" cx="840" cy="228" rx="30.4" ry="11.6"/></g>
+    <g class="solid"><path class="left" d="M52 361.8L110 383.8L110 378.8L52 356.8Z"/><path class="right" d="M110 383.8L188 354.2L188 349.2L110 378.8Z"/><path class="top" d="M52 356.8L130 327.2L188 349.2L110 378.8Z"/><g transform="matrix(1 -0.38 1 0.38 120 353)"><path class="ink" d="M-30-8H30M-30 1H30M-30 10H30"/><path class="ink" d="M-10 21H10"/></g>
+      <path class="left" d="M52 356.8L56 358.3L56 304.3L52 302.8Z"/><path class="right" d="M56 358.3L134 328.7L134 274.7L56 304.3Z"/><path class="top" d="M52 302.8L130 273.2L134 274.7L56 304.3Z"/>
+      <g transform="matrix(1 -0.38 0 1 56 304.3)"><rect class="screen" x="4" y="4" width="70" height="45" rx="2"/><path class="glow" d="M13 17l8 7-8 7M27 32H42"/></g></g>
+    <g class="badge"><circle cx="227.5" cy="317.1" r="11"/><text x="227.5" y="321.7">1</text></g><g class="badge"><circle cx="506.8" cy="211" r="11"/><text x="506.8" y="215.6">2</text></g>
+    <g class="badge later"><circle cx="730" cy="126.2" r="11"/><text x="730" y="130.8">4</text></g>
+    <text x="120" y="405">Your app</text>
+    <text x="335" y="323.3">blobgres Worker</text>
+    <text x="590" y="223.4" class="customer lit">acme</text>
+    <g class="badge"><circle cx="530.2" cy="168.4" r="11"/><text x="530.2" y="173">3</text></g>
+    <text x="715" y="266.9" class="customer">orbit</text>
+    <text x="840" y="314.4" class="customer">northwind</text>
+    <text x="870" y="131">R2 or S3</text><text x="870" y="149" class="detail">Backups</text>
+    
+  </svg><svg class="compact" viewBox="0 0 790 500" aria-hidden="true">
+    
+    <g class="route quiet"><path d="M315 236.5L531 344.5Q545 351.5 559 344.5L575 336.5"/><path class="head" d="M580 334L573.5 342.7L562.5 337.3Z"/></g>
+    <g class="route quiet"><path d="M315 236.5L423 290.5Q437 297.5 451 290.5L467 282.5"/><path class="head" d="M472 280L465.5 288.7L454.5 283.3Z"/></g>
+    <g class="route quiet backup"><path d="M650 299L760 244Q774 237 760 230L603 151.5"/><path class="head" d="M598 149L604.5 157.7L615.5 152.3Z"/></g><g class="route quiet backup"><path d="M542 245L666 183"/></g>
+    <g class="route request"><path d="M130 329L185 301.5"/><path class="pulse" pathLength="100" d="M130 329L185 301.5"/><path class="head" d="M190 299L183.5 307.7L172.5 302.3Z"/></g>
+    <g class="route request"><path d="M280 254L339 224.5"/><path class="pulse" pathLength="100" d="M280 254L339 224.5"/><path class="head" d="M344 222L337.5 230.7L326.5 225.3Z"/></g>
+    
+    
+    <g class="route backup"><path d="M428 180L485 151.5"/><path class="head" d="M490 149L483.5 157.7L472.5 152.3Z"/></g>
+    <g class="solid"><path class="left" d="M446 122L544 171L544 164L446 115Z"/><path class="right" d="M544 171L642 122L642 115L544 164Z"/><path class="top" d="M446 115L544 66L642 115L544 164Z"/><g class="lit"><path class="left" d="M523 86L544 96.5L544 62.5L523 52Z"/><path class="right" d="M544 96.5L565 86L565 52L544 62.5Z"/><path class="top" d="M523 52L544 41.5L565 52L544 62.5Z"/><path class="left" d="M494 100.5L515 111L515 87L494 76.5Z"/><path class="right" d="M515 111L536 100.5L536 76.5L515 87Z"/><path class="top" d="M494 76.5L515 66L536 76.5L515 87Z"/><path class="left" d="M465 115L486 125.5L486 110.5L465 100Z"/><path class="right" d="M486 125.5L507 115L507 100L486 110.5Z"/><path class="top" d="M465 100L486 89.5L507 100L486 110.5Z"/></g><g class="quiet"><path class="left" d="M552 100.5L573 111L573 94L552 83.5Z"/><path class="right" d="M573 111L594 100.5L594 83.5L573 94Z"/><path class="top" d="M552 83.5L573 73L594 83.5L573 94Z"/><path class="left" d="M523 115L544 125.5L544 114.5L523 104Z"/><path class="right" d="M544 125.5L565 115L565 104L544 114.5Z"/><path class="top" d="M523 104L544 93.5L565 104L544 114.5Z"/><path class="left" d="M494 129.5L515 140L515 129L494 118.5Z"/><path class="right" d="M515 140L536 129.5L536 118.5L515 129Z"/><path class="top" d="M494 118.5L515 108L536 118.5L515 129Z"/></g><g class="quiet"><path class="left" d="M581 115L602 125.5L602 114.5L581 104Z"/><path class="right" d="M602 125.5L623 115L623 104L602 114.5Z"/><path class="top" d="M581 104L602 93.5L623 104L602 114.5Z"/><path class="left" d="M552 129.5L573 140L573 132L552 121.5Z"/><path class="right" d="M573 140L594 129.5L594 121.5L573 132Z"/><path class="top" d="M552 121.5L573 111L594 121.5L573 132Z"/><path class="left" d="M523 144L544 154.5L544 148.5L523 138Z"/><path class="right" d="M544 154.5L565 144L565 138L544 148.5Z"/><path class="top" d="M523 138L544 127.5L565 138L544 148.5Z"/></g></g><g class="solid lit"><ellipse class="shadow" cx="388" cy="200" rx="51.3" ry="25.7"/><path class="side" d="M350 183V200A38 19 0 0 0 426 200V183Z"/>
+        <ellipse class="top" cx="388" cy="183" rx="38" ry="19"/><path class="side" d="M350 162.5V179.5A38 19 0 0 0 426 179.5V162.5Z"/>
+        <ellipse class="top" cx="388" cy="162.5" rx="38" ry="19"/><path class="side" d="M350 142V159A38 19 0 0 0 426 159V142Z"/>
+        <ellipse class="top" cx="388" cy="142" rx="38" ry="19"/></g><g class="solid quiet"><ellipse class="shadow" cx="510" cy="261" rx="41" ry="20.5"/><path class="side" d="M479.6 247.4V261A30.4 15.2 0 0 0 540.4 261V247.4Z"/>
+        <ellipse class="top" cx="510" cy="247.4" rx="30.4" ry="15.2"/><path class="side" d="M479.6 231V244.6A30.4 15.2 0 0 0 540.4 244.6V231Z"/>
+        <ellipse class="top" cx="510" cy="231" rx="30.4" ry="15.2"/><path class="side" d="M479.6 214.6V228.2A30.4 15.2 0 0 0 540.4 228.2V214.6Z"/>
+        <ellipse class="top" cx="510" cy="214.6" rx="30.4" ry="15.2"/></g><g class="solid"><path class="left" d="M154 276L236 317L236 308L154 267Z"/><path class="right" d="M236 317L318 276L318 267L236 308Z"/><path class="top" d="M154 267L236 226L318 267L236 308Z"/><path class="left" d="M162 264L236 301L236 292L162 255Z"/><path class="right" d="M236 301L310 264L310 255L236 292Z"/><path class="top" d="M162 255L236 218L310 255L236 292Z"/>
+      <g transform="matrix(1 -0.5 1 0.5 236 255)"><path class="ink" d="M-8 0Q0 0 0 8V22H26M0 8V-14Q0-22 8-22H26"/><path class="glow" d="M-27 0H26"/><circle class="dot" cx="-27" r="4.5"/></g></g><g class="solid quiet"><ellipse class="shadow" cx="618" cy="315" rx="41" ry="20.5"/><path class="side" d="M587.6 301.4V315A30.4 15.2 0 0 0 648.4 315V301.4Z"/>
+        <ellipse class="top" cx="618" cy="301.4" rx="30.4" ry="15.2"/><path class="side" d="M587.6 285V298.6A30.4 15.2 0 0 0 648.4 298.6V285Z"/>
+        <ellipse class="top" cx="618" cy="285" rx="30.4" ry="15.2"/><path class="side" d="M587.6 268.6V282.2A30.4 15.2 0 0 0 648.4 282.2V268.6Z"/>
+        <ellipse class="top" cx="618" cy="268.6" rx="30.4" ry="15.2"/></g>
+    <g class="solid"><path class="left" d="M16 357L74 386L74 381L16 352Z"/><path class="right" d="M74 386L152 347L152 342L74 381Z"/><path class="top" d="M16 352L94 313L152 342L74 381Z"/><g transform="matrix(1 -0.5 1 0.5 84 347)"><path class="ink" d="M-30-8H30M-30 1H30M-30 10H30"/><path class="ink" d="M-10 21H10"/></g>
+      <path class="left" d="M16 352L20 354L20 300L16 298Z"/><path class="right" d="M20 354L98 315L98 261L20 300Z"/><path class="top" d="M16 298L94 259L98 261L20 300Z"/>
+      <g transform="matrix(1 -0.5 0 1 20 300)"><rect class="screen" x="4" y="4" width="70" height="45" rx="2"/><path class="glow" d="M13 17l8 7-8 7M27 32H42"/></g></g>
+    <g class="badge"><circle cx="160" cy="314" r="18"/><text x="160" y="321.6">1</text></g><g class="badge"><circle cx="329.5" cy="229.2" r="18"/><text x="329.5" y="236.8">2</text></g>
+    <g class="badge later"><circle cx="466" cy="161" r="18"/><text x="466" y="168.6">4</text></g>
+    <text x="84" y="411">Your app</text>
+    <text x="236" y="335">blobgres</text>
+    <text x="388" y="256" class="customer lit">acme</text>
+    <g class="badge"><circle cx="308.6" cy="185.5" r="18"/><text x="308.6" y="193.1">3</text></g>
+    <text x="510" y="313" class="customer">orbit</text>
+    <text x="618" y="367" class="customer">northwind</text>
+    <text x="544" y="192">R2 or S3</text><text x="544" y="218" class="detail">Backups</text>
+    
+  </svg>
+    <ol class="steps"><li><strong>Your app asks for acme</strong><p>It sends a query over HTTP and names the database it wants.</p></li><li><strong>blobgres finds it</strong><p>A Worker checks your token and passes the query to acme.</p></li><li><strong>acme saves, then replies</strong><p>Each database is its own Postgres in a Durable Object, which stores the change.</p></li><li><strong>The bucket gets a copy</strong><p>Seconds later, in the background, the change is backed up to R2 or S3.</p></li></ol>
+  </div>
+<div id="view-aws" class="deployment" hidden>
+    <svg class="wide hosted" viewBox="0 0 1180 450" aria-hidden="true">
+    <g class="slab"><path class="left" d="M188 309L553 447.7L553 423.7L188 285Z"/><path class="right" d="M553 447.7L968 290L968 266L553 423.7Z"/><path class="top" d="M188 285L603 127.3L968 266L553 423.7Z"/>
+      <g transform="matrix(1 -0.38 0 1 553 423.7)"><text class="host" x="26" y="17">One EC2 instance or Fargate task</text></g></g>
+    <g class="route quiet"><path d="M467.6 225.9L703.6 315.6Q717.6 320.9 731.6 315.6L797 290.7"/><path class="head" d="M802 288.8L795.5 295.5L784.5 291.3Z"/></g>
+    <g class="route quiet"><path d="M467.6 225.9L578.6 268.1Q592.6 273.4 606.6 268.1L672 243.2"/><path class="head" d="M677 241.3L670.5 248L659.5 243.8Z"/></g>
+    <g class="route quiet backup"><path d="M872 262.2L1106 173.3Q1120 168 1106 162.7L929 95.4"/><path class="head" d="M924 93.5L930.5 100.2L941.5 96Z"/></g><g class="route quiet backup"><path d="M747 214.7L995 120.5"/></g>
+    <g class="route request"><path d="M166 340.5L284 295.7"/><path class="pulse" pathLength="100" d="M166 340.5L284 295.7"/><path class="head" d="M289 293.8L282.5 300.4L271.5 296.3Z"/></g>
+    <g class="route request"><path d="M379 259.6L541 198"/><path class="pulse" pathLength="100" d="M379 259.6L541 198"/><path class="head" d="M546 196.1L539.5 202.8L528.5 198.6Z"/></g>
+    
+    <g class="route log"><path d="M621 160.8L802 92"/><path class="pulse" pathLength="100" d="M621 160.8L802 92"/><path class="head" d="M807 90.1L800.5 96.7L789.5 92.6Z"/></g>
+    <g class="route backup"><path d="M641 168.4L822 99.6"/><path class="head" d="M827 97.7L820.5 104.3L809.5 100.2Z"/></g>
+    <g class="solid"><path class="left" d="M772 73L870 110.2L870 103.2L772 66Z"/><path class="right" d="M870 110.2L968 73L968 66L870 103.2Z"/><path class="top" d="M772 66L870 28.8L968 66L870 103.2Z"/><g class="lit"><path class="left" d="M849 44L870 51.9L870 17.9L849 10Z"/><path class="right" d="M870 51.9L891 44L891 10L870 17.9Z"/><path class="top" d="M849 10L870 2L891 10L870 17.9Z"/><path class="left" d="M820 55L841 63L841 39L820 31Z"/><path class="right" d="M841 63L862 55L862 31L841 39Z"/><path class="top" d="M820 31L841 23L862 31L841 39Z"/><path class="left" d="M791 66L812 74L812 59L791 51Z"/><path class="right" d="M812 74L833 66L833 51L812 59Z"/><path class="top" d="M791 51L812 43L833 51L812 59Z"/></g><g class="quiet"><path class="left" d="M878 55L899 63L899 46L878 38Z"/><path class="right" d="M899 63L920 55L920 38L899 46Z"/><path class="top" d="M878 38L899 30L920 38L899 46Z"/><path class="left" d="M849 66L870 74L870 63L849 55Z"/><path class="right" d="M870 74L891 66L891 55L870 63Z"/><path class="top" d="M849 55L870 47L891 55L870 63Z"/><path class="left" d="M820 77L841 85L841 74L820 66Z"/><path class="right" d="M841 85L862 77L862 66L841 74Z"/><path class="top" d="M820 66L841 58L862 66L841 74Z"/></g><g class="quiet"><path class="left" d="M907 66L928 74L928 63L907 55Z"/><path class="right" d="M928 74L949 66L949 55L928 63Z"/><path class="top" d="M907 55L928 47L949 55L928 63Z"/><path class="left" d="M878 77L899 85L899 77L878 69Z"/><path class="right" d="M899 85L920 77L920 69L899 77Z"/><path class="top" d="M878 69L899 61L920 69L899 77Z"/><path class="left" d="M849 88L870 96L870 90L849 82Z"/><path class="right" d="M870 96L891 88L891 82L870 90Z"/><path class="top" d="M849 82L870 74.1L891 82L870 90Z"/></g></g><g class="solid lit"><ellipse class="shadow" cx="590" cy="179.4" rx="51.3" ry="19.5"/><path class="side" d="M552 162.4V179.4A38 14.4 0 0 0 628 179.4V162.4Z"/>
+        <ellipse class="top" cx="590" cy="162.4" rx="38" ry="14.4"/><path class="side" d="M552 141.9V158.9A38 14.4 0 0 0 628 158.9V141.9Z"/>
+        <ellipse class="top" cx="590" cy="141.9" rx="38" ry="14.4"/><path class="side" d="M552 121.4V138.4A38 14.4 0 0 0 628 138.4V121.4Z"/>
+        <ellipse class="top" cx="590" cy="121.4" rx="38" ry="14.4"/></g><g class="solid quiet"><ellipse class="shadow" cx="715" cy="226.9" rx="41" ry="15.6"/><path class="side" d="M684.6 213.3V226.9A30.4 11.6 0 0 0 745.4 226.9V213.3Z"/>
+        <ellipse class="top" cx="715" cy="213.3" rx="30.4" ry="11.6"/><path class="side" d="M684.6 196.9V210.5A30.4 11.6 0 0 0 745.4 210.5V196.9Z"/>
+        <ellipse class="top" cx="715" cy="196.9" rx="30.4" ry="11.6"/><path class="side" d="M684.6 180.5V194.1A30.4 11.6 0 0 0 745.4 194.1V180.5Z"/>
+        <ellipse class="top" cx="715" cy="180.5" rx="30.4" ry="11.6"/></g><g class="solid"><path class="left" d="M253 276.3L335 307.5L335 298.5L253 267.3Z"/><path class="right" d="M335 307.5L417 276.3L417 267.3L335 298.5Z"/><path class="top" d="M253 267.3L335 236.1L417 267.3L335 298.5Z"/><path class="left" d="M261 264.3L335 292.4L335 283.4L261 255.3Z"/><path class="right" d="M335 292.4L409 264.3L409 255.3L335 283.4Z"/><path class="top" d="M261 255.3L335 227.2L409 255.3L335 283.4Z"/>
+      <g transform="matrix(1 -0.38 1 0.38 335 255.3)"><path class="ink" d="M-8 0Q0 0 0 8V22H26M0 8V-14Q0-22 8-22H26"/><path class="glow" d="M-27 0H26"/><circle class="dot" cx="-27" r="4.5"/></g></g><g class="solid quiet"><ellipse class="shadow" cx="840" cy="274.4" rx="41" ry="15.6"/><path class="side" d="M809.6 260.8V274.4A30.4 11.6 0 0 0 870.4 274.4V260.8Z"/>
+        <ellipse class="top" cx="840" cy="260.8" rx="30.4" ry="11.6"/><path class="side" d="M809.6 244.4V258A30.4 11.6 0 0 0 870.4 258V244.4Z"/>
+        <ellipse class="top" cx="840" cy="244.4" rx="30.4" ry="11.6"/><path class="side" d="M809.6 228V241.6A30.4 11.6 0 0 0 870.4 241.6V228Z"/>
+        <ellipse class="top" cx="840" cy="228" rx="30.4" ry="11.6"/></g>
+    <g class="solid"><path class="left" d="M52 361.8L110 383.8L110 378.8L52 356.8Z"/><path class="right" d="M110 383.8L188 354.2L188 349.2L110 378.8Z"/><path class="top" d="M52 356.8L130 327.2L188 349.2L110 378.8Z"/><g transform="matrix(1 -0.38 1 0.38 120 353)"><path class="ink" d="M-30-8H30M-30 1H30M-30 10H30"/><path class="ink" d="M-10 21H10"/></g>
+      <path class="left" d="M52 356.8L56 358.3L56 304.3L52 302.8Z"/><path class="right" d="M56 358.3L134 328.7L134 274.7L56 304.3Z"/><path class="top" d="M52 302.8L130 273.2L134 274.7L56 304.3Z"/>
+      <g transform="matrix(1 -0.38 0 1 56 304.3)"><rect class="screen" x="4" y="4" width="70" height="45" rx="2"/><path class="glow" d="M13 17l8 7-8 7M27 32H42"/></g></g>
+    <g class="badge"><circle cx="227.5" cy="317.1" r="11"/><text x="227.5" y="321.7">1</text></g><g class="badge"><circle cx="506.8" cy="211" r="11"/><text x="506.8" y="215.6">2</text></g>
+    <g class="badge"><circle cx="717" cy="124.3" r="11"/><text x="717" y="128.9">3</text></g><g class="badge later"><circle cx="763" cy="122" r="11"/><text x="763" y="126.6">4</text></g>
+    <text x="120" y="405">Your app</text>
+    <text x="335" y="323.3">blobgres server</text>
+    <text x="590" y="223.4" class="customer lit">acme</text>
+    
+    <text x="715" y="266.9" class="customer">orbit</text>
+    <text x="840" y="314.4" class="customer">northwind</text>
+    <text x="870" y="131">S3</text><text x="870" y="149" class="detail">Changes + snapshots</text>
+    
+  </svg><svg class="compact hosted" viewBox="0 0 790 500" aria-hidden="true">
+    <g class="slab"><path class="left" d="M118 313L486 497L486 463L118 279Z"/><path class="right" d="M486 497L770 355L770 321L486 463Z"/><path class="top" d="M118 279L402 137L770 321L486 463Z"/>
+      <g transform="matrix(1 -0.5 0 1 486 463)"><text class="host" x="14" y="23">One EC2 instance or Fargate task</text></g></g>
+    <g class="route quiet"><path d="M315 236.5L531 344.5Q545 351.5 559 344.5L575 336.5"/><path class="head" d="M580 334L573.5 342.7L562.5 337.3Z"/></g>
+    <g class="route quiet"><path d="M315 236.5L423 290.5Q437 297.5 451 290.5L467 282.5"/><path class="head" d="M472 280L465.5 288.7L454.5 283.3Z"/></g>
+    <g class="route quiet backup"><path d="M650 299L760 244Q774 237 760 230L603 151.5"/><path class="head" d="M598 149L604.5 157.7L615.5 152.3Z"/></g><g class="route quiet backup"><path d="M542 245L666 183"/></g>
+    <g class="route request"><path d="M130 329L185 301.5"/><path class="pulse" pathLength="100" d="M130 329L185 301.5"/><path class="head" d="M190 299L183.5 307.7L172.5 302.3Z"/></g>
+    <g class="route request"><path d="M280 254L339 224.5"/><path class="pulse" pathLength="100" d="M280 254L339 224.5"/><path class="head" d="M344 222L337.5 230.7L326.5 225.3Z"/></g>
+    
+    <g class="route log"><path d="M419 175.5L476 147"/><path class="pulse" pathLength="100" d="M419 175.5L476 147"/><path class="head" d="M481 144.5L474.5 153.2L463.5 147.8Z"/></g>
+    <g class="route backup"><path d="M439 185.5L496 157"/><path class="head" d="M501 154.5L494.5 163.2L483.5 157.8Z"/></g>
+    <g class="solid"><path class="left" d="M446 122L544 171L544 164L446 115Z"/><path class="right" d="M544 171L642 122L642 115L544 164Z"/><path class="top" d="M446 115L544 66L642 115L544 164Z"/><g class="lit"><path class="left" d="M523 86L544 96.5L544 62.5L523 52Z"/><path class="right" d="M544 96.5L565 86L565 52L544 62.5Z"/><path class="top" d="M523 52L544 41.5L565 52L544 62.5Z"/><path class="left" d="M494 100.5L515 111L515 87L494 76.5Z"/><path class="right" d="M515 111L536 100.5L536 76.5L515 87Z"/><path class="top" d="M494 76.5L515 66L536 76.5L515 87Z"/><path class="left" d="M465 115L486 125.5L486 110.5L465 100Z"/><path class="right" d="M486 125.5L507 115L507 100L486 110.5Z"/><path class="top" d="M465 100L486 89.5L507 100L486 110.5Z"/></g><g class="quiet"><path class="left" d="M552 100.5L573 111L573 94L552 83.5Z"/><path class="right" d="M573 111L594 100.5L594 83.5L573 94Z"/><path class="top" d="M552 83.5L573 73L594 83.5L573 94Z"/><path class="left" d="M523 115L544 125.5L544 114.5L523 104Z"/><path class="right" d="M544 125.5L565 115L565 104L544 114.5Z"/><path class="top" d="M523 104L544 93.5L565 104L544 114.5Z"/><path class="left" d="M494 129.5L515 140L515 129L494 118.5Z"/><path class="right" d="M515 140L536 129.5L536 118.5L515 129Z"/><path class="top" d="M494 118.5L515 108L536 118.5L515 129Z"/></g><g class="quiet"><path class="left" d="M581 115L602 125.5L602 114.5L581 104Z"/><path class="right" d="M602 125.5L623 115L623 104L602 114.5Z"/><path class="top" d="M581 104L602 93.5L623 104L602 114.5Z"/><path class="left" d="M552 129.5L573 140L573 132L552 121.5Z"/><path class="right" d="M573 140L594 129.5L594 121.5L573 132Z"/><path class="top" d="M552 121.5L573 111L594 121.5L573 132Z"/><path class="left" d="M523 144L544 154.5L544 148.5L523 138Z"/><path class="right" d="M544 154.5L565 144L565 138L544 148.5Z"/><path class="top" d="M523 138L544 127.5L565 138L544 148.5Z"/></g></g><g class="solid lit"><ellipse class="shadow" cx="388" cy="200" rx="51.3" ry="25.7"/><path class="side" d="M350 183V200A38 19 0 0 0 426 200V183Z"/>
+        <ellipse class="top" cx="388" cy="183" rx="38" ry="19"/><path class="side" d="M350 162.5V179.5A38 19 0 0 0 426 179.5V162.5Z"/>
+        <ellipse class="top" cx="388" cy="162.5" rx="38" ry="19"/><path class="side" d="M350 142V159A38 19 0 0 0 426 159V142Z"/>
+        <ellipse class="top" cx="388" cy="142" rx="38" ry="19"/></g><g class="solid quiet"><ellipse class="shadow" cx="510" cy="261" rx="41" ry="20.5"/><path class="side" d="M479.6 247.4V261A30.4 15.2 0 0 0 540.4 261V247.4Z"/>
+        <ellipse class="top" cx="510" cy="247.4" rx="30.4" ry="15.2"/><path class="side" d="M479.6 231V244.6A30.4 15.2 0 0 0 540.4 244.6V231Z"/>
+        <ellipse class="top" cx="510" cy="231" rx="30.4" ry="15.2"/><path class="side" d="M479.6 214.6V228.2A30.4 15.2 0 0 0 540.4 228.2V214.6Z"/>
+        <ellipse class="top" cx="510" cy="214.6" rx="30.4" ry="15.2"/></g><g class="solid"><path class="left" d="M154 276L236 317L236 308L154 267Z"/><path class="right" d="M236 317L318 276L318 267L236 308Z"/><path class="top" d="M154 267L236 226L318 267L236 308Z"/><path class="left" d="M162 264L236 301L236 292L162 255Z"/><path class="right" d="M236 301L310 264L310 255L236 292Z"/><path class="top" d="M162 255L236 218L310 255L236 292Z"/>
+      <g transform="matrix(1 -0.5 1 0.5 236 255)"><path class="ink" d="M-8 0Q0 0 0 8V22H26M0 8V-14Q0-22 8-22H26"/><path class="glow" d="M-27 0H26"/><circle class="dot" cx="-27" r="4.5"/></g></g><g class="solid quiet"><ellipse class="shadow" cx="618" cy="315" rx="41" ry="20.5"/><path class="side" d="M587.6 301.4V315A30.4 15.2 0 0 0 648.4 315V301.4Z"/>
+        <ellipse class="top" cx="618" cy="301.4" rx="30.4" ry="15.2"/><path class="side" d="M587.6 285V298.6A30.4 15.2 0 0 0 648.4 298.6V285Z"/>
+        <ellipse class="top" cx="618" cy="285" rx="30.4" ry="15.2"/><path class="side" d="M587.6 268.6V282.2A30.4 15.2 0 0 0 648.4 282.2V268.6Z"/>
+        <ellipse class="top" cx="618" cy="268.6" rx="30.4" ry="15.2"/></g>
+    <g class="solid"><path class="left" d="M16 357L74 386L74 381L16 352Z"/><path class="right" d="M74 386L152 347L152 342L74 381Z"/><path class="top" d="M16 352L94 313L152 342L74 381Z"/><g transform="matrix(1 -0.5 1 0.5 84 347)"><path class="ink" d="M-30-8H30M-30 1H30M-30 10H30"/><path class="ink" d="M-10 21H10"/></g>
+      <path class="left" d="M16 352L20 354L20 300L16 298Z"/><path class="right" d="M20 354L98 315L98 261L20 300Z"/><path class="top" d="M16 298L94 259L98 261L20 300Z"/>
+      <g transform="matrix(1 -0.5 0 1 20 300)"><rect class="screen" x="4" y="4" width="70" height="45" rx="2"/><path class="glow" d="M13 17l8 7-8 7M27 32H42"/></g></g>
+    <g class="badge"><circle cx="160" cy="314" r="18"/><text x="160" y="321.6">1</text></g><g class="badge"><circle cx="329.5" cy="229.2" r="18"/><text x="329.5" y="236.8">2</text></g>
+    <g class="badge"><circle cx="453" cy="158.5" r="18"/><text x="453" y="166.1">3</text></g><g class="badge later"><circle cx="499" cy="155.5" r="18"/><text x="499" y="163.1">4</text></g>
+    <text x="84" y="411">Your app</text>
+    <text x="236" y="335">blobgres</text>
+    <text x="388" y="256" class="customer lit">acme</text>
+    
+    <text x="510" y="313" class="customer">orbit</text>
+    <text x="618" y="367" class="customer">northwind</text>
+    <text x="544" y="192">S3</text><text x="544" y="218" class="detail">Changes + snapshots</text>
+    
+  </svg>
+    <ol class="steps"><li><strong>Your app asks for acme</strong><p>It sends a query over HTTP and names the database it wants.</p></li><li><strong>blobgres opens it</strong><p>The server checks your token and starts acme if it is asleep.</p></li><li><strong>acme saves, then replies</strong><p>Each database is its own Postgres on that server. The change goes to S3 first.</p></li><li><strong>The bucket gets a snapshot</strong><p>Snapshots go to S3 in the background, so a restart is quick.</p></li></ol>
+  </div>
+<div id="view-microvm" class="deployment" hidden>
+    <svg class="wide" viewBox="0 0 1180 450" aria-hidden="true">
+    
+    <g class="route quiet"><path d="M467.6 225.9L703.6 315.6Q717.6 320.9 731.6 315.6L797 290.7"/><path class="head" d="M802 288.8L795.5 295.5L784.5 291.3Z"/></g>
+    <g class="route quiet"><path d="M467.6 225.9L578.6 268.1Q592.6 273.4 606.6 268.1L672 243.2"/><path class="head" d="M677 241.3L670.5 248L659.5 243.8Z"/></g>
+    
+    <g class="route request"><path d="M166 340.5L284 295.7"/><path class="pulse" pathLength="100" d="M166 340.5L284 295.7"/><path class="head" d="M289 293.8L282.5 300.4L271.5 296.3Z"/></g>
+    <g class="route request"><path d="M379 259.6L541 198"/><path class="pulse" pathLength="100" d="M379 259.6L541 198"/><path class="head" d="M546 196.1L539.5 202.8L528.5 198.6Z"/></g>
+    <g class="route lookup"><path d="M381 293.8L436 314.7"/><path class="head" d="M441 316.6L434.5 309.9L423.5 314.1Z"/><path class="head" d="M381 293.8L387.5 300.4L398.5 296.3Z"/></g>
+    <g class="route log"><path d="M621 160.8L802 92"/><path class="pulse" pathLength="100" d="M621 160.8L802 92"/><path class="head" d="M807 90.1L800.5 96.7L789.5 92.6Z"/></g>
+    <g class="route backup"><path d="M641 168.4L727 135.7Q741 130.4 755 135.7L894 188.5Q908 193.8 922 188.5L989 163.1"/><path class="head" d="M994 161.2L987.5 167.8L976.5 163.6Z"/></g>
+    <g class="solid"><path class="left" d="M772 73L870 110.2L870 103.2L772 66Z"/><path class="right" d="M870 110.2L968 73L968 66L870 103.2Z"/><path class="top" d="M772 66L870 28.8L968 66L870 103.2Z"/><g class="lit"><path class="left" d="M849 44L870 51.9L870 17.9L849 10Z"/><path class="right" d="M870 51.9L891 44L891 10L870 17.9Z"/><path class="top" d="M849 10L870 2L891 10L870 17.9Z"/><path class="left" d="M820 55L841 63L841 39L820 31Z"/><path class="right" d="M841 63L862 55L862 31L841 39Z"/><path class="top" d="M820 31L841 23L862 31L841 39Z"/><path class="left" d="M791 66L812 74L812 59L791 51Z"/><path class="right" d="M812 74L833 66L833 51L812 59Z"/><path class="top" d="M791 51L812 43L833 51L812 59Z"/></g><g class="quiet"><path class="left" d="M878 55L899 63L899 46L878 38Z"/><path class="right" d="M899 63L920 55L920 38L899 46Z"/><path class="top" d="M878 38L899 30L920 38L899 46Z"/><path class="left" d="M849 66L870 74L870 63L849 55Z"/><path class="right" d="M870 74L891 66L891 55L870 63Z"/><path class="top" d="M849 55L870 47L891 55L870 63Z"/><path class="left" d="M820 77L841 85L841 74L820 66Z"/><path class="right" d="M841 85L862 77L862 66L841 74Z"/><path class="top" d="M820 66L841 58L862 66L841 74Z"/></g><g class="quiet"><path class="left" d="M907 66L928 74L928 63L907 55Z"/><path class="right" d="M928 74L949 66L949 55L928 63Z"/><path class="top" d="M907 55L928 47L949 55L928 63Z"/><path class="left" d="M878 77L899 85L899 77L878 69Z"/><path class="right" d="M899 85L920 77L920 69L899 77Z"/><path class="top" d="M878 69L899 61L920 69L899 77Z"/><path class="left" d="M849 88L870 96L870 90L849 82Z"/><path class="right" d="M870 96L891 88L891 82L870 90Z"/><path class="top" d="M849 82L870 74.1L891 82L870 90Z"/></g></g><g class="solid lit"><ellipse class="shadow" cx="590" cy="179.4" rx="51.3" ry="19.5"/><path class="side" d="M552 162.4V179.4A38 14.4 0 0 0 628 179.4V162.4Z"/>
+        <ellipse class="top" cx="590" cy="162.4" rx="38" ry="14.4"/><path class="side" d="M552 141.9V158.9A38 14.4 0 0 0 628 158.9V141.9Z"/>
+        <ellipse class="top" cx="590" cy="141.9" rx="38" ry="14.4"/><path class="side" d="M552 121.4V138.4A38 14.4 0 0 0 628 138.4V121.4Z"/>
+        <ellipse class="top" cx="590" cy="121.4" rx="38" ry="14.4"/></g><g class="solid quiet"><ellipse class="shadow" cx="715" cy="226.9" rx="41" ry="15.6"/><path class="side" d="M684.6 213.3V226.9A30.4 11.6 0 0 0 745.4 226.9V213.3Z"/>
+        <ellipse class="top" cx="715" cy="213.3" rx="30.4" ry="11.6"/><path class="side" d="M684.6 196.9V210.5A30.4 11.6 0 0 0 745.4 210.5V196.9Z"/>
+        <ellipse class="top" cx="715" cy="196.9" rx="30.4" ry="11.6"/><path class="side" d="M684.6 180.5V194.1A30.4 11.6 0 0 0 745.4 194.1V180.5Z"/>
+        <ellipse class="top" cx="715" cy="180.5" rx="30.4" ry="11.6"/></g><g class="solid"><path class="left" d="M253 276.3L335 307.5L335 298.5L253 267.3Z"/><path class="right" d="M335 307.5L417 276.3L417 267.3L335 298.5Z"/><path class="top" d="M253 267.3L335 236.1L417 267.3L335 298.5Z"/><path class="left" d="M261 264.3L335 292.4L335 283.4L261 255.3Z"/><path class="right" d="M335 292.4L409 264.3L409 255.3L335 283.4Z"/><path class="top" d="M261 255.3L335 227.2L409 255.3L335 283.4Z"/>
+      <g transform="matrix(1 -0.38 1 0.38 335 255.3)"><path class="ink" d="M-8 0Q0 0 0 8V22H26M0 8V-14Q0-22 8-22H26"/><path class="glow" d="M-27 0H26"/><circle class="dot" cx="-27" r="4.5"/></g></g><g class="solid quiet"><ellipse class="shadow" cx="840" cy="274.4" rx="41" ry="15.6"/><path class="side" d="M809.6 260.8V274.4A30.4 11.6 0 0 0 870.4 274.4V260.8Z"/>
+        <ellipse class="top" cx="840" cy="260.8" rx="30.4" ry="11.6"/><path class="side" d="M809.6 244.4V258A30.4 11.6 0 0 0 870.4 258V244.4Z"/>
+        <ellipse class="top" cx="840" cy="244.4" rx="30.4" ry="11.6"/><path class="side" d="M809.6 228V241.6A30.4 11.6 0 0 0 870.4 241.6V228Z"/>
+        <ellipse class="top" cx="840" cy="228" rx="30.4" ry="11.6"/></g>
+    <g class="solid"><path class="left" d="M52 361.8L110 383.8L110 378.8L52 356.8Z"/><path class="right" d="M110 383.8L188 354.2L188 349.2L110 378.8Z"/><path class="top" d="M52 356.8L130 327.2L188 349.2L110 378.8Z"/><g transform="matrix(1 -0.38 1 0.38 120 353)"><path class="ink" d="M-30-8H30M-30 1H30M-30 10H30"/><path class="ink" d="M-10 21H10"/></g>
+      <path class="left" d="M52 356.8L56 358.3L56 304.3L52 302.8Z"/><path class="right" d="M56 358.3L134 328.7L134 274.7L56 304.3Z"/><path class="top" d="M52 302.8L130 273.2L134 274.7L56 304.3Z"/>
+      <g transform="matrix(1 -0.38 0 1 56 304.3)"><rect class="screen" x="4" y="4" width="70" height="45" rx="2"/><path class="glow" d="M13 17l8 7-8 7M27 32H42"/></g></g><g class="solid"><path class="left" d="M950 140.6L1048 177.9L1048 170.9L950 133.6Z"/><path class="right" d="M1048 177.9L1146 140.6L1146 133.6L1048 170.9Z"/><path class="top" d="M950 133.6L1048 96.4L1146 133.6L1048 170.9Z"/><g class="lit"><path class="left" d="M1027 111.6L1048 119.6L1048 85.6L1027 77.6Z"/><path class="right" d="M1048 119.6L1069 111.6L1069 77.6L1048 85.6Z"/><path class="top" d="M1027 77.6L1048 69.6L1069 77.6L1048 85.6Z"/><path class="left" d="M998 122.6L1019 130.6L1019 106.6L998 98.6Z"/><path class="right" d="M1019 130.6L1040 122.6L1040 98.6L1019 106.6Z"/><path class="top" d="M998 98.6L1019 90.6L1040 98.6L1019 106.6Z"/><path class="left" d="M969 133.6L990 141.6L990 126.6L969 118.6Z"/><path class="right" d="M990 141.6L1011 133.6L1011 118.6L990 126.6Z"/><path class="top" d="M969 118.6L990 110.7L1011 118.6L990 126.6Z"/></g><g class="quiet"><path class="left" d="M1056 122.6L1077 130.6L1077 113.6L1056 105.6Z"/><path class="right" d="M1077 130.6L1098 122.6L1098 105.6L1077 113.6Z"/><path class="top" d="M1056 105.6L1077 97.6L1098 105.6L1077 113.6Z"/><path class="left" d="M1027 133.6L1048 141.6L1048 130.6L1027 122.6Z"/><path class="right" d="M1048 141.6L1069 133.6L1069 122.6L1048 130.6Z"/><path class="top" d="M1027 122.6L1048 114.7L1069 122.6L1048 130.6Z"/><path class="left" d="M998 144.7L1019 152.6L1019 141.6L998 133.7Z"/><path class="right" d="M1019 152.6L1040 144.7L1040 133.7L1019 141.6Z"/><path class="top" d="M998 133.7L1019 125.7L1040 133.7L1019 141.6Z"/></g><g class="quiet"><path class="left" d="M1085 133.6L1106 141.6L1106 130.6L1085 122.6Z"/><path class="right" d="M1106 141.6L1127 133.6L1127 122.6L1106 130.6Z"/><path class="top" d="M1085 122.6L1106 114.7L1127 122.6L1106 130.6Z"/><path class="left" d="M1056 144.7L1077 152.6L1077 144.6L1056 136.7Z"/><path class="right" d="M1077 152.6L1098 144.7L1098 136.7L1077 144.6Z"/><path class="top" d="M1056 136.7L1077 128.7L1098 136.7L1077 144.6Z"/><path class="left" d="M1027 155.7L1048 163.7L1048 157.7L1027 149.7Z"/><path class="right" d="M1048 163.7L1069 155.7L1069 149.7L1048 157.7Z"/><path class="top" d="M1027 149.7L1048 141.7L1069 149.7L1048 157.7Z"/></g></g><g class="solid"><path class="left" d="M416.2 329.5L475 351.8L475 347.6L416.2 325.3Z"/><path class="right" d="M475 351.8L533.8 329.5L533.8 325.3L475 347.6Z"/><path class="top" d="M416.2 325.3L475 303L533.8 325.3L475 347.6Z"/><g class="lit"><path class="left" d="M462.4 312.1L475 316.9L475 296.5L462.4 291.7Z"/><path class="right" d="M475 316.9L487.6 312.1L487.6 291.7L475 296.5Z"/><path class="top" d="M462.4 291.7L475 286.9L487.6 291.7L475 296.5Z"/><path class="left" d="M445 318.7L457.6 323.5L457.6 309.1L445 304.3Z"/><path class="right" d="M457.6 323.5L470.2 318.7L470.2 304.3L457.6 309.1Z"/><path class="top" d="M445 304.3L457.6 299.5L470.2 304.3L457.6 309.1Z"/><path class="left" d="M427.6 325.3L440.2 330.1L440.2 321.1L427.6 316.3Z"/><path class="right" d="M440.2 330.1L452.8 325.3L452.8 316.3L440.2 321.1Z"/><path class="top" d="M427.6 316.3L440.2 311.5L452.8 316.3L440.2 321.1Z"/></g><g class="quiet"><path class="left" d="M479.8 318.7L492.4 323.5L492.4 313.3L479.8 308.5Z"/><path class="right" d="M492.4 323.5L505 318.7L505 308.5L492.4 313.3Z"/><path class="top" d="M479.8 308.5L492.4 303.7L505 308.5L492.4 313.3Z"/><path class="left" d="M462.4 325.3L475 330.1L475 323.5L462.4 318.7Z"/><path class="right" d="M475 330.1L487.6 325.3L487.6 318.7L475 323.5Z"/><path class="top" d="M462.4 318.7L475 313.9L487.6 318.7L475 323.5Z"/><path class="left" d="M445 331.9L457.6 336.7L457.6 330.1L445 325.3Z"/><path class="right" d="M457.6 336.7L470.2 331.9L470.2 325.3L457.6 330.1Z"/><path class="top" d="M445 325.3L457.6 320.5L470.2 325.3L457.6 330.1Z"/></g><g class="quiet"><path class="left" d="M497.2 325.3L509.8 330.1L509.8 323.5L497.2 318.7Z"/><path class="right" d="M509.8 330.1L522.4 325.3L522.4 318.7L509.8 323.5Z"/><path class="top" d="M497.2 318.7L509.8 313.9L522.4 318.7L509.8 323.5Z"/><path class="left" d="M479.8 331.9L492.4 336.7L492.4 331.9L479.8 327.1Z"/><path class="right" d="M492.4 336.7L505 331.9L505 327.1L492.4 331.9Z"/><path class="top" d="M479.8 327.1L492.4 322.3L505 327.1L492.4 331.9Z"/><path class="left" d="M462.4 338.5L475 343.3L475 339.7L462.4 334.9Z"/><path class="right" d="M475 343.3L487.6 338.5L487.6 334.9L475 339.7Z"/><path class="top" d="M462.4 334.9L475 330.1L487.6 334.9L475 339.7Z"/></g></g>
+    <g class="badge"><circle cx="227.5" cy="317.1" r="11"/><text x="227.5" y="321.7">1</text></g><g class="badge"><circle cx="506.8" cy="211" r="11"/><text x="506.8" y="215.6">2</text></g>
+    <g class="badge"><circle cx="717" cy="124.3" r="11"/><text x="717" y="128.9">3</text></g><g class="badge later"><circle cx="840.4" cy="168.1" r="11"/><text x="840.4" y="172.7">4</text></g>
+    <text x="120" y="405">Your app</text>
+    <text x="335" y="323.3">blobgres router</text>
+    <text x="590" y="223.4" class="customer lit">acme</text>
+    
+    <text x="715" y="266.9" class="customer">orbit</text>
+    <text x="840" y="314.4" class="customer">northwind</text>
+    <text x="870" y="131">S3 Express</text><text x="870" y="149" class="detail">Changes</text>
+    <text x="1048" y="198.6">S3</text><text x="1048" y="216.6" class="detail">Snapshots</text><text x="475" y="376.5">S3</text><text x="475" y="394.5" class="detail">Where acme runs</text>
+  </svg><svg class="compact" viewBox="0 0 790 500" aria-hidden="true">
+    
+    <g class="route quiet"><path d="M315 236.5L531 344.5Q545 351.5 559 344.5L575 336.5"/><path class="head" d="M580 334L573.5 342.7L562.5 337.3Z"/></g>
+    <g class="route quiet"><path d="M315 236.5L423 290.5Q437 297.5 451 290.5L467 282.5"/><path class="head" d="M472 280L465.5 288.7L454.5 283.3Z"/></g>
+    
+    <g class="route request"><path d="M130 329L185 301.5"/><path class="pulse" pathLength="100" d="M130 329L185 301.5"/><path class="head" d="M190 299L183.5 307.7L172.5 302.3Z"/></g>
+    <g class="route request"><path d="M280 254L339 224.5"/><path class="pulse" pathLength="100" d="M280 254L339 224.5"/><path class="head" d="M344 222L337.5 230.7L326.5 225.3Z"/></g>
+    <g class="route lookup"><path d="M282 299L331 323.5"/><path class="head" d="M336 326L329.5 317.3L318.5 322.7Z"/><path class="head" d="M282 299L288.5 307.7L299.5 302.3Z"/></g>
+    <g class="route log"><path d="M419 175.5L476 147"/><path class="pulse" pathLength="100" d="M419 175.5L476 147"/><path class="head" d="M481 144.5L474.5 153.2L463.5 147.8Z"/></g>
+    <g class="route backup"><path d="M439 185.5L463 173.5Q477 166.5 491 173.5L628 242Q642 249 656 242L661 239.5"/><path class="head" d="M666 237L659.5 245.7L648.5 240.3Z"/></g>
+    <g class="solid"><path class="left" d="M446 122L544 171L544 164L446 115Z"/><path class="right" d="M544 171L642 122L642 115L544 164Z"/><path class="top" d="M446 115L544 66L642 115L544 164Z"/><g class="lit"><path class="left" d="M523 86L544 96.5L544 62.5L523 52Z"/><path class="right" d="M544 96.5L565 86L565 52L544 62.5Z"/><path class="top" d="M523 52L544 41.5L565 52L544 62.5Z"/><path class="left" d="M494 100.5L515 111L515 87L494 76.5Z"/><path class="right" d="M515 111L536 100.5L536 76.5L515 87Z"/><path class="top" d="M494 76.5L515 66L536 76.5L515 87Z"/><path class="left" d="M465 115L486 125.5L486 110.5L465 100Z"/><path class="right" d="M486 125.5L507 115L507 100L486 110.5Z"/><path class="top" d="M465 100L486 89.5L507 100L486 110.5Z"/></g><g class="quiet"><path class="left" d="M552 100.5L573 111L573 94L552 83.5Z"/><path class="right" d="M573 111L594 100.5L594 83.5L573 94Z"/><path class="top" d="M552 83.5L573 73L594 83.5L573 94Z"/><path class="left" d="M523 115L544 125.5L544 114.5L523 104Z"/><path class="right" d="M544 125.5L565 115L565 104L544 114.5Z"/><path class="top" d="M523 104L544 93.5L565 104L544 114.5Z"/><path class="left" d="M494 129.5L515 140L515 129L494 118.5Z"/><path class="right" d="M515 140L536 129.5L536 118.5L515 129Z"/><path class="top" d="M494 118.5L515 108L536 118.5L515 129Z"/></g><g class="quiet"><path class="left" d="M581 115L602 125.5L602 114.5L581 104Z"/><path class="right" d="M602 125.5L623 115L623 104L602 114.5Z"/><path class="top" d="M581 104L602 93.5L623 104L602 114.5Z"/><path class="left" d="M552 129.5L573 140L573 132L552 121.5Z"/><path class="right" d="M573 140L594 129.5L594 121.5L573 132Z"/><path class="top" d="M552 121.5L573 111L594 121.5L573 132Z"/><path class="left" d="M523 144L544 154.5L544 148.5L523 138Z"/><path class="right" d="M544 154.5L565 144L565 138L544 148.5Z"/><path class="top" d="M523 138L544 127.5L565 138L544 148.5Z"/></g></g><g class="solid lit"><ellipse class="shadow" cx="388" cy="200" rx="51.3" ry="25.7"/><path class="side" d="M350 183V200A38 19 0 0 0 426 200V183Z"/>
+        <ellipse class="top" cx="388" cy="183" rx="38" ry="19"/><path class="side" d="M350 162.5V179.5A38 19 0 0 0 426 179.5V162.5Z"/>
+        <ellipse class="top" cx="388" cy="162.5" rx="38" ry="19"/><path class="side" d="M350 142V159A38 19 0 0 0 426 159V142Z"/>
+        <ellipse class="top" cx="388" cy="142" rx="38" ry="19"/></g><g class="solid quiet"><ellipse class="shadow" cx="510" cy="261" rx="41" ry="20.5"/><path class="side" d="M479.6 247.4V261A30.4 15.2 0 0 0 540.4 261V247.4Z"/>
+        <ellipse class="top" cx="510" cy="247.4" rx="30.4" ry="15.2"/><path class="side" d="M479.6 231V244.6A30.4 15.2 0 0 0 540.4 244.6V231Z"/>
+        <ellipse class="top" cx="510" cy="231" rx="30.4" ry="15.2"/><path class="side" d="M479.6 214.6V228.2A30.4 15.2 0 0 0 540.4 228.2V214.6Z"/>
+        <ellipse class="top" cx="510" cy="214.6" rx="30.4" ry="15.2"/></g><g class="solid"><path class="left" d="M154 276L236 317L236 308L154 267Z"/><path class="right" d="M236 317L318 276L318 267L236 308Z"/><path class="top" d="M154 267L236 226L318 267L236 308Z"/><path class="left" d="M162 264L236 301L236 292L162 255Z"/><path class="right" d="M236 301L310 264L310 255L236 292Z"/><path class="top" d="M162 255L236 218L310 255L236 292Z"/>
+      <g transform="matrix(1 -0.5 1 0.5 236 255)"><path class="ink" d="M-8 0Q0 0 0 8V22H26M0 8V-14Q0-22 8-22H26"/><path class="glow" d="M-27 0H26"/><circle class="dot" cx="-27" r="4.5"/></g></g><g class="solid quiet"><ellipse class="shadow" cx="618" cy="315" rx="41" ry="20.5"/><path class="side" d="M587.6 301.4V315A30.4 15.2 0 0 0 648.4 315V301.4Z"/>
+        <ellipse class="top" cx="618" cy="301.4" rx="30.4" ry="15.2"/><path class="side" d="M587.6 285V298.6A30.4 15.2 0 0 0 648.4 298.6V285Z"/>
+        <ellipse class="top" cx="618" cy="285" rx="30.4" ry="15.2"/><path class="side" d="M587.6 268.6V282.2A30.4 15.2 0 0 0 648.4 282.2V268.6Z"/>
+        <ellipse class="top" cx="618" cy="268.6" rx="30.4" ry="15.2"/></g>
+    <g class="solid"><path class="left" d="M16 357L74 386L74 381L16 352Z"/><path class="right" d="M74 386L152 347L152 342L74 381Z"/><path class="top" d="M16 352L94 313L152 342L74 381Z"/><g transform="matrix(1 -0.5 1 0.5 84 347)"><path class="ink" d="M-30-8H30M-30 1H30M-30 10H30"/><path class="ink" d="M-10 21H10"/></g>
+      <path class="left" d="M16 352L20 354L20 300L16 298Z"/><path class="right" d="M20 354L98 315L98 261L20 300Z"/><path class="top" d="M16 298L94 259L98 261L20 300Z"/>
+      <g transform="matrix(1 -0.5 0 1 20 300)"><rect class="screen" x="4" y="4" width="70" height="45" rx="2"/><path class="glow" d="M13 17l8 7-8 7M27 32H42"/></g></g><g class="solid"><path class="left" d="M622 210L720 259L720 252L622 203Z"/><path class="right" d="M720 259L818 210L818 203L720 252Z"/><path class="top" d="M622 203L720 154L818 203L720 252Z"/><g class="lit"><path class="left" d="M699 174L720 184.5L720 150.5L699 140Z"/><path class="right" d="M720 184.5L741 174L741 140L720 150.5Z"/><path class="top" d="M699 140L720 129.5L741 140L720 150.5Z"/><path class="left" d="M670 188.5L691 199L691 175L670 164.5Z"/><path class="right" d="M691 199L712 188.5L712 164.5L691 175Z"/><path class="top" d="M670 164.5L691 154L712 164.5L691 175Z"/><path class="left" d="M641 203L662 213.5L662 198.5L641 188Z"/><path class="right" d="M662 213.5L683 203L683 188L662 198.5Z"/><path class="top" d="M641 188L662 177.5L683 188L662 198.5Z"/></g><g class="quiet"><path class="left" d="M728 188.5L749 199L749 182L728 171.5Z"/><path class="right" d="M749 199L770 188.5L770 171.5L749 182Z"/><path class="top" d="M728 171.5L749 161L770 171.5L749 182Z"/><path class="left" d="M699 203L720 213.5L720 202.5L699 192Z"/><path class="right" d="M720 213.5L741 203L741 192L720 202.5Z"/><path class="top" d="M699 192L720 181.5L741 192L720 202.5Z"/><path class="left" d="M670 217.5L691 228L691 217L670 206.5Z"/><path class="right" d="M691 228L712 217.5L712 206.5L691 217Z"/><path class="top" d="M670 206.5L691 196L712 206.5L691 217Z"/></g><g class="quiet"><path class="left" d="M757 203L778 213.5L778 202.5L757 192Z"/><path class="right" d="M778 213.5L799 203L799 192L778 202.5Z"/><path class="top" d="M757 192L778 181.5L799 192L778 202.5Z"/><path class="left" d="M728 217.5L749 228L749 220L728 209.5Z"/><path class="right" d="M749 228L770 217.5L770 209.5L749 220Z"/><path class="top" d="M728 209.5L749 199L770 209.5L749 220Z"/><path class="left" d="M699 232L720 242.5L720 236.5L699 226Z"/><path class="right" d="M720 242.5L741 232L741 226L720 236.5Z"/><path class="top" d="M699 226L720 215.5L741 226L720 236.5Z"/></g></g><g class="solid"><path class="left" d="M311.2 343L370 372.4L370 368.2L311.2 338.8Z"/><path class="right" d="M370 372.4L428.8 343L428.8 338.8L370 368.2Z"/><path class="top" d="M311.2 338.8L370 309.4L428.8 338.8L370 368.2Z"/><g class="lit"><path class="left" d="M357.4 321.4L370 327.7L370 307.3L357.4 301Z"/><path class="right" d="M370 327.7L382.6 321.4L382.6 301L370 307.3Z"/><path class="top" d="M357.4 301L370 294.7L382.6 301L370 307.3Z"/><path class="left" d="M340 330.1L352.6 336.4L352.6 322L340 315.7Z"/><path class="right" d="M352.6 336.4L365.2 330.1L365.2 315.7L352.6 322Z"/><path class="top" d="M340 315.7L352.6 309.4L365.2 315.7L352.6 322Z"/><path class="left" d="M322.6 338.8L335.2 345.1L335.2 336.1L322.6 329.8Z"/><path class="right" d="M335.2 345.1L347.8 338.8L347.8 329.8L335.2 336.1Z"/><path class="top" d="M322.6 329.8L335.2 323.5L347.8 329.8L335.2 336.1Z"/></g><g class="quiet"><path class="left" d="M374.8 330.1L387.4 336.4L387.4 326.2L374.8 319.9Z"/><path class="right" d="M387.4 336.4L400 330.1L400 319.9L387.4 326.2Z"/><path class="top" d="M374.8 319.9L387.4 313.6L400 319.9L387.4 326.2Z"/><path class="left" d="M357.4 338.8L370 345.1L370 338.5L357.4 332.2Z"/><path class="right" d="M370 345.1L382.6 338.8L382.6 332.2L370 338.5Z"/><path class="top" d="M357.4 332.2L370 325.9L382.6 332.2L370 338.5Z"/><path class="left" d="M340 347.5L352.6 353.8L352.6 347.2L340 340.9Z"/><path class="right" d="M352.6 353.8L365.2 347.5L365.2 340.9L352.6 347.2Z"/><path class="top" d="M340 340.9L352.6 334.6L365.2 340.9L352.6 347.2Z"/></g><g class="quiet"><path class="left" d="M392.2 338.8L404.8 345.1L404.8 338.5L392.2 332.2Z"/><path class="right" d="M404.8 345.1L417.4 338.8L417.4 332.2L404.8 338.5Z"/><path class="top" d="M392.2 332.2L404.8 325.9L417.4 332.2L404.8 338.5Z"/><path class="left" d="M374.8 347.5L387.4 353.8L387.4 349L374.8 342.7Z"/><path class="right" d="M387.4 353.8L400 347.5L400 342.7L387.4 349Z"/><path class="top" d="M374.8 342.7L387.4 336.4L400 342.7L387.4 349Z"/><path class="left" d="M357.4 356.2L370 362.5L370 358.9L357.4 352.6Z"/><path class="right" d="M370 362.5L382.6 356.2L382.6 352.6L370 358.9Z"/><path class="top" d="M357.4 352.6L370 346.3L382.6 352.6L370 358.9Z"/></g></g>
+    <g class="badge"><circle cx="160" cy="314" r="18"/><text x="160" y="321.6">1</text></g><g class="badge"><circle cx="329.5" cy="229.2" r="18"/><text x="329.5" y="236.8">2</text></g>
+    <g class="badge"><circle cx="453" cy="158.5" r="18"/><text x="453" y="166.1">3</text></g><g class="badge later"><circle cx="575.1" cy="215.6" r="18"/><text x="575.1" y="223.2">4</text></g>
+    <text x="84" y="411">Your app</text>
+    <text x="236" y="335">blobgres</text>
+    <text x="388" y="256" class="customer lit">acme</text>
+    
+    <text x="510" y="313" class="customer">orbit</text>
+    <text x="618" y="367" class="customer">northwind</text>
+    <text x="544" y="192">S3 Express</text><text x="544" y="218" class="detail">Changes</text>
+    <text x="720" y="280">S3</text><text x="720" y="306" class="detail">Snapshots</text><text x="370" y="402">S3</text><text x="370" y="428" class="detail">Where acme runs</text>
+  </svg>
+    <ol class="steps"><li><strong>Your app asks for acme</strong><p>It sends a query over HTTP and names the database it wants.</p></li><li><strong>blobgres finds its VM</strong><p>The router looks up where acme runs in S3, and starts its VM if needed.</p></li><li><strong>acme saves, then replies</strong><p>Each database is its own Postgres in its own VM. The change goes to S3 Express first.</p></li><li><strong>The bucket gets a snapshot</strong><p>Snapshots go to S3 in the background.</p></li></ol>
+  </div>
+<div id="view-fly" class="deployment" hidden>
+    <svg class="wide hosted" viewBox="0 0 1180 450" aria-hidden="true">
+    <g class="slab"><path class="left" d="M188 309L553 447.7L553 423.7L188 285Z"/><path class="right" d="M553 447.7L968 290L968 266L553 423.7Z"/><path class="top" d="M188 285L603 127.3L968 266L553 423.7Z"/>
+      <g transform="matrix(1 -0.38 0 1 553 423.7)"><text class="host" x="26" y="17">One Fly Machine + volume</text></g></g>
+    <g class="route quiet"><path d="M467.6 225.9L703.6 315.6Q717.6 320.9 731.6 315.6L797 290.7"/><path class="head" d="M802 288.8L795.5 295.5L784.5 291.3Z"/></g>
+    <g class="route quiet"><path d="M467.6 225.9L578.6 268.1Q592.6 273.4 606.6 268.1L672 243.2"/><path class="head" d="M677 241.3L670.5 248L659.5 243.8Z"/></g>
+    <g class="route quiet backup"><path d="M872 262.2L1106 173.3Q1120 168 1106 162.7L929 95.4"/><path class="head" d="M924 93.5L930.5 100.2L941.5 96Z"/></g><g class="route quiet backup"><path d="M747 214.7L995 120.5"/></g>
+    <g class="route request"><path d="M166 340.5L284 295.7"/><path class="pulse" pathLength="100" d="M166 340.5L284 295.7"/><path class="head" d="M289 293.8L282.5 300.4L271.5 296.3Z"/></g>
+    <g class="route request"><path d="M379 259.6L541 198"/><path class="pulse" pathLength="100" d="M379 259.6L541 198"/><path class="head" d="M546 196.1L539.5 202.8L528.5 198.6Z"/></g>
+    
+    <g class="route log"><path d="M621 160.8L802 92"/><path class="pulse" pathLength="100" d="M621 160.8L802 92"/><path class="head" d="M807 90.1L800.5 96.7L789.5 92.6Z"/></g>
+    <g class="route backup"><path d="M641 168.4L822 99.6"/><path class="head" d="M827 97.7L820.5 104.3L809.5 100.2Z"/></g>
+    <g class="solid"><path class="left" d="M772 73L870 110.2L870 103.2L772 66Z"/><path class="right" d="M870 110.2L968 73L968 66L870 103.2Z"/><path class="top" d="M772 66L870 28.8L968 66L870 103.2Z"/><g class="lit"><path class="left" d="M849 44L870 51.9L870 17.9L849 10Z"/><path class="right" d="M870 51.9L891 44L891 10L870 17.9Z"/><path class="top" d="M849 10L870 2L891 10L870 17.9Z"/><path class="left" d="M820 55L841 63L841 39L820 31Z"/><path class="right" d="M841 63L862 55L862 31L841 39Z"/><path class="top" d="M820 31L841 23L862 31L841 39Z"/><path class="left" d="M791 66L812 74L812 59L791 51Z"/><path class="right" d="M812 74L833 66L833 51L812 59Z"/><path class="top" d="M791 51L812 43L833 51L812 59Z"/></g><g class="quiet"><path class="left" d="M878 55L899 63L899 46L878 38Z"/><path class="right" d="M899 63L920 55L920 38L899 46Z"/><path class="top" d="M878 38L899 30L920 38L899 46Z"/><path class="left" d="M849 66L870 74L870 63L849 55Z"/><path class="right" d="M870 74L891 66L891 55L870 63Z"/><path class="top" d="M849 55L870 47L891 55L870 63Z"/><path class="left" d="M820 77L841 85L841 74L820 66Z"/><path class="right" d="M841 85L862 77L862 66L841 74Z"/><path class="top" d="M820 66L841 58L862 66L841 74Z"/></g><g class="quiet"><path class="left" d="M907 66L928 74L928 63L907 55Z"/><path class="right" d="M928 74L949 66L949 55L928 63Z"/><path class="top" d="M907 55L928 47L949 55L928 63Z"/><path class="left" d="M878 77L899 85L899 77L878 69Z"/><path class="right" d="M899 85L920 77L920 69L899 77Z"/><path class="top" d="M878 69L899 61L920 69L899 77Z"/><path class="left" d="M849 88L870 96L870 90L849 82Z"/><path class="right" d="M870 96L891 88L891 82L870 90Z"/><path class="top" d="M849 82L870 74.1L891 82L870 90Z"/></g></g><g class="solid lit"><ellipse class="shadow" cx="590" cy="179.4" rx="51.3" ry="19.5"/><path class="side" d="M552 162.4V179.4A38 14.4 0 0 0 628 179.4V162.4Z"/>
+        <ellipse class="top" cx="590" cy="162.4" rx="38" ry="14.4"/><path class="side" d="M552 141.9V158.9A38 14.4 0 0 0 628 158.9V141.9Z"/>
+        <ellipse class="top" cx="590" cy="141.9" rx="38" ry="14.4"/><path class="side" d="M552 121.4V138.4A38 14.4 0 0 0 628 138.4V121.4Z"/>
+        <ellipse class="top" cx="590" cy="121.4" rx="38" ry="14.4"/></g><g class="solid quiet"><ellipse class="shadow" cx="715" cy="226.9" rx="41" ry="15.6"/><path class="side" d="M684.6 213.3V226.9A30.4 11.6 0 0 0 745.4 226.9V213.3Z"/>
+        <ellipse class="top" cx="715" cy="213.3" rx="30.4" ry="11.6"/><path class="side" d="M684.6 196.9V210.5A30.4 11.6 0 0 0 745.4 210.5V196.9Z"/>
+        <ellipse class="top" cx="715" cy="196.9" rx="30.4" ry="11.6"/><path class="side" d="M684.6 180.5V194.1A30.4 11.6 0 0 0 745.4 194.1V180.5Z"/>
+        <ellipse class="top" cx="715" cy="180.5" rx="30.4" ry="11.6"/></g><g class="solid"><path class="left" d="M253 276.3L335 307.5L335 298.5L253 267.3Z"/><path class="right" d="M335 307.5L417 276.3L417 267.3L335 298.5Z"/><path class="top" d="M253 267.3L335 236.1L417 267.3L335 298.5Z"/><path class="left" d="M261 264.3L335 292.4L335 283.4L261 255.3Z"/><path class="right" d="M335 292.4L409 264.3L409 255.3L335 283.4Z"/><path class="top" d="M261 255.3L335 227.2L409 255.3L335 283.4Z"/>
+      <g transform="matrix(1 -0.38 1 0.38 335 255.3)"><path class="ink" d="M-8 0Q0 0 0 8V22H26M0 8V-14Q0-22 8-22H26"/><path class="glow" d="M-27 0H26"/><circle class="dot" cx="-27" r="4.5"/></g></g><g class="solid quiet"><ellipse class="shadow" cx="840" cy="274.4" rx="41" ry="15.6"/><path class="side" d="M809.6 260.8V274.4A30.4 11.6 0 0 0 870.4 274.4V260.8Z"/>
+        <ellipse class="top" cx="840" cy="260.8" rx="30.4" ry="11.6"/><path class="side" d="M809.6 244.4V258A30.4 11.6 0 0 0 870.4 258V244.4Z"/>
+        <ellipse class="top" cx="840" cy="244.4" rx="30.4" ry="11.6"/><path class="side" d="M809.6 228V241.6A30.4 11.6 0 0 0 870.4 241.6V228Z"/>
+        <ellipse class="top" cx="840" cy="228" rx="30.4" ry="11.6"/></g>
+    <g class="solid"><path class="left" d="M52 361.8L110 383.8L110 378.8L52 356.8Z"/><path class="right" d="M110 383.8L188 354.2L188 349.2L110 378.8Z"/><path class="top" d="M52 356.8L130 327.2L188 349.2L110 378.8Z"/><g transform="matrix(1 -0.38 1 0.38 120 353)"><path class="ink" d="M-30-8H30M-30 1H30M-30 10H30"/><path class="ink" d="M-10 21H10"/></g>
+      <path class="left" d="M52 356.8L56 358.3L56 304.3L52 302.8Z"/><path class="right" d="M56 358.3L134 328.7L134 274.7L56 304.3Z"/><path class="top" d="M52 302.8L130 273.2L134 274.7L56 304.3Z"/>
+      <g transform="matrix(1 -0.38 0 1 56 304.3)"><rect class="screen" x="4" y="4" width="70" height="45" rx="2"/><path class="glow" d="M13 17l8 7-8 7M27 32H42"/></g></g>
+    <g class="badge"><circle cx="227.5" cy="317.1" r="11"/><text x="227.5" y="321.7">1</text></g><g class="badge"><circle cx="506.8" cy="211" r="11"/><text x="506.8" y="215.6">2</text></g>
+    <g class="badge"><circle cx="717" cy="124.3" r="11"/><text x="717" y="128.9">3</text></g><g class="badge later"><circle cx="763" cy="122" r="11"/><text x="763" y="126.6">4</text></g>
+    <text x="120" y="405">Your app</text>
+    <text x="335" y="323.3">blobgres server</text>
+    <text x="590" y="223.4" class="customer lit">acme</text>
+    
+    <text x="715" y="266.9" class="customer">orbit</text>
+    <text x="840" y="314.4" class="customer">northwind</text>
+    <text x="870" y="131">Tigris</text><text x="870" y="149" class="detail">Changes + snapshots</text>
+    
+  </svg><svg class="compact hosted" viewBox="0 0 790 500" aria-hidden="true">
+    <g class="slab"><path class="left" d="M118 313L486 497L486 463L118 279Z"/><path class="right" d="M486 497L770 355L770 321L486 463Z"/><path class="top" d="M118 279L402 137L770 321L486 463Z"/>
+      <g transform="matrix(1 -0.5 0 1 486 463)"><text class="host" x="14" y="23">One Fly Machine + volume</text></g></g>
+    <g class="route quiet"><path d="M315 236.5L531 344.5Q545 351.5 559 344.5L575 336.5"/><path class="head" d="M580 334L573.5 342.7L562.5 337.3Z"/></g>
+    <g class="route quiet"><path d="M315 236.5L423 290.5Q437 297.5 451 290.5L467 282.5"/><path class="head" d="M472 280L465.5 288.7L454.5 283.3Z"/></g>
+    <g class="route quiet backup"><path d="M650 299L760 244Q774 237 760 230L603 151.5"/><path class="head" d="M598 149L604.5 157.7L615.5 152.3Z"/></g><g class="route quiet backup"><path d="M542 245L666 183"/></g>
+    <g class="route request"><path d="M130 329L185 301.5"/><path class="pulse" pathLength="100" d="M130 329L185 301.5"/><path class="head" d="M190 299L183.5 307.7L172.5 302.3Z"/></g>
+    <g class="route request"><path d="M280 254L339 224.5"/><path class="pulse" pathLength="100" d="M280 254L339 224.5"/><path class="head" d="M344 222L337.5 230.7L326.5 225.3Z"/></g>
+    
+    <g class="route log"><path d="M419 175.5L476 147"/><path class="pulse" pathLength="100" d="M419 175.5L476 147"/><path class="head" d="M481 144.5L474.5 153.2L463.5 147.8Z"/></g>
+    <g class="route backup"><path d="M439 185.5L496 157"/><path class="head" d="M501 154.5L494.5 163.2L483.5 157.8Z"/></g>
+    <g class="solid"><path class="left" d="M446 122L544 171L544 164L446 115Z"/><path class="right" d="M544 171L642 122L642 115L544 164Z"/><path class="top" d="M446 115L544 66L642 115L544 164Z"/><g class="lit"><path class="left" d="M523 86L544 96.5L544 62.5L523 52Z"/><path class="right" d="M544 96.5L565 86L565 52L544 62.5Z"/><path class="top" d="M523 52L544 41.5L565 52L544 62.5Z"/><path class="left" d="M494 100.5L515 111L515 87L494 76.5Z"/><path class="right" d="M515 111L536 100.5L536 76.5L515 87Z"/><path class="top" d="M494 76.5L515 66L536 76.5L515 87Z"/><path class="left" d="M465 115L486 125.5L486 110.5L465 100Z"/><path class="right" d="M486 125.5L507 115L507 100L486 110.5Z"/><path class="top" d="M465 100L486 89.5L507 100L486 110.5Z"/></g><g class="quiet"><path class="left" d="M552 100.5L573 111L573 94L552 83.5Z"/><path class="right" d="M573 111L594 100.5L594 83.5L573 94Z"/><path class="top" d="M552 83.5L573 73L594 83.5L573 94Z"/><path class="left" d="M523 115L544 125.5L544 114.5L523 104Z"/><path class="right" d="M544 125.5L565 115L565 104L544 114.5Z"/><path class="top" d="M523 104L544 93.5L565 104L544 114.5Z"/><path class="left" d="M494 129.5L515 140L515 129L494 118.5Z"/><path class="right" d="M515 140L536 129.5L536 118.5L515 129Z"/><path class="top" d="M494 118.5L515 108L536 118.5L515 129Z"/></g><g class="quiet"><path class="left" d="M581 115L602 125.5L602 114.5L581 104Z"/><path class="right" d="M602 125.5L623 115L623 104L602 114.5Z"/><path class="top" d="M581 104L602 93.5L623 104L602 114.5Z"/><path class="left" d="M552 129.5L573 140L573 132L552 121.5Z"/><path class="right" d="M573 140L594 129.5L594 121.5L573 132Z"/><path class="top" d="M552 121.5L573 111L594 121.5L573 132Z"/><path class="left" d="M523 144L544 154.5L544 148.5L523 138Z"/><path class="right" d="M544 154.5L565 144L565 138L544 148.5Z"/><path class="top" d="M523 138L544 127.5L565 138L544 148.5Z"/></g></g><g class="solid lit"><ellipse class="shadow" cx="388" cy="200" rx="51.3" ry="25.7"/><path class="side" d="M350 183V200A38 19 0 0 0 426 200V183Z"/>
+        <ellipse class="top" cx="388" cy="183" rx="38" ry="19"/><path class="side" d="M350 162.5V179.5A38 19 0 0 0 426 179.5V162.5Z"/>
+        <ellipse class="top" cx="388" cy="162.5" rx="38" ry="19"/><path class="side" d="M350 142V159A38 19 0 0 0 426 159V142Z"/>
+        <ellipse class="top" cx="388" cy="142" rx="38" ry="19"/></g><g class="solid quiet"><ellipse class="shadow" cx="510" cy="261" rx="41" ry="20.5"/><path class="side" d="M479.6 247.4V261A30.4 15.2 0 0 0 540.4 261V247.4Z"/>
+        <ellipse class="top" cx="510" cy="247.4" rx="30.4" ry="15.2"/><path class="side" d="M479.6 231V244.6A30.4 15.2 0 0 0 540.4 244.6V231Z"/>
+        <ellipse class="top" cx="510" cy="231" rx="30.4" ry="15.2"/><path class="side" d="M479.6 214.6V228.2A30.4 15.2 0 0 0 540.4 228.2V214.6Z"/>
+        <ellipse class="top" cx="510" cy="214.6" rx="30.4" ry="15.2"/></g><g class="solid"><path class="left" d="M154 276L236 317L236 308L154 267Z"/><path class="right" d="M236 317L318 276L318 267L236 308Z"/><path class="top" d="M154 267L236 226L318 267L236 308Z"/><path class="left" d="M162 264L236 301L236 292L162 255Z"/><path class="right" d="M236 301L310 264L310 255L236 292Z"/><path class="top" d="M162 255L236 218L310 255L236 292Z"/>
+      <g transform="matrix(1 -0.5 1 0.5 236 255)"><path class="ink" d="M-8 0Q0 0 0 8V22H26M0 8V-14Q0-22 8-22H26"/><path class="glow" d="M-27 0H26"/><circle class="dot" cx="-27" r="4.5"/></g></g><g class="solid quiet"><ellipse class="shadow" cx="618" cy="315" rx="41" ry="20.5"/><path class="side" d="M587.6 301.4V315A30.4 15.2 0 0 0 648.4 315V301.4Z"/>
+        <ellipse class="top" cx="618" cy="301.4" rx="30.4" ry="15.2"/><path class="side" d="M587.6 285V298.6A30.4 15.2 0 0 0 648.4 298.6V285Z"/>
+        <ellipse class="top" cx="618" cy="285" rx="30.4" ry="15.2"/><path class="side" d="M587.6 268.6V282.2A30.4 15.2 0 0 0 648.4 282.2V268.6Z"/>
+        <ellipse class="top" cx="618" cy="268.6" rx="30.4" ry="15.2"/></g>
+    <g class="solid"><path class="left" d="M16 357L74 386L74 381L16 352Z"/><path class="right" d="M74 386L152 347L152 342L74 381Z"/><path class="top" d="M16 352L94 313L152 342L74 381Z"/><g transform="matrix(1 -0.5 1 0.5 84 347)"><path class="ink" d="M-30-8H30M-30 1H30M-30 10H30"/><path class="ink" d="M-10 21H10"/></g>
+      <path class="left" d="M16 352L20 354L20 300L16 298Z"/><path class="right" d="M20 354L98 315L98 261L20 300Z"/><path class="top" d="M16 298L94 259L98 261L20 300Z"/>
+      <g transform="matrix(1 -0.5 0 1 20 300)"><rect class="screen" x="4" y="4" width="70" height="45" rx="2"/><path class="glow" d="M13 17l8 7-8 7M27 32H42"/></g></g>
+    <g class="badge"><circle cx="160" cy="314" r="18"/><text x="160" y="321.6">1</text></g><g class="badge"><circle cx="329.5" cy="229.2" r="18"/><text x="329.5" y="236.8">2</text></g>
+    <g class="badge"><circle cx="453" cy="158.5" r="18"/><text x="453" y="166.1">3</text></g><g class="badge later"><circle cx="499" cy="155.5" r="18"/><text x="499" y="163.1">4</text></g>
+    <text x="84" y="411">Your app</text>
+    <text x="236" y="335">blobgres</text>
+    <text x="388" y="256" class="customer lit">acme</text>
+    
+    <text x="510" y="313" class="customer">orbit</text>
+    <text x="618" y="367" class="customer">northwind</text>
+    <text x="544" y="192">Tigris</text><text x="544" y="218" class="detail">Changes + snapshots</text>
+    
+  </svg>
+    <ol class="steps"><li><strong>Your app asks for acme</strong><p>It sends a query over HTTP and names the database it wants.</p></li><li><strong>blobgres opens it</strong><p>The server checks your token and starts acme if it is asleep.</p></li><li><strong>acme saves, then replies</strong><p>Each database is its own Postgres on that Machine. The change goes to Tigris first.</p></li><li><strong>The bucket gets a snapshot</strong><p>Snapshots go to Tigris in the background, so a restart is quick.</p></li></ol>
+  </div>
+</div>
     </section>
     <dl class="spec frame"><div><dt><svg viewBox="0 0 24 24" class="icon database" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5c0 4-16 4-16 0s16-4 16 0Zm0 0v14c0 4-16 4-16 0V5m0 7c0 4 16 4 16 0"/></svg>Database</dt><dd>Postgres 19 in WASM</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon storage" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 9-4 9 4-9 4-9-4Zm0 0v12l9 4 9-4V6m-9 4v12"/></svg>Storage</dt><dd>S3 / R2 / Tigris</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon vector" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16M8 16l9-9m0 0h-5m5 0v5"/></svg>Vectors</dt><dd>pgvector 0.8.7</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon code" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>Connect</dt><dd>HTTP / Drizzle / Kysely / pgwire</dd></div><div><dt><svg viewBox="0 0 24 24" class="icon coin" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-6-3.5c-.6-.9-1.7-1.5-3-1.5-1.7 0-3 .9-3 2.2 0 3 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2-1.3 0-2.4-.6-3-1.5M12 5.5v13"/></svg>Smallest host</dt><dd>Fly.io, $6.70/month</dd></div></dl>
     <section id="examples" class="start frame" aria-labelledby="start-title">

@@ -54,8 +54,7 @@
       const show = () => {
         for (const option of choices.querySelectorAll("input[aria-controls]")) {
           const panel = document.getElementById(option.getAttribute("aria-controls"));
-          if (panel instanceof SVGElement) panel.setAttribute("aria-hidden", String(!option.checked));
-          else panel.hidden = !option.checked;
+          panel.hidden = !option.checked;
         }
       };
       choices.onchange = show;

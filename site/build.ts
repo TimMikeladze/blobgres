@@ -238,9 +238,9 @@ function topology() {
       <div class="pitch">
         <h1>Serverless Postgres on object storage<span>.</span></h1>
         <p>One call creates a database. blobgres saves it to S3, R2 or Tigris, so you can fork or restore any version.</p>
-        <code class="call">${highlight(firstCall)}</code>
         <div class="actions"><a class="primary" href="#examples">${glyph("terminal")}Get started</a><a class="secondary" href="./guide.html">${glyph("book")}Read docs</a></div>
       </div>
+      <code class="call">${highlight(firstCall)}</code>
       ${overview}
     </section>
     <dl class="spec frame">${spec.map(([symbol, label, value]) =>

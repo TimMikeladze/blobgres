@@ -25,7 +25,7 @@ The page is written for users of the released project: the repo is public, the c
 
 ## Hero diagram
 
-Show a request from the app to the acme database, with the other databases on separate paths. Let readers switch deployments without leaving the page. The switcher is labeled "Deploy on". The diagram labels carry the request and storage path, so there is no caption under it. Match the Worker, host and router implementations and their deployment settings.
+Show a request from the app to the acme database, with the other databases on separate paths. Let readers switch deployments without leaving the page. The switcher is labeled "Deploy on". Four numbered steps under the diagram say what happens to a query in plain words. The numbers on the diagram match them. Keep each step to one or two short sentences and avoid internal names. Match the Worker, host and router implementations and their deployment settings.
 
 - Cloudflare routes through a Worker to one Durable Object per database. Writes persist there before background backups to R2 or S3.
 - AWS on EC2 or Fargate runs separate databases on one host. S3 records commits and stores snapshots.

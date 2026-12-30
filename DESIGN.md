@@ -41,7 +41,7 @@ The overview and developer guide open in dark mode with mint accents. A theme ch
 
 ## Layout
 
-- **Overview** shows the selected deployment as an isometric diagram. Highlight Acme’s request in mint. Use solid arrows for requests and writes, dashed arrows for background backups and a shared outline when databases run on one host. A caption under the deployment switcher describes the selected path in one or two sentences. The hero call under the pitch uses the dark code background in both themes. Selecting a task reveals its explanation and TypeScript example. At 800px and below, the code moves below the tasks.
+- **Overview** shows the selected deployment as one isometric scene across the hero, with the pitch in its empty corner and the hero call above the app. Everything sits on the same floor, and routes follow its two axes. Mint marks Acme’s database, its objects and its request. Everything else is neutral. Use solid arrows for work done before the reply, dashed arrows for background backups and a slab under databases that share a host. Numbers on the route match four steps under the scene, which explain it in plain words. Name parts by what they do for the reader, such as “blobgres server”, not by internals such as “Bun host”. Narrow screens get a second, shorter scene with larger labels. The hero call uses the dark code background in both themes. Selecting a task reveals its explanation and TypeScript example. At 800px and below, the code moves below the tasks.
 - **Guide** pairs setup instructions with commands. At 1100px and below, commands move under the instructions. At 760px and below, the sidebar becomes a scrollable row.
 
 The workbench is a separate design preview. It uses blue accents on a light background.

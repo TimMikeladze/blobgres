@@ -6,32 +6,41 @@ import { buildSite, layouts, render } from "../site/build";
 
 const site = (file: string) => readFileSync(join(import.meta.dir, "../site", file), "utf8");
 
-test("the hero shows where each deployment routes requests and stores changes", () => {
+test("the hero shows and explains where each deployment sends a request and stores changes", () => {
   const html = render();
-  const diagrams = html.split('<g id="view-').slice(1);
+  const diagrams = html.split('<div id="view-').slice(1);
   expect(diagrams).toHaveLength(4);
   expect(html).toContain('aria-controls="view-cloudflare" checked');
-  for (const [id, ...labels] of [
-    ["cloudflare", "Worker", "Durable Objects", "Postgres + local storage", "R2 or S3", "Backups"],
-    ["aws", "One EC2 instance or Fargate task", "Bun host", "S3", "Write log", "+ snapshots"],
-    ["microvm", "Router", "S3 registry", "Lambda MicroVMs", "S3 Express", "Write log", "S3", "Snapshots"],
-    ["fly", "One Fly Machine + volume", "Bun host", "Tigris", "Write log", "+ snapshots"],
+  for (const [id, saved, ...labels] of [
+    ["cloudflare", "Durable Object", "blobgres Worker", "R2 or S3", "Backups"],
+    ["aws", "goes to S3 first", "One EC2 instance or Fargate task", "blobgres server", "S3", "Changes + snapshots"],
+    ["microvm", "goes to S3 Express first", "blobgres router", "Where acme runs", "S3 Express", "Changes", "S3", "Snapshots"],
+    ["fly", "goes to Tigris first", "One Fly Machine + volume", "blobgres server", "Tigris", "Changes + snapshots"],
   ]) {
-    const diagram = diagrams.find(s => s.startsWith(id + '"'))!;
+    const diagram = diagrams.find(s => s.startsWith(id + '"'))!.split("</ol>")[0];
     expect(html).toContain(`aria-controls="view-${id}"`);
-    expect(diagram).toMatch(/role="img" aria-label="[^"]+"/);
-    expect(diagram).toContain(`aria-hidden="${id !== "cloudflare"}"`);
-    expect(diagram.includes('class="host"')).toBe(id === "aws" || id === "fly");
-    for (const label of ["Your app", "HTTP", "acme", "orbit", "northwind", ...labels]) {
-      expect(diagram).toContain(`>${label}</text>`);
+    expect(diagram.startsWith(`${id}" class="deployment" hidden>`)).toBe(id !== "cloudflare");
+    const [wide, compact] = diagram.split("<svg ").slice(1).map(s => s.split("</svg>")[0]);
+    for (const svg of [wide, compact]) {
+      expect(svg).not.toMatch(/NaN|undefined/);
+      expect(svg.includes('class="slab"')).toBe(id === "aws" || id === "fly");
+      expect([...svg.matchAll(/class="badge[^>]*>.*?<text[^>]*>(\d)</g)].map(m => m[1]).sort()).toEqual(["1", "2", "3", "4"]);
+      for (const label of ["Your app", "acme", "orbit", "northwind"]) expect(svg).toContain(`>${label}</text>`);
     }
+    for (const label of labels) expect(wide).toContain(`>${label}</text>`);
+    // The steps carry the meaning in text: the drawings are hidden from screen readers.
+    const steps = [...diagram.matchAll(/<li><strong>([^<]+)<\/strong><p>([^<]+)<\/p><\/li>/g)];
+    expect(steps).toHaveLength(4);
+    expect(steps[2][1]).toBe("acme saves, then replies");
+    expect(steps[2][2]).toContain(saved);
+    expect(steps[3][2]).toContain("in the background");
   }
 });
 
 test("the hero shows the call that creates a database", () => {
-  const pitch = render().split('<div class="pitch">')[1].split("</div>")[0];
-  expect(pitch).toContain("<h1>Serverless Postgres on object storage");
-  const call = pitch.split('<code class="call">')[1].split("</code>")[0];
+  const hero = render().split('<section class="hero')[1].split('<div class="topology">')[0];
+  expect(hero).toContain("<h1>Serverless Postgres on object storage");
+  const call = hero.split('<code class="call">')[1].split("</code>")[0];
   expect(call).toContain('client.<span class="fn">tenant</span>(<span class="string">"acme"</span>)');
   expect(call).toContain('db.<span class="fn">create</span>()');
   expect(call).toContain('db.<span class="fn">query</span>(');
