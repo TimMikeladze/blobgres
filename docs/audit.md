@@ -140,7 +140,7 @@ These numbers include local HTTP. They exclude the public network, cloud resourc
 | Create 100, then 1,000, then 10,000 dormant databases on isolated infrastructure. Wake 1%, 10% and a bounded burst. Record RSS, billable storage, cold p50/p95/p99, queue time and failures by host size. | Establish a supported density and a hard cap before extrapolating to larger fleets. Stop a run at its resource budget. |
 | Send the [existing workload](../bench/workload.ts) alongside a scan, bulk import and snapshot. Record unrelated tenant p95 and failed writes against a quiet control. | Choose process isolation, queue limits and memory reservations per deployment. Revisit larger hardware only after identifying the bottleneck. |
 | Run an outage and restore drill for every supported store. Lose one local disk, delay HEAD, drop replies and interrupt cleanup. Track missing acknowledgements, recoverable time range and time to successful use. | Publish recovery objectives by failure type only after observed results support them. |
-| Reconcile [the cost model](../bench/cost-model.ts) with measured usage per idle database-month, active hour, 1,000 commits and branch-day including pinned bytes and retained versions. | Decide defaults for idle close, checkpoint interval and branch TTL. Separate shared-host costs from tenant costs and treat [redesign estimates](../COSTS.md) as hypotheses. |
+| Measure resource usage per idle database-month, active hour, 1,000 commits and branch-day including pinned bytes and retained versions. | Decide defaults for idle close, checkpoint interval and branch TTL. Separate shared-host usage from tenant usage. |
 
 ## Repeat the audit
 
