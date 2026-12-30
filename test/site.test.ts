@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildSite, layouts, render } from "../site/build";
+import { diagrams, overviewMarkdown } from "../site/readme";
 
 const site = (file: string) => readFileSync(join(import.meta.dir, "../site", file), "utf8");
 
@@ -146,3 +147,12 @@ for (const layout of layouts) {
     for (const [, id] of html.matchAll(/(?:href="#|aria-controls=")([^"]+)"/g)) expect(ids).toContain(id);
   });
 }
+
+test("README diagrams and captions match the homepage (run bun site/readme.ts)", () => {
+  const readme = site("../README.md");
+  expect(readme).toContain(overviewMarkdown);
+  for (const { path, svg } of diagrams) {
+    expect(site("../" + path)).toBe(svg);
+    expect(svg).toContain(".route.backup");
+  }
+});

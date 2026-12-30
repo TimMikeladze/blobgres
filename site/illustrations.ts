@@ -2,7 +2,7 @@
 // the request, y runs down and to the right. The bright path follows one request, for acme. Its numbers
 // match the steps under the scene, which say what happens in plain words.
 const ask = ["Your app asks for acme", "It sends a query over HTTP and names the database it wants."] as const;
-const deployments = [
+export const deployments = [
   {
     id: "cloudflare", name: "Cloudflare", gateway: "blobgres Worker", unit: "Durable Object", store: "R2 or S3", stored: "Backups", host: "",
     steps: [ask,
@@ -51,7 +51,7 @@ type Layout = keyof typeof layouts;
 
 const round = (n: number) => +n.toFixed(1);
 
-function scene(size: Layout, { id, gateway, unit, store: bucket, stored, host }: Deployment) {
+export function scene(size: Layout, { id, gateway, unit, store: bucket, stored, host }: Deployment) {
   const o = layouts[size];
   const b = o.tilt;
   const compact = size === "compact";

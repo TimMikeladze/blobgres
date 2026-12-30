@@ -2,22 +2,79 @@
 
 **Serverless Postgres on object storage.**
 
-Give each customer a Postgres database. Save changes to S3, R2 or Tigris, then fork a saved version to test a migration or recover a deleted row.
+One call creates a database. blobgres saves it to S3, R2 or Tigris, so you can fork or restore any version.
 
-[Website](https://blobgres.vercel.app) · [Setup guide](https://blobgres.vercel.app/guide.html) · [Reference](docs/reference.md) · [npm](https://www.npmjs.com/package/blobgres)
+[Get started](#run-your-first-query) · [Read docs](https://blobgres.vercel.app/guide.html) · [Website](https://blobgres.vercel.app) · [Reference](docs/reference.md)
+
+```ts
+const db = client.tenant("acme");
+await db.create();
+await db.query("select 1");
+```
+
+<!-- deployments -->
+### Cloudflare
+
+![How a query reaches acme on Cloudflare](docs/diagrams/cloudflare.svg)
+
+1. **Your app asks for acme** — It sends a query over HTTP and names the database it wants.
+2. **blobgres finds it** — A Worker checks your token and passes the query to acme.
+3. **acme saves, then replies** — Each database is a Durable Object running its own Postgres. It stores the change itself.
+4. **The bucket gets a copy** — Seconds later, in the background, the change is backed up to R2 or S3.
+
+<details>
+<summary>AWS host</summary>
+
+![How a query reaches acme on AWS host](docs/diagrams/aws.svg)
+
+1. **Your app asks for acme** — It sends a query over HTTP and names the database it wants.
+2. **blobgres opens it** — The server checks your token and starts acme if it is asleep.
+3. **acme saves, then replies** — Each database is its own Postgres on that server. The change goes to S3 first.
+4. **The bucket gets a snapshot** — Snapshots go to S3 in the background, so a restart is quick.
+
+</details>
+
+<details>
+<summary>AWS MicroVMs (experimental)</summary>
+
+![How a query reaches acme on AWS MicroVMs](docs/diagrams/microvm.svg)
+
+1. **Your app asks for acme** — It sends a query over HTTP and names the database it wants.
+2. **blobgres finds its VM** — The router looks up where acme runs in S3, and starts its VM if needed.
+3. **acme saves, then replies** — Each database is a MicroVM running its own Postgres. The change goes to S3 Express first.
+4. **The bucket gets a snapshot** — Snapshots go to S3 in the background.
+
+</details>
+
+<details>
+<summary>Fly.io</summary>
+
+![How a query reaches acme on Fly.io](docs/diagrams/fly.svg)
+
+1. **Your app asks for acme** — It sends a query over HTTP and names the database it wants.
+2. **blobgres opens it** — The server checks your token and starts acme if it is asleep.
+3. **acme saves, then replies** — Each database is its own Postgres on that Machine. The change goes to Tigris first.
+4. **The bucket gets a snapshot** — Snapshots go to Tigris in the background, so a restart is quick.
+
+</details>
+<!-- end deployments -->
+
+| Database | Storage | Vectors | Connect | Runs on |
+| --- | --- | --- | --- | --- |
+| [Postgres 19 in WASM](https://pglite.dev) | S3 / R2 / Tigris | pgvector 0.8.7 | HTTP / Drizzle / Kysely / pgwire | Cloudflare / AWS / Fly.io |
 
 ## Run your first query
 
-With Node.js 22.13 or later, start a local server in your project.
+Install blobgres from npm and start a local server. You’ll need Node.js 22.13 or later.
 
 ```sh
 npm install blobgres
 npx blobgres dev
 ```
 
-Leave it running. Your databases stay in `.blobgres` on this computer. You can [connect a bucket](https://blobgres.vercel.app/guide.html#local) when you want remote backups.
+Your databases stay in a `.blobgres` folder until you [add a bucket](https://blobgres.vercel.app/guide.html#local).
 
-Save this as `query.mjs` in the same directory. The first call to `create()` creates Acme’s database. You can run it again safely.
+Then create the `acme` database and send it a query. Save this as `query.mjs` in the same directory.
 
 ```js
 import { createClient } from "blobgres/client";
@@ -52,23 +109,38 @@ curl -X POST localhost:8080/v1/tenants/acme/query \
 
 ## How it works
 
-Each database runs [PGlite](https://pglite.dev), Postgres 19 compiled to WebAssembly. Your app picks a database by name. A query for an unknown name fails, so a typo can’t create a database.
+### Open a database
 
-![A request goes to the customer’s database, which saves changes locally and backs them up to object storage.](docs/diagrams/1-overview.svg)
+Create a database once, then name it in each query. A name that doesn’t exist is an error, so a typo can’t make a new one. An idle database boots again in one to two seconds.
 
-### Test a migration on a copy
+### Search vectors
 
-With a bucket connected, add this to `query.mjs`. The fork shares Acme’s existing backup files and saves its own changes separately. Only the preview gets the new table.
+pgvector 0.8.7 is bundled, with HNSW and IVFFlat indexes. Enable it with `await db.exec("create extension if not exists vector")`, then pass a JavaScript array or `Float32Array` to a parameterized query. See [vector search and indexing](docs/reference.md#vectors-pgvector) for a complete example.
+
+### Back up changes
+
+Cloudflare schedules uploads within seconds. Journaled hosts log writes before replying and take snapshots separately.
+
+With a bucket connected, add this to `query.mjs` to save pending changes and list the available backups.
 
 ```js
 await db.replicate();
-const branch = await db.fork("acme-preview");
-await branch.exec("create table drafts (id int primary key)");
+const { versions } = await db.history();
+console.log(versions);
 ```
 
-### Recover a row without rolling back other writes
+### Test on a copy
 
-Use `await db.history()` to find a version from before the deletion. Pass its `hi` value to `fork`, then read the missing row from the copy. History goes back to the last full backup.
+A fork points at the original’s backup files instead of copying them, so it takes a few writes at any size. Writes to the fork stay on the fork.
+
+```js
+const preview = await db.fork("acme-preview");
+await preview.exec("create table drafts (id int primary key)");
+```
+
+### Recover data
+
+Fork from an earlier version to get back a deleted row without rolling back newer writes. History reaches back to the last full snapshot.
 
 <details>
 <summary>Compare a fresh fork with the fourth saved version</summary>
@@ -84,13 +156,9 @@ const before = await main.fork("acme-before-import", { at: versions[3].hi });
 
 </details>
 
-### Search vectors
-
-Each database includes pgvector 0.8.7. Enable it with `await db.exec("create extension if not exists vector")`, then pass a JavaScript array or `Float32Array` to a parameterized query. See [vector search and indexing](docs/reference.md#vectors-pgvector) for a complete example.
-
 ## Connect
 
-Use the HTTP client from Node, Bun, Workers or Vercel. Send a batch with `db.transaction([...])` to commit several statements in one request. For interactive transactions, connect with a Postgres driver.
+Every host serves the same JSON API. The TypeScript client runs on Vercel, Workers, Node, Bun and in browsers. Send a batch with `db.transaction([...])` to commit several statements in one request. For interactive transactions, connect with a Postgres driver.
 
 Keep `BLOBGRES_TOKEN` on the server. A browser with a [tenant token or grant](docs/management.md) can run **any SQL** on the database it names.
 
@@ -157,13 +225,11 @@ const orders = await db.selectFrom("orders").selectAll().where("total", ">", 50)
 
 </details>
 
-## Deploy
+## Next steps
 
-| Host | Where writes go |
-| --- | --- |
-| [Cloudflare](docs/reference.md#setup) | Each database has its own Durable Object. It saves writes locally and schedules an R2 backup within seconds. |
-| [AWS EC2 or Fargate](deploy/aws/README.md) | The host logs writes to S3 before replying and takes snapshots every five minutes by default. |
-| [Fly.io](deploy/fly/README.md) | A Machine logs writes to Tigris before replying and can suspend when idle. |
+[Deploy to AWS](deploy/aws/README.md) · [Deploy to Fly.io](deploy/fly/README.md) · [Start the local console](docs/reference.md#start-the-local-console)
+
+### Deploy to Cloudflare
 
 To deploy to Cloudflare, clone this repository and run these commands from its root with Bun and a Workers Paid account.
 
