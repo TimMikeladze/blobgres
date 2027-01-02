@@ -136,6 +136,28 @@ test("a lazy restore downloads indexes, not data", async () => {
   expect((await faulting(fs2, f2, () => checksum(pg2))).value).toEqual(want);
 }, 300_000);
 
+test("fetchAll reads small files that share a pack together, not one request per file", async () => {
+  const store = new MemoryStore();
+  const { fs, rep } = await fresh(store, "t/batch");
+  const pg = await PGlite.create({ fs, postgresqlconf: PG_CONF });
+  await pg.exec(`create table t(id int primary key, v text); insert into t values (1, 'one')`);
+  await pg.close();
+  await drain(rep);
+
+  const to = new DOStorageFS(sqliteStorage(), { codec, cacheBytes: 2 * 2 ** 20 });
+  expect(await new Replicator(to, store, { prefix: "t/batch" }).restore({ lazy: true })).toBe(true);
+  const f = new Fetcher(to, store);
+  const files = to.remoteFiles().filter((x) => !x.evictable).length;
+  expect(files).toBeGreaterThan(500);
+  expect((await f.fetchAll({ filter: (x) => !x.evictable })).more).toBe(false);
+  expect(to.remoteFiles().filter((x) => !x.evictable)).toEqual([]);
+  // One range per few MB of each pack, plus the gaps: far fewer than one per file.
+  expect(f.stats.requests).toBeLessThan(files / 10);
+
+  const back = await bootPg(to, f);
+  expect((await back.query<{ v: string }>("select v from t")).rows).toEqual([{ v: "one" }]);
+}, 120_000);
+
 test("a base refers to existing packs instead of re-uploading; GC keeps what it refers to", async () => {
   const store = new MemoryStore();
   const { fs, rep, f } = await fresh(store, "t/ref");

@@ -102,20 +102,35 @@ export class Fetcher {
     const t0 = Date.now();
     let installed = 0;
     let bytes = 0;
+    // Batch across files: many small files share a pack, and plan() merges neighbours into one read.
+    let batch: RemoteLoc[] = [];
+    let batchBytes = 0;
+    const flush = async () => {
+      if (!batch.length) return;
+      const locs = batch;
+      batch = [];
+      batchBytes = 0;
+      installed += await this.fetchLocs(locs);
+    };
     for (const f of this.fs.remoteFiles()) {
       if (o.filter && !o.filter(f)) continue;
       let from = 0;
       while (true) {
         if ((o.budgetMs !== undefined && Date.now() - t0 > o.budgetMs) || (o.maxBytes !== undefined && bytes >= o.maxBytes)) {
+          await flush();
           return { installed, more: true };
         }
         const locs = this.fs.remoteLocs(f.fid, from, 2 ** 31, 256);
         if (!locs.length) break;
-        installed += await this.fetchLocs(locs);
-        bytes += locs.reduce((n, l) => n + l.len, 0);
+        batch.push(...locs);
+        const size = locs.reduce((n, l) => n + l.len, 0);
+        bytes += size;
+        batchBytes += size;
+        if (batchBytes >= 8 * 2 ** 20 || batch.length >= 4096) await flush();
         from = locs[locs.length - 1].idx + 1;
       }
     }
+    await flush();
     return { installed, more: false };
   }
 
